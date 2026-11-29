@@ -1,182 +1,112 @@
 ---
 name: documentacion
-description: Documentación ágil del MVP del SGDA (gestor de dietas del Hospital Militar Central). Úsalo cuando haya que crear o actualizar documentación técnica del proyecto —README, arquitectura, requisitos, API o registro de sprint en docs/— al cerrar una tarea o sprint, al documentar un endpoint o una decisión, o cuando el usuario pida "documentar" algo del SGDA. Impone Markdown dentro de docs/, datos solo sintéticos (Ley 1581 de 2012) y estados Implementado/Aprobado/Pendiente.
+description: Documentación ágil del MVP del SGDA (gestor de dietas del Hospital Militar Central). Úsalo cuando haya que crear o actualizar documentación técnica del proyecto —al cerrar una tarea o sprint, documentar un endpoint o una decisión, o cuando el usuario pida "documentar" algo del SGDA. Documenta DENTRO de la estructura canónica de docs/ (sin duplicar) y lleva el registro por sprint. Impone Markdown en docs/, datos solo sintéticos (Ley 1581 de 2012) y estados Implementado/Aprobado/Pendiente.
 ---
 
 # Skill: documentación ágil del gestor de dietas
 
 ## Propósito
 
-Documentar de forma rápida, clara y suficiente el MVP de un gestor de dietas
-para el área de hotelería de un hospital público. La documentación debe ayudar
-a mantener y operar el software sin convertirse en un proyecto paralelo.
+Documentar de forma rápida, clara y suficiente el MVP del SGDA sin convertirse en
+un proyecto paralelo. La IA documenta lo que encuentra en el código y en las
+pruebas; no presenta suposiciones como decisiones aprobadas. Si falta información,
+la marca como `Pendiente` y sigue con el alcance verificable.
 
-La IA debe documentar lo que encuentre en el código y en las pruebas. No debe
-presentar suposiciones como decisiones aprobadas. Si falta información, debe
-marcarla como `Pendiente` y continuar con el alcance verificable.
+**Regla de oro contra la duplicidad:** cada tema tiene **un solo documento dueño**
+(ver el mapa de abajo). Documentar es **actualizar el documento dueño**, no crear
+uno nuevo en paralelo. El único artefacto que este skill crea de cero es el
+registro por sprint.
 
 ## Reglas no negociables
 
-1. Toda documentación técnica debe estar en archivos Markdown (`.md`) dentro
-   de `docs/`.
-2. La documentación se actualiza sprint a sprint, siguiendo el ciclo básico de
-   ISO/IEC 29110: planificar, ejecutar, revisar y cerrar.
-3. Toda API HTTP debe documentarse con OpenAPI o, si todavía no existe un
-   archivo OpenAPI, con una descripción Markdown coherente que pueda convertirse
-   posteriormente en OpenAPI.
-4. Está absolutamente prohibido usar, sugerir, reconstruir o inventar datos
-   reales de pacientes, conforme a la Ley 1581 de 2012.
-5. Los ejemplos, pruebas y cargas útiles deben usar únicamente datos sintéticos.
-6. No incluir secretos, credenciales, tokens, datos de producción, historias
-   clínicas ni información que permita identificar a una persona.
+1. Toda documentación técnica es Markdown (`.md`) dentro de `docs/`.
+2. Se actualiza sprint a sprint según el ciclo de ISO/IEC 29110: planificar,
+   ejecutar, revisar y cerrar.
+3. La API se documenta en su documento dueño (`docs/api/mapa-api.md`) y, cuando
+   exista, en el OpenAPI que genera FastAPI. No se crea un segundo documento de API.
+4. Prohibido usar, sugerir, reconstruir o inventar datos reales de pacientes
+   (Ley 1581 de 2012). Ejemplos, pruebas y cargas útiles solo con datos sintéticos.
+5. Nada de secretos, credenciales, tokens, datos de producción ni información que
+   identifique a una persona. Si aparece un dato potencialmente real, detener su
+   incorporación y pedir que se reemplace por un valor sintético.
 
-Si aparece un dato potencialmente real, detener su incorporación, no repetirlo
-en la documentación y solicitar su reemplazo por un valor sintético.
+## Mapa de documentación: un dueño por tema
 
-## Alcance documental mínimo del MVP
+Antes de escribir, ubicar el tema en este mapa y **editar su documento dueño**.
 
-Mantener solo estos documentos, creándolos cuando sean necesarios:
+| Tema | Documento dueño | Al documentar |
+|---|---|---|
+| Qué es el sistema, para quién, qué hace | `docs/contexto-sgda.md` | Ajustar si cambia el alcance general |
+| Arquitectura (capas, flujos, despliegue) | `docs/guias/lineamientos-tecnicos.md` (§1 y afines) | Actualizar la sección; **no** crear `arquitectura.md` |
+| Decisiones de arquitectura | `docs/adr/NNN-titulo.md` | Nuevo ADR por decisión (contexto, decisión, opciones descartadas, consecuencias) |
+| Decisiones acordadas con equipo/cliente | `docs/decisiones-tecnicas.md` | Añadir/actualizar la decisión |
+| Contrato de la API | `docs/api/mapa-api.md` (+ OpenAPI de FastAPI) | Actualizar ruta/método/códigos; **no** crear `api.md` |
+| Tablas y reglas de negocio | `docs/modelo/modelo-datos.md` | Actualizar la tabla/regla afectada |
+| Supuestos por confirmar | `docs/supuestos-por-confirmar.md` | Registrar o actualizar `S-nn` en el mismo PR |
+| Cómo se implementa un paquete | `docs/guias/paquetes/<paquete>.md` | Actualizar la guía del paquete |
+| Pantallas y prototipo | `docs/prototipo/` | Fichas y convenciones |
+| **Avance por sprint** | `docs/sprints/sprint-<numero>.md` | **Lo crea y mantiene este skill** (ver abajo) |
+| Índice humano | `docs/README.md` | Enlaces a los dueños anteriores (sin repetir su contenido) |
 
-```text
-docs/
-├── README.md
-├── arquitectura.md
-├── requisitos.md
-├── api.md                  # Solo si existe una API
-└── sprints/
-    └── sprint-<numero>.md
-```
+Reglas de no-duplicación:
 
-No crear documentos vacíos ni separar información en archivos pequeños sin una
-necesidad concreta. Puede añadirse un documento específico cuando facilite el
-mantenimiento, pero debe evitarse duplicar información.
+- Si un tema ya tiene dueño, **no** se crea otro documento: se edita el dueño.
+- Nunca se copia el código ni se repite el contenido de otro documento; se **enlaza**.
+- Estados de cada afirmación/decisión: `Implementado` (existe en código o pruebas),
+  `Aprobado` (decisión o requisito validado), `Pendiente` (falta implementación o validación).
 
-## Qué documentar
+## Lo único que crea este skill
 
-### 1. `docs/README.md`
+### `docs/sprints/sprint-<numero>.md`
 
-Usarlo como índice breve. Debe enlazar los documentos vigentes y explicar en
-una frase el propósito del sistema.
-
-### 2. `docs/arquitectura.md`
-
-Describir únicamente la arquitectura que exista o esté aprobada:
-
-- módulos principales y responsabilidad de cada uno;
-- flujo general de datos;
-- persistencia y dependencias relevantes;
-- integraciones externas;
-- decisiones técnicas importantes, indicando si están `Implementadas`,
-  `Aprobadas` o `Pendientes`.
-
-Un diagrama sencillo en Mermaid puede usarse si mejora la comprensión, pero no
-es obligatorio.
-
-### 3. `docs/requisitos.md`
-
-Registrar requisitos e historias de usuario de forma compacta, aplicando los
-principios de ISO/IEC/IEEE 29148: claridad, necesidad, verificabilidad y
-trazabilidad.
-
-Para cada requisito o historia, usar como mínimo:
-
-| ID | Requisito o historia | Criterio de aceptación | Estado |
-|---|---|---|---|
-| RF-001 | Como [rol], quiero [capacidad], para [beneficio] | Dado / Cuando / Entonces | Pendiente |
-
-Usar identificadores estables (`RF-###`, `RNF-###`). Añadir reglas de negocio,
-riesgos o referencias al código solo cuando aporten valor. No repetir el código
-en la documentación.
-
-Los requisitos no funcionales deben vincularse, cuando aplique, con atributos
-de ISO/IEC 25010 como seguridad, fiabilidad, mantenibilidad, compatibilidad o
-desempeño. No inventar métricas: si el equipo no ha definido un umbral,
-registrarlo como `Pendiente`.
-
-### 4. `docs/api.md`
-
-Para cada endpoint documentar lo esencial:
-
-- método y ruta;
-- propósito;
-- autenticación o autorización, si aplica;
-- parámetros y cuerpo de solicitud;
-- respuesta exitosa;
-- errores principales;
-- ejemplo sintético de solicitud y respuesta.
-
-Si existe un contrato OpenAPI en el repositorio, enlazarlo y evitar duplicarlo.
-La documentación Markdown debe mantenerse alineada con ese contrato.
-
-Ejemplo válido:
-
-```json
-{
-  "paciente_id": "PAC-SINT-0001",
-  "dieta": "Dieta blanda"
-}
-```
-
-El identificador y los valores son ficticios. Nunca copiar ejemplos desde
-producción, tickets, correos, capturas o bases de datos.
-
-### 5. `docs/sprints/sprint-<numero>.md`
-
-Crear un registro corto por sprint con esta información:
+Registro corto por sprint:
 
 - objetivo del sprint;
-- funcionalidades o requisitos documentados;
+- qué se documentó y en qué documento dueño (enlaces);
 - cambios técnicos relevantes;
 - pruebas ejecutadas o pendientes;
+- requisitos tocados (`RF-###`, `RNF-###`) para la trazabilidad, sin copiar su definición;
 - riesgos, decisiones y deuda documental;
 - siguiente acción recomendada.
 
-No es necesario escribir un informe extenso. Si no hubo cambios en una
-categoría, indicarlo como `Sin cambios`.
+Si no hubo cambios en una categoría, escribir `Sin cambios`. No es un informe extenso.
 
-## Flujo rápido por sprint basado en ISO/IEC 29110
+### `docs/README.md` (si no existe)
 
-1. **Planificar:** identificar qué funcionalidad del sprint se documentará y
-   qué evidencia se necesita.
-2. **Ejecutar:** documentar requisitos, arquitectura o API mientras se
-   implementa la funcionalidad.
-3. **Revisar:** contrastar la documentación con el código, las pruebas y el
-   contrato OpenAPI, si existe.
-4. **Cerrar:** actualizar el registro del sprint, anotar pendientes y enlazar
-   los documentos desde `docs/README.md` cuando corresponda.
+Índice humano breve: una frase con el propósito del sistema y enlaces a los
+documentos dueños vigentes. No repite su contenido.
 
-La documentación puede evolucionar de `Pendiente` a `Implementado` sin
-reescribirse. Priorizar primero las funcionalidades que entren en el MVP.
+## Flujo por tarea/sprint (ISO/IEC 29110)
+
+1. **Planificar:** qué funcionalidad se documenta y qué evidencia se necesita.
+2. **Ejecutar:** actualizar el **documento dueño** del tema mientras se implementa
+   (API → `mapa-api.md`; tabla/regla → `modelo-datos.md`; decisión → nuevo ADR;
+   supuesto → `supuestos-por-confirmar.md`).
+3. **Revisar:** contrastar con el código, las pruebas y el OpenAPI si existe.
+4. **Cerrar:** actualizar `docs/sprints/sprint-<n>.md` y, si hace falta, los enlaces
+   de `docs/README.md`. La documentación evoluciona de `Pendiente` a `Implementado`
+   sin reescribirse.
+
+Prioridad para el MVP, en orden: (1) privacidad y seguridad; (2) comportamiento
+funcional y contratos de API; (3) trazabilidad básica de requisitos; (4)
+arquitectura suficiente para mantener; (5) mejoras no esenciales.
 
 ## Control mínimo de calidad y privacidad
 
-Antes de entregar cambios, la IA debe comprobar:
+Antes de entregar cambios, comprobar:
 
-- los archivos están dentro de `docs/` y usan extensión `.md`;
-- cada afirmación importante tiene respaldo en código, pruebas o una decisión
-  explícita;
-- los endpoints documentados coinciden con la implementación y OpenAPI;
-- los requisitos tienen criterios de aceptación comprensibles;
-- los ejemplos contienen únicamente datos sintéticos;
-- no hay datos reales de pacientes, secretos ni credenciales;
-- los enlaces internos funcionan;
-- los pendientes y riesgos están visibles, sin bloquear la entrega por
-  documentación no disponible.
+- se editó el **documento dueño** del tema; no se creó un documento duplicado;
+- los archivos están en `docs/` con extensión `.md` y los enlaces internos funcionan;
+- cada afirmación importante tiene respaldo en código, pruebas o una decisión explícita;
+- los endpoints documentados coinciden con la implementación y el OpenAPI;
+- requisitos con criterios de aceptación comprensibles e identificadores estables;
+- ejemplos solo con datos sintéticos; sin datos reales de pacientes, secretos ni credenciales;
+- pendientes y riesgos visibles, sin bloquear la entrega por documentación no disponible.
 
 ## Estilo
 
-Escribir en español técnico, con frases breves y enfoque operativo. Preferir
-listas y tablas pequeñas. Evitar burocracia, duplicación y plantillas
-innecesarias. Diferenciar siempre:
-
-- `Implementado`: existe en el código y/o pruebas.
-- `Aprobado`: existe una decisión o requisito validado.
-- `Pendiente`: falta implementación, evidencia o validación.
-
-La prioridad para el MVP es, en este orden:
-
-1. privacidad y seguridad;
-2. comportamiento funcional y contratos de API;
-3. trazabilidad básica de requisitos;
-4. arquitectura suficiente para mantener el sistema;
-5. mejoras documentales no esenciales.
+Español técnico, frases breves, enfoque operativo. Preferir listas y tablas
+pequeñas. Evitar burocracia, duplicación y plantillas innecesarias. Vincular los
+requisitos no funcionales, cuando aplique, con atributos de ISO/IEC 25010
+(seguridad, fiabilidad, mantenibilidad, compatibilidad, desempeño); no inventar
+métricas: si no hay umbral definido, dejarlo como `Pendiente`.
