@@ -1,0 +1,53 @@
+.velo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espacio-16);
+  background-color: color-mix(in srgb, var(--navegacion-fondo) 65%, transparent);
+}
+
+.dialogo {
+  width: 100%;
+  max-width: 30rem;
+  box-sizing: border-box;
+  padding: var(--espacio-24);
+  border-radius: var(--radio-12);
+  border: var(--borde-1) solid var(--borde-linea);
+  background-color: var(--fondo-superficie);
+  color: var(--texto-tinta);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.titulo,
+.mensaje {
+  margin: 0;
+}
+
+.extra {
+  padding: var(--espacio-12);
+  border-radius: var(--radio-8);
+  background-color: var(--fondo-base);
+}
+
+.botones {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espacio-12);
+  flex-wrap: wrap;
+}
+
+@media (max-width: 767px) {
+  .dialogo {
+    max-width: 22.375rem;
+    padding: var(--espacio-16);
+  }
+
+  .botones {
+    flex-direction: column;
+  }
+}

@@ -1,0 +1,36 @@
+.opcion {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--espacio-4);
+  width: 100%;
+  min-height: 2.75rem;
+  padding: var(--espacio-8) var(--espacio-12);
+  border: none;
+  border-bottom: var(--borde-1) solid var(--borde-linea);
+  background-color: var(--fondo-superficie);
+  color: var(--texto-tinta);
+  text-align: left;
+  cursor: pointer;
+}
+
+.opcion:hover {
+  background-color: var(--accion-azul-suave);
+}
+
+.opcion:focus-visible {
+  outline: var(--borde-2) solid var(--borde-foco);
+  outline-offset: calc(-1 * var(--borde-2));
+}
+
+.seleccionada {
+  background-color: var(--accion-azul-suave);
+}
+
+.titulo {
+  color: var(--texto-tinta);
+}
+
+.descripcion {
+  color: var(--texto-tinta-2);
+}
