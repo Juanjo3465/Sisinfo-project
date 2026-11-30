@@ -11,8 +11,8 @@ from sgda.core import seguridad
 from sgda.modulos.auditoria import servicio
 
 
-def _registrar_evento_seguridad(usuario, accion: str) -> None:
-    servicio.registrar_evento_seguridad(usuario, accion)
+def _registrar_evento_seguridad(usuario, accion: str, ip: str = "") -> None:
+    servicio.registrar_evento_seguridad(usuario, accion, ip=ip or None)
 
 
 seguridad.registrar_al_evento_seguridad(_registrar_evento_seguridad)

@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
@@ -17,7 +18,10 @@ from fastapi import Request, Response
 
 from sgda.core.db import FabricaSesion
 from sgda.core.errores import CsrfInvalido, SinPermiso, SinSesion
+from sgda.core.registro import id_peticion_var
 from sgda.core.tiempo import ahora_utc
+
+_log = logging.getLogger("sgda.seguridad")
 
 COOKIE_SESION = "sgda_sesion"
 COOKIE_CSRF = "sgda_csrf"
@@ -110,17 +114,31 @@ def usuario_actual(request: Request) -> UsuarioActual:
 PERMISO_NEGADO = "permiso_negado"
 INGRESO_FALLIDO = "ingreso_fallido"
 
-_registradores: list[Callable[[UsuarioActual | None, str], None]] = []
+_Registrador = Callable[["UsuarioActual | None", str, str], None]
+_registradores: list[_Registrador] = []
 
 
-def registrar_al_evento_seguridad(funcion: Callable[[UsuarioActual | None, str], None]) -> None:
+def registrar_al_evento_seguridad(funcion: _Registrador) -> None:
     """`auditoria` registra aquí el log de eventos de seguridad (regla 4)."""
     _registradores.append(funcion)
 
 
-def notificar_evento_seguridad(usuario: UsuarioActual | None, accion: str) -> None:
+def notificar_evento_seguridad(usuario: UsuarioActual | None, accion: str, ip: str = "") -> None:
+    """Notifica un evento de seguridad (permiso_negado, ingreso_fallido). `ip` es
+    para los casos sin usuario (ingreso fallido), donde no hay de dónde sacarla.
+
+    Un fallo al registrar (base caída, timeout) NO debe tumbar la respuesta: el
+    usuario tiene que recibir su 403/401, no un 500 por un problema de auditoría.
+    Se deja en el log técnico con el id de la petición y se sigue [LT 11.6]."""
     for registrar in _registradores:
-        registrar(usuario, accion)
+        try:
+            registrar(usuario, accion, ip)
+        except Exception:  # noqa: BLE001 - un fallo de auditoría no puede tumbar la respuesta
+            _log.exception(
+                "no se pudo registrar el evento de seguridad %s (peticion=%s)",
+                accion,
+                id_peticion_var.get(),
+            )
 
 
 def exigir_permiso(usuario: UsuarioActual, codigo: str) -> None:

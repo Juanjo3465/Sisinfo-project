@@ -270,3 +270,59 @@ def test_un_403_deja_permiso_negado_aunque_el_caso_de_uso_se_revierta(
     with fabrica_sesion_pruebas() as db:
         fila = db.execute(text("SELECT accion FROM bitacora")).one()
     assert fila.accion == "permiso_negado"
+
+
+# --- CSRF, cookies y sesión nueva ----------------------------------------------
+
+
+def test_post_con_csrf_correcto_pasa(cliente, fabrica_sesion_pruebas):
+    cli, ids = cliente
+    cookies = _cookies_de(fabrica_sesion_pruebas, ids["npardo"])
+    cli.cookies.update(cookies)
+    r = cli.post("/auth/logout", headers={"X-CSRF-Token": cookies["sgda_csrf"]})
+    assert r.status_code == 200
+
+
+def test_post_con_csrf_ajeno_da_403(cliente, fabrica_sesion_pruebas):
+    cli, ids = cliente
+    cookies = _cookies_de(fabrica_sesion_pruebas, ids["npardo"])
+    cli.cookies.update(cookies)
+    r = cli.post("/auth/logout", headers={"X-CSRF-Token": "token-de-otra-sesion"})
+    assert r.status_code == 403
+    assert r.json()["error"]["codigo"] == Codigos.CSRF_INVALIDO
+
+
+def test_cookies_tienen_los_tres_atributos(cliente, monkeypatch):
+    # Fuera de desarrollo las cookies llevan Secure (en dev se omite a propósito).
+    monkeypatch.setattr("sgda.core.seguridad.ajustes_es_desarrollo", lambda: False)
+    cli, _ = cliente
+    r = cli.post("/auth/login", json={"usuario": "npardo", "clave": "secreta123"})
+    assert r.status_code == 200
+    cookies = {c.split("=", 1)[0]: c.lower() for c in r.headers.get_list("set-cookie")}
+    sesion = cookies["sgda_sesion"]
+    assert "httponly" in sesion and "secure" in sesion and "samesite=strict" in sesion
+    # El token CSRF debe ser legible por el frontend (no HttpOnly), pero igual Secure.
+    csrf = cookies["sgda_csrf"]
+    assert "httponly" not in csrf and "secure" in csrf and "samesite=strict" in csrf
+
+
+def test_s39_cada_ingreso_crea_sesion_nueva_sin_invalidar_las_previas(
+    cliente, fabrica_sesion_pruebas
+):
+    # Protección contra fijación: token nuevo en cada ingreso. S-39: las sesiones
+    # previas NO se invalidan (se permiten sesiones concurrentes en el MVP).
+    cli, _ = cliente
+    cuerpo = {"usuario": "npardo", "clave": "secreta123"}
+    r1 = cli.post("/auth/login", json=cuerpo)
+    r2 = cli.post("/auth/login", json=cuerpo)
+    assert r1.cookies["sgda_sesion"] != r2.cookies["sgda_sesion"]
+    with fabrica_sesion_pruebas() as db:
+        total = db.execute(text("SELECT COUNT(*) FROM sesion")).scalar_one()
+    assert total == 2
+
+
+def test_usuario_inexistente_da_el_mismo_401(cliente):
+    cli, _ = cliente
+    r = cli.post("/auth/login", json={"usuario": "no-existe", "clave": "lo-que-sea"})
+    assert r.status_code == 401
+    assert r.json()["error"]["codigo"] == Codigos.CREDENCIALES_INVALIDAS

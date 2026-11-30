@@ -133,10 +133,11 @@ def autenticar(db: Session, nombre: str, clave: str, ip: str) -> tuple[Usuario, 
     usuario = db.execute(select(Usuario).where(Usuario.usuario == nombre)).scalar_one_or_none()
     if usuario is None:
         verificar(_HASH_FALSO, clave)  # iguala el tiempo
-        notificar_evento_seguridad(None, _INGRESO_FALLIDO)
+        # Sin usuario_id ni el texto escrito (podría ser una contraseña): solo IP.
+        notificar_evento_seguridad(None, _INGRESO_FALLIDO, ip=ip)
         raise CredencialesInvalidas()
     if not verificar(usuario.contrasena_hash, clave):
-        notificar_evento_seguridad(None, _INGRESO_FALLIDO)
+        notificar_evento_seguridad(None, _INGRESO_FALLIDO, ip=ip)
         raise CredencialesInvalidas()
     if not _acceso_vigente(usuario, fecha_local(ahora_utc())):
         raise CuentaDesactivada()
