@@ -8,6 +8,7 @@ Reglas que protegen a todos los paquetes:
 
 from __future__ import annotations
 
+import hashlib
 from collections.abc import Callable, Iterator
 from functools import wraps
 from typing import Any
@@ -19,13 +20,38 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sgda.core.config import ajustes
 
 # Convención de nombres de restricciones para que Alembic genere nombres estables
-# [guía B1 T4]. Prefijos del proyecto: ix_, ux_, ck_, fk_, pk_.
+# [guía B1 T4]. Prefijos del proyecto: ix_, ux_, ck_, fk_, pk_. Los nombres se
+# recortan a 64 caracteres (límite de MySQL) con un sufijo de hash si hace falta,
+# para que no colisionen ni se trunquen de forma inestable [guía B1 T7].
+_LIMITE_NOMBRE = 64
+
+
+def _recortar(nombre: str) -> str:
+    if len(nombre) <= _LIMITE_NOMBRE:
+        return nombre
+    sufijo = "_" + hashlib.md5(nombre.encode()).hexdigest()[:8]  # noqa: S324 - no es seguridad
+    return nombre[: _LIMITE_NOMBRE - len(sufijo)] + sufijo
+
+
+def _cols(constraint) -> str:
+    return "_".join(c.name for c in constraint.columns)
+
+
+def _ref_fk(constraint) -> str:
+    return list(constraint.elements)[0].target_fullname.split(".")[0]
+
+
 CONVENCION_NOMBRES = {
-    "ix": "ix_%(table_name)s_%(column_0_N_name)s",
-    "uq": "ux_%(table_name)s_%(column_0_N_name)s",
-    "ck": "ck_%(table_name)s_%(constraint_name)s",
-    "fk": "fk_%(table_name)s_%(column_0_N_name)s_%(referred_table_name)s",
-    "pk": "pk_%(table_name)s",
+    "ix": "%(nombre_ix)s",
+    "uq": "%(nombre_ux)s",
+    "ck": "%(nombre_ck)s",
+    "fk": "%(nombre_fk)s",
+    "pk": "%(nombre_pk)s",
+    "nombre_ix": lambda c, t: _recortar(f"ix_{t.name}_{_cols(c)}"),
+    "nombre_ux": lambda c, t: _recortar(f"ux_{t.name}_{_cols(c)}"),
+    "nombre_ck": lambda c, t: _recortar(f"ck_{t.name}_{c.name or 'chk'}"),
+    "nombre_fk": lambda c, t: _recortar(f"fk_{t.name}_{_cols(c)}_{_ref_fk(c)}"),
+    "nombre_pk": lambda c, t: _recortar(f"pk_{t.name}"),
 }
 
 
