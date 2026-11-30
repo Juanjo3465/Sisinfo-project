@@ -1,0 +1,62 @@
+"""Rutas de `acceso`: ingreso mínimo, salida y /auth/me [API 3], [D1]."""
+
+from __future__ import annotations
+
+from typing import Annotated
+
+from fastapi import APIRouter, Depends, Request, Response
+from sqlalchemy.orm import Session
+
+from sgda.core.db import caso_de_uso, sesion_bd
+from sgda.core.seguridad import (
+    UsuarioActual,
+    borrar_cookies_sesion,
+    poner_cookies_sesion,
+    usuario_actual,
+)
+from sgda.modulos.acceso import servicio
+from sgda.modulos.acceso.esquemas import LoginEntrada
+
+router = APIRouter(prefix="/auth", tags=["acceso"])
+
+
+@router.post("/login")
+def login(
+    entrada: LoginEntrada,
+    request: Request,
+    respuesta: Response,
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    ip = request.client.host if request.client else ""
+
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.autenticar(db, entrada.usuario, entrada.clave, ip)
+
+    usuario, sesion_valor, csrf_valor = _hacer(db)
+    poner_cookies_sesion(respuesta, sesion_valor, csrf_valor)
+    return {
+        "id": usuario.id,
+        "usuario": usuario.usuario,
+        "debe_cambiar_contrasena": usuario.debe_cambiar_contrasena,
+    }
+
+
+@router.post("/logout")
+def logout(
+    respuesta: Response,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        servicio.cerrar_sesion(db, usuario.sesion_id)
+
+    _hacer(db)
+    borrar_cookies_sesion(respuesta)
+    return {"ok": True}
+
+
+@router.get("/me")
+def me(usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
+    return servicio.datos_me(usuario)

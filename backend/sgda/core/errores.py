@@ -121,6 +121,14 @@ class SinPermiso(ErrorDominio):
         super().__init__(mensaje or "No tiene permiso para esta operación.")
 
 
+class CsrfInvalido(ErrorDominio):
+    http = 403
+    codigo = Codigos.CSRF_INVALIDO
+
+    def __init__(self, mensaje: str | None = None) -> None:
+        super().__init__(mensaje or "La petición no trae un token CSRF válido.")
+
+
 class NoEncontrado(ErrorDominio):
     """404. Se usa tanto cuando el registro no existe como cuando existe pero es de
     otro usuario o está fuera de su alcance (p. ej. `GET /trabajos/{id}` de otro
