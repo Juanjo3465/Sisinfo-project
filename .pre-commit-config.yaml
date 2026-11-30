@@ -1,0 +1,24 @@
+# Ganchos de pre-commit del repositorio SGDA.
+# Instalar una vez con: `pre-commit install` (desde la raíz del repo).
+#   - ruff: lint y formato del backend [LT 13.1].
+#   - gitleaks: evita subir secretos [LT 11.7].
+# Las versiones se mantienen con `pre-commit autoupdate` + revisión en PR.
+minimum_pre_commit_version: "4.0.0"
+
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.8.4
+    hooks:
+      - id: ruff
+        name: ruff (lint)
+        args: [--fix]
+        files: ^backend/
+      - id: ruff-format
+        name: ruff (formato)
+        files: ^backend/
+
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
+        name: gitleaks (detección de secretos)
