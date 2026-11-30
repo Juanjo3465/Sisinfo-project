@@ -30,10 +30,11 @@ class Ajustes(BaseSettings):
     bd_host: str = "mysql"
     bd_nombre: str = "sgda"
     bd_usuario: str = "sgda_app"
-    minio_url: str = "http://minio:9000"
-    minio_bucket: str = "sgda"
     zona_horaria: str = "America/Bogota"
     origen_publico: str = "https://localhost"
+    # La configuración de almacenamiento de objetos (S3: endpoint, bucket,
+    # credenciales) la añade su dueño, el módulo `archivos` (B2); el endpoint y las
+    # credenciales de dev viven en infra/.env (ver docs/adr/007-...).
 
     # --- Secreto (/run/secrets) ---
     # La contraseña de la base de datos se monta como secreto con destino
