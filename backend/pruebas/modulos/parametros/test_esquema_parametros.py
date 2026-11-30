@@ -4,8 +4,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 # Registra las tablas.
 import sgda.core.modelos  # noqa: F401
 import sgda.modulos.acceso.modelos  # noqa: F401
@@ -44,15 +42,7 @@ def test_periodo_tiene_tres_checks():
     assert len(checks) == 3
 
 
-@pytest.fixture
-def esquema(motor_mysql):
-    Base.metadata.drop_all(motor_mysql)
-    Base.metadata.create_all(motor_mysql)
-    yield
-    Base.metadata.drop_all(motor_mysql)
-
-
-def test_create_all_crea_el_esquema_con_parametros(esquema):
+def test_create_all_crea_el_esquema_con_parametros(esquema_creable):
     # create_all valida que todo compila, que las FK resuelven y que los nombres de
-    # restricción no colisionan en el esquema.
-    assert TABLAS_PARAMETROS <= set(Base.metadata.tables)
+    # restricción no colisionan. `esquema_creable` devuelve las tablas creadas.
+    assert TABLAS_PARAMETROS <= esquema_creable

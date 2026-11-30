@@ -33,14 +33,6 @@ TABLAS_ACCESO = {
 }
 
 
-@pytest.fixture
-def esquema(motor_mysql):
-    Base.metadata.drop_all(motor_mysql)
-    Base.metadata.create_all(motor_mysql)
-    yield
-    Base.metadata.drop_all(motor_mysql)
-
-
 def _rol(**kw):
     base = {
         "codigo": "nutricion",
@@ -71,11 +63,11 @@ def _usuario(rol_id: int, **kw):
     return Usuario(**{**base, **kw})
 
 
-def test_create_all_crea_las_tablas_de_acceso(esquema):
+def test_create_all_crea_las_tablas_de_acceso(esquema_creable):
     assert TABLAS_ACCESO <= set(Base.metadata.tables)
 
 
-def test_fk_restrict_impide_borrar_un_rol_referenciado(fabrica_sesion_pruebas, esquema):
+def test_fk_restrict_impide_borrar_un_rol_referenciado(fabrica_sesion_pruebas, esquema_creable):
     with fabrica_sesion_pruebas() as db:
         rol = _rol()
         db.add(rol)
@@ -89,7 +81,7 @@ def test_fk_restrict_impide_borrar_un_rol_referenciado(fabrica_sesion_pruebas, e
         db.commit()
 
 
-def test_usuario_unico_por_usuario(fabrica_sesion_pruebas, esquema):
+def test_usuario_unico_por_usuario(fabrica_sesion_pruebas, esquema_creable):
     with fabrica_sesion_pruebas() as db:
         rol = _rol()
         db.add(rol)
@@ -103,7 +95,7 @@ def test_usuario_unico_por_usuario(fabrica_sesion_pruebas, esquema):
         db.commit()
 
 
-def test_check_rechaza_un_estado_no_permitido(fabrica_sesion_pruebas, esquema):
+def test_check_rechaza_un_estado_no_permitido(fabrica_sesion_pruebas, esquema_creable):
     # MySQL reporta una violación de CHECK como OperationalError (código 3819).
     with fabrica_sesion_pruebas() as db:
         rol = _rol()
