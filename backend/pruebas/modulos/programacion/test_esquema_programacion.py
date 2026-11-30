@@ -52,9 +52,9 @@ def test_dieta_programada_unica_por_version_paciente_registro():
     assert ("version_id", "paciente_id", "registro") in unicas
 
 
-def test_el_subconjunto_creable_excluye_programacion(esquema_creable):
-    # dieta_programada tiene FK a peticion_extra (grupo posterior): no es creable aún,
-    # y el esquema de los grupos anteriores se crea sin romperse.
-    assert "dieta_programada" not in esquema_creable
+def test_el_subconjunto_creable_incluye_las_tablas_base(esquema_creable):
+    # El subconjunto creable incluye al menos las tablas base; una vez definidos
+    # los grupos posteriores (fila_carga, peticion_extra, envio), programacion
+    # también entra. El create_all de las 70 se verifica en test_esquema_completo.
     assert "usuario" in esquema_creable
     assert "periodo" in esquema_creable
