@@ -12,6 +12,7 @@ Estados: `Pendiente` (por hacer) · `En curso` · `Hecho`.
 | ID | Tarea | Origen | Disparador (cuándo hacerla) | Estado |
 |---|---|---|---|---|
 | TP-01 | En `backend/.importlinter`, cambiar `unmatched_ignore_imports_alerting = none` a `warn` (o `error`) en los contratos `internos-<modulo>`. Hoy está en `none` porque la excepción de `servicio` (`... -> sgda.modulos.<modulo>.servicio`) apunta a un submódulo que aún no existe, y con `error` haría fallar `lint-imports`. Al subirlo a `warn`/`error` se detecta un `ignore_imports` mal escrito o que dejó de aplicar. | T1 (B1) | Cuando los 14 módulos tengan sus capas completas (todos con su `servicio.py`), es decir, al terminar la construcción de los módulos de negocio. | Pendiente |
+| TP-02 | Acceso a las imágenes de MinIO (fin de MinIO CE en 2025). **Resuelto** en dev/CI con imágenes «sin distro» de Chainguard fijadas por digest y boto3 contra S3 ([ADR 007](adr/007-almacenamiento-objetos.md)). Queda la **pregunta para TI**: qué servidor S3 y qué provisión de credenciales usará producción. | T2 (B1) | Antes de la puesta en producción (lo define TI). | Hecho (dev/CI); pregunta a TI abierta en ADR 007 |
 
 ## Detalle
 
