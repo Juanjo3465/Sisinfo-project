@@ -6,6 +6,15 @@ export { Chip, GrupoChipsFiltro } from './Chip/Chip.jsx';
 export { DialogoConfirmacion } from './DialogoConfirmacion/DialogoConfirmacion.jsx';
 export { ProveedorDialogos, useDialogos } from './DialogoConfirmacion/ProveedorDialogos.jsx';
 export { EstadoComida } from './EstadoComida/EstadoComida.jsx';
+export {
+  ActualizadoA,
+  AvisoSinPermiso,
+  Cargando,
+  ErrorDeCarga,
+  PeriodoAprobado,
+  Vacio,
+  useEstadoDeConsulta,
+} from './EstadosComunes/EstadosComunes.jsx';
 export { FilaLista } from './FilaLista/FilaLista.jsx';
 export { useResaltarAlVolver } from './FilaLista/useResaltarAlVolver.js';
 export { GraficaBarras } from './GraficaBarras/GraficaBarras.jsx';
