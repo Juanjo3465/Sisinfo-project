@@ -48,7 +48,14 @@ Diseñado para gastar los mínimos tokens posibles: leer poco, destilar una vez,
 ### Fase 4 · Cierre de tarea
 9. Recorrer la lista de revisión de **LT §15**; correr `import-linter`, `pytest` y EXPLAIN donde aplique.
 10. Documentar con el skill **`documentacion`** (registro del sprint, estado Implementado/Aprobado/Pendiente); anotar supuestos nuevos en SUP en el mismo PR.
-11. Commit `tipo(modulo): descripción`; rama `<paquete>/<slug>` (p. ej. `p4/cancelar-peticion`).
+11. Commit `tipo(modulo): descripción`; rama de tarea `<paquete>/<slug>` (p. ej. `b1/cancelar-peticion`), sacada de la rama del paquete (ver «Flujo de ramas»).
+
+### Flujo de ramas (por paquete)
+- **Rama del paquete:** una por paquete, `paquete/<paquete>` (p. ej. `paquete/b1`). Integra todas las tareas del paquete.
+- **Ramas de tarea:** `<paquete>/<slug>` (p. ej. `b1/t7-grupo9`). Se sacan **solo de la rama del paquete**, nunca de otra rama de tarea.
+- **Al terminar una tarea:** se fusiona a la rama del paquete. El agente lo hace de forma autónoma (fusión de bajo riesgo entre ramas intermedias).
+- **Rama del paquete → `main`:** la decide quien supervisa; el agente **pregunta antes** de fusionar a `main`.
+- Una tarea = una rama = un merge a la rama del paquete. No se mezcla el trabajo de dos tareas en una rama ni se encadenan ramas de tarea.
 
 ### Reglas de eficiencia de tokens (lo esencial)
 - **Leer una vez, destilar, reusar.** CTX y la guía del paquete se leen una vez y se resumen en el índice de trabajo; después se trabaja desde el resumen.
