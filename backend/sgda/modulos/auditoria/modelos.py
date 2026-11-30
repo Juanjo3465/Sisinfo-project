@@ -10,25 +10,24 @@ from __future__ import annotations
 from datetime import datetime
 
 from sqlalchemy import Index, String
-from sqlalchemy.dialects.mysql import BIGINT, DATETIME, INTEGER, JSON
+from sqlalchemy.dialects.mysql import JSON
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sgda.core.db import Base
-
-_UTC = DATETIME(fsp=6)
+from sgda.core.tipos import IdGrande, IdNormal, InstanteUTC
 
 
 class Bitacora(Base):
     __tablename__ = "bitacora"
 
-    id: Mapped[int] = mapped_column(BIGINT(unsigned=True), primary_key=True, autoincrement=True)
-    en: Mapped[datetime] = mapped_column(_UTC, nullable=False)
-    usuario_id: Mapped[int | None] = mapped_column(INTEGER(unsigned=True))
+    id: Mapped[int] = mapped_column(IdGrande, primary_key=True, autoincrement=True)
+    en: Mapped[datetime] = mapped_column(InstanteUTC, nullable=False)
+    usuario_id: Mapped[int | None] = mapped_column(IdNormal)
     rol: Mapped[str | None] = mapped_column(String(40))
     ip: Mapped[str | None] = mapped_column(String(45))  # cabe una IPv6
     accion: Mapped[str] = mapped_column(String(40), nullable=False)
     tabla: Mapped[str | None] = mapped_column(String(64))
-    registro_id: Mapped[int | None] = mapped_column(BIGINT(unsigned=True))
+    registro_id: Mapped[int | None] = mapped_column(IdGrande)
     antes: Mapped[dict | None] = mapped_column(JSON)
     despues: Mapped[dict | None] = mapped_column(JSON)
     id_peticion: Mapped[str | None] = mapped_column(String(64))
