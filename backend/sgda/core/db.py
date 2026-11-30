@@ -41,17 +41,19 @@ def _ref_fk(constraint) -> str:
     return list(constraint.elements)[0].target_fullname.split(".")[0]
 
 
+# Los tokens de función se aplican a las restricciones ANÓNIMAS (índices por
+# `unique=True`, claves foráneas) y permiten recortar a 64. Las restricciones con
+# nombre explícito (CHECK, PK) usan la forma de cadena, que antepone la tabla para
+# que el nombre sea único en el esquema (MySQL exige CHECK únicos por base).
 CONVENCION_NOMBRES = {
     "ix": "%(nombre_ix)s",
     "uq": "%(nombre_ux)s",
-    "ck": "%(nombre_ck)s",
+    "ck": "ck_%(table_name)s_%(constraint_name)s",
     "fk": "%(nombre_fk)s",
-    "pk": "%(nombre_pk)s",
+    "pk": "pk_%(table_name)s",
     "nombre_ix": lambda c, t: _recortar(f"ix_{t.name}_{_cols(c)}"),
     "nombre_ux": lambda c, t: _recortar(f"ux_{t.name}_{_cols(c)}"),
-    "nombre_ck": lambda c, t: _recortar(f"ck_{t.name}_{c.name or 'chk'}"),
     "nombre_fk": lambda c, t: _recortar(f"fk_{t.name}_{_cols(c)}_{_ref_fk(c)}"),
-    "nombre_pk": lambda c, t: _recortar(f"pk_{t.name}"),
 }
 
 
