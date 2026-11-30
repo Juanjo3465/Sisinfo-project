@@ -2,6 +2,8 @@
 # Secretos reales; se versiona solo infra/secretos.ejemplo/ (nombres, no valores)
 infra/secretos/
 **/secrets/
+# Certificado TLS de desarrollo (lo genera scripts/generar-cert-dev.sh)
+infra/certs/
 *.pem
 *.key
 *.p12
