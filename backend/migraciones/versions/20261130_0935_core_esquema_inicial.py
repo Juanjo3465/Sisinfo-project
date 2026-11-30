@@ -1042,7 +1042,10 @@ def upgrade() -> None:
     sa.CheckConstraint("momento in ('operativa','cierre')", name=op.f('ck_novedad_momento_valido')),
     sa.CheckConstraint("origen in ('pacientes','medicos')", name=op.f('ck_novedad_origen_valido')),
     sa.CheckConstraint("tipo in ('muchas_peticiones','cambio_dieta_enviada','no_elaborada','no_entregada','envio_sin_confirmar','comida_sin_convenio','comida_sobre_limite','diferencia_biometrico')", name=op.f('ck_novedad_tipo_valido')),
-    sa.ForeignKeyConstraint(['ajuste_id'], ['ajuste.id'], name=op.f('fk_novedad_ajuste_id_ajuste'), ondelete='RESTRICT', use_alter=True),
+    # FK cíclica novedad<->ajuste: NO va inline aquí. `ajuste` aún no existe y
+    # `op.create_table` omite del CREATE TABLE las FK con use_alter sin emitir el
+    # ALTER (a diferencia de create_all). Se crea con op.create_foreign_key tras
+    # crear `ajuste`, más abajo [T7, FK cíclica].
     sa.ForeignKeyConstraint(['cerrada_por_carga_id'], ['carga.id'], name=op.f('fk_novedad_cerrada_por_carga_id_carga'), ondelete='RESTRICT'),
     sa.ForeignKeyConstraint(['comida_medico_id'], ['comida_medico.id'], name=op.f('fk_novedad_comida_medico_id_comida_medico'), ondelete='RESTRICT'),
     sa.ForeignKeyConstraint(['detectada_por_carga_id'], ['carga.id'], name=op.f('fk_novedad_detectada_por_carga_id_carga'), ondelete='RESTRICT'),
@@ -1078,6 +1081,15 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['periodo_id'], ['periodo.id'], name=op.f('fk_ajuste_periodo_id_periodo'), ondelete='RESTRICT'),
     sa.ForeignKeyConstraint(['registrado_por'], ['usuario.id'], name=op.f('fk_ajuste_registrado_por_usuario'), ondelete='RESTRICT'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_ajuste'))
+    )
+    # Cierra el ciclo novedad<->ajuste con ALTER, ya creadas ambas tablas [T7].
+    op.create_foreign_key(
+        op.f('fk_novedad_ajuste_id_ajuste'),
+        'novedad',
+        'ajuste',
+        ['ajuste_id'],
+        ['id'],
+        ondelete='RESTRICT',
     )
     op.create_table('novedad_destino',
     sa.Column('novedad_id', mysql.INTEGER(unsigned=True), nullable=False),
@@ -1179,6 +1191,8 @@ def downgrade() -> None:
     op.drop_table('ajuste_detalle')
     op.drop_table('seguimiento_novedad')
     op.drop_table('novedad_destino')
+    # Rompe el ciclo novedad<->ajuste antes de borrar las tablas [T7].
+    op.drop_constraint(op.f('fk_novedad_ajuste_id_ajuste'), 'novedad', type_='foreignkey')
     op.drop_table('ajuste')
     op.drop_index('periodo_estado_tipo', table_name='novedad')
     op.drop_index('fecha_estado', table_name='novedad')

@@ -100,10 +100,65 @@ def borrar_esquema_creable(motor):
     Base.metadata.drop_all(motor, tables=_tablas_creables())
 
 
-@pytest.fixture
-def esquema_creable(motor_mysql):
-    """Crea el esquema creable (todo lo definido cuyas FK resuelven) y lo borra al
-    final. Devuelve el conjunto de nombres creados."""
+def _limpiar_datos(motor, tablas):
+    """Deja las tablas vacías sin tocar la estructura (rápido, para reusar el
+    esquema entre pruebas). Se usa `DELETE`, no `TRUNCATE`: en InnoDB `TRUNCATE`
+    recrea el tablespace de cada tabla (lento, ~tan caro como recrear el esquema),
+    mientras que `DELETE` sobre una tabla vacía —el caso normal entre pruebas— es
+    casi instantáneo. No se reinicia el AUTO_INCREMENT: ninguna prueba depende de
+    ids concretos (los capturan tras el flush o usan objetos propios).
+
+    `FOREIGN_KEY_CHECKS=0` permite borrar sin orden topológico y se restaura a 1
+    en la **misma** conexión antes de devolverla al pool (la variable es por
+    conexión: si se dejara en 0, contaminaría pruebas posteriores)."""
+    with motor.begin() as con:
+        con.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for nombre in tablas:
+            con.execute(text(f"DELETE FROM `{nombre}`"))
+        con.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
+@pytest.fixture(scope="session")
+def _esquema_sesion(motor_mysql):
+    """Crea el esquema creable **una sola vez por sesión** y lo borra al final.
+    Antes se recreaba en cada prueba (drop_all + create_all de 70 tablas), lo que
+    volvía la suite muy lenta [deuda de rendimiento de pruebas]."""
     nombres = crear_esquema_creable(motor_mysql)
     yield nombres
     borrar_esquema_creable(motor_mysql)
+
+
+@pytest.fixture
+def esquema_creable(motor_mysql, _esquema_sesion):
+    """Esquema creable listo y **vacío** para la prueba. Reusa el esquema de la
+    sesión y solo limpia los datos (no recrea tablas). Devuelve el conjunto de
+    nombres, igual que antes, para no cambiar el contrato de las pruebas.
+
+    Si otra prueba vació la base por completo (p. ej. la de la migración Alembic),
+    el esquema se vuelve a crear de forma perezosa."""
+    faltan = set(_esquema_sesion) - set(_nombres_tablas_en_bd(motor_mysql))
+    if faltan:
+        crear_esquema_creable(motor_mysql)
+    else:
+        _limpiar_datos(motor_mysql, _esquema_sesion)
+    return _esquema_sesion
+
+
+def _nombres_tablas_en_bd(motor) -> set[str]:
+    """Tablas que existen ahora mismo en la base de pruebas."""
+    with motor.connect() as con:
+        filas = con.execute(
+            text("SELECT table_name FROM information_schema.tables WHERE table_schema = DATABASE()")
+        )
+        return {fila[0] for fila in filas}
+
+
+def vaciar_base(motor) -> None:
+    """Elimina **todas** las tablas de la base de pruebas (incluida
+    `alembic_version`). La usa la prueba de la migración para partir de una base
+    vacía y para dejarla limpia al terminar."""
+    with motor.begin() as con:
+        con.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+        for nombre in _nombres_tablas_en_bd(motor):
+            con.execute(text(f"DROP TABLE IF EXISTS `{nombre}`"))
+        con.execute(text("SET FOREIGN_KEY_CHECKS=1"))
