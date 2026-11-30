@@ -54,3 +54,41 @@ def test_genera_id_peticion_si_no_viene_de_nginx():
         assert respuesta.headers.get("x-request-id")
     finally:
         logging.getLogger().removeHandler(manejador)
+
+
+def test_x_request_id_invalido_no_se_usa():
+    # Un X-Request-ID muy largo o con caracteres raros no se confía: se reemplaza.
+    app, buffer, manejador = _app_con_captura()
+    basura = "x" * 500 + " \n<script>"
+    try:
+        cliente = TestClient(app)
+        respuesta = cliente.get("/saludo", headers={"X-Request-ID": basura})
+        assert respuesta.status_code == 200
+        devuelto = respuesta.headers["x-request-id"]
+        assert devuelto != basura
+        assert len(devuelto) <= 64 and devuelto.isalnum()
+    finally:
+        logging.getLogger().removeHandler(manejador)
+
+
+def test_el_filtro_tapa_contrasena_y_documento_en_un_log():
+    buffer = io.StringIO()
+    manejador = logging.StreamHandler(buffer)
+    manejador.setFormatter(FormateadorJson())
+    manejador.addFilter(FiltroSensibles())
+    logger = logging.getLogger("sgda.prueba.filtro")
+    logger.handlers = [manejador]
+    logger.setLevel(logging.INFO)
+    logger.propagate = False
+
+    logger.info(
+        "intento",
+        extra={"password": "SuperSecreta123", "documento": "1012345678"},
+    )
+
+    salida = buffer.getvalue()
+    assert "SuperSecreta123" not in salida
+    assert "1012345678" not in salida
+    registro = json.loads(salida.strip().splitlines()[-1])
+    assert registro["password"] == "***"
+    assert registro["documento"] == "***"
