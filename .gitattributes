@@ -1,0 +1,16 @@
+# Normaliza finales de línea. El destino es Linux/Docker: los scripts .sh y las
+# configuraciones se ejecutan dentro de contenedores, así que deben quedar con LF
+# aunque se clone en Windows (un CRLF rompería el shebang y los comandos).
+* text=auto eol=lf
+
+# Binarios explícitos (sin normalización).
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.pdf binary
+*.xls binary
+*.xlsx binary
+*.woff binary
+*.woff2 binary

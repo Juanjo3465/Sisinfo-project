@@ -24,6 +24,29 @@
 
 [importlinter]
 root_package = sgda
+# Necesario para el contrato boto3-solo-archivos (analiza imports externos).
+include_external_packages = True
+
+[importlinter:contract:boto3-solo-archivos]
+name = Solo el módulo archivos importa boto3
+type = forbidden
+source_modules =
+    sgda.core
+    sgda.modulos.auditoria
+    sgda.modulos.acceso
+    sgda.modulos.inicio
+    sgda.modulos.cargas
+    sgda.modulos.parametros
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    boto3
 
 [importlinter:contract:niveles]
 name = Los módulos solo dependen de niveles inferiores

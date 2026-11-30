@@ -1,8 +1,14 @@
 # ADR 003 · Archivos en MinIO, no como BLOB en MySQL
 
-- **Estado:** Aceptada
+- **Estado:** Aceptada (actualizada por el [ADR 007](007-almacenamiento-objetos.md))
 - **Fecha:** 29 nov 2026
 - **Fuente:** `docs/decisiones-tecnicas.md` (sección «Concurrencia y base de datos», punto de archivos); lineamientos técnicos, sección 10.
+
+> **Actualización (ADR 007):** tras el fin de MinIO CE, el servidor concreto y las
+> imágenes cambian (boto3 contra S3, imágenes Chainguard en dev/CI). La decisión de
+> fondo de este ADR —objetos fuera de MySQL, acceso por el backend con permiso y
+> bitácora— se mantiene. Donde este ADR dice «MinIO», léase «almacenamiento
+> compatible con S3».
 
 ## Contexto
 
