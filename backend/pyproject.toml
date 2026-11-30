@@ -24,6 +24,9 @@ dependencies = [
     "xlrd>=2.0,<3.0",
     # Almacenamiento de objetos (MinIO, compatible con S3)
     "minio>=7.2,<8.0",
+    # Base de zonas horarias IANA para zoneinfo (necesaria en Windows/sistemas
+    # sin la base del SO; en los contenedores también se instala tzdata del SO).
+    "tzdata>=2024.2",
 ]
 
 [dependency-groups]
