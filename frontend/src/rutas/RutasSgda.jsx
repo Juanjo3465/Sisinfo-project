@@ -72,6 +72,7 @@ export function RutasSgda({ tema, alCambiarTema }) {
             element={
               <PaginaProvisional
                 sesion={sesionTexto}
+                rolBase={usuario.rol_base}
                 menu={menu}
                 rutaActual="/cuenta"
                 titulo="Mi cuenta"
@@ -91,6 +92,7 @@ export function RutasSgda({ tema, alCambiarTema }) {
                 ) : (
                   <PaginaProvisional
                     sesion={sesionTexto}
+                    rolBase={usuario.rol_base}
                     menu={menu}
                     rutaActual={r.ruta}
                     titulo={r.titulo}

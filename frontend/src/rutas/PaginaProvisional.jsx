@@ -3,6 +3,7 @@ import { Pantalla } from '../components/layout/Pantalla/Pantalla.jsx';
 
 export function PaginaProvisional({
   sesion,
+  rolBase,
   menu,
   rutaActual,
   titulo,
@@ -14,6 +15,7 @@ export function PaginaProvisional({
   return (
     <Pantalla
       sesion={sesion}
+      rolBase={rolBase}
       menu={menu}
       rutaActual={rutaActual}
       horario={horario}

@@ -5,11 +5,13 @@ import { PanelDeslizante } from '../../ui/PanelDeslizante/PanelDeslizante.jsx';
 import { BarraPestanas } from '../BarraPestanas/BarraPestanas.jsx';
 import { MenuSecciones } from '../MenuSecciones/MenuSecciones.jsx';
 import { Miga } from '../Miga/Miga.jsx';
+import { PanelAyuda } from '../PanelAyuda/PanelAyuda.jsx';
 import { Pase } from '../Pase/Pase.jsx';
 import estilos from './Pantalla.module.css';
 
 export function Pantalla({
   sesion,
+  rolBase = 'nutricion',
   menu = { inicio: '/', secciones: [], pestanasMovil: [], masMovil: [] },
   rutaActual = '/',
   horario = 'NoAplica',
@@ -147,15 +149,22 @@ export function Pantalla({
         )}
       </PanelDeslizante>
 
-      <PanelDeslizante
-        abierto={ayudaAbierta}
-        titulo="Ayuda"
-        alCerrar={() => setAyudaAbierta(false)}
-      >
-        {contenidoAyuda ?? (
-          <p className="texto-cuerpo">Mesa de ayuda TI · extensión 2200 · lunes a viernes, 7:00 a 17:00.</p>
-        )}
-      </PanelDeslizante>
+      {contenidoAyuda ? (
+        <PanelDeslizante
+          abierto={ayudaAbierta}
+          titulo="Ayuda"
+          alCerrar={() => setAyudaAbierta(false)}
+        >
+          {contenidoAyuda}
+        </PanelDeslizante>
+      ) : (
+        <PanelAyuda
+          abierto={ayudaAbierta}
+          rolBase={rolBase}
+          rutaActual={rutaActual}
+          alCerrar={() => setAyudaAbierta(false)}
+        />
+      )}
     </div>
   );
 }
