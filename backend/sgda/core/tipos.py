@@ -37,11 +37,13 @@ def dinero_total() -> Numeric:
     return Numeric(16, 5, asdecimal=True)
 
 
-def fk(objetivo: str, *, grande: bool = False, **kw: Any) -> MappedColumn:
+def fk(objetivo: str, *, grande: bool = False, use_alter: bool = False, **kw: Any) -> MappedColumn:
     """Columna de clave foránea por texto, con el tipo correcto y RESTRICT.
 
     `objetivo` es "tabla.id"; `grande=True` cuando la tabla referida es de alto
     volumen (PK BIGINT UNSIGNED). `ON DELETE RESTRICT` por convención [MD 1].
+    `use_alter=True` difiere la FK a un ALTER posterior: necesario para romper un
+    ciclo entre dos tablas (p. ej. novedad <-> ajuste) y que la migración ordene.
     """
     tipo = IdGrande if grande else IdNormal
-    return mapped_column(tipo, ForeignKey(objetivo, ondelete="RESTRICT"), **kw)
+    return mapped_column(tipo, ForeignKey(objetivo, ondelete="RESTRICT", use_alter=use_alter), **kw)

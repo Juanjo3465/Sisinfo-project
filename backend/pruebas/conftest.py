@@ -14,6 +14,24 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+# Importa todos los modelos para que Base.metadata tenga las 70 tablas en cualquier
+# prueba que use `esquema_creable`, sin depender de qué otros módulos de prueba se
+# recolecten. (pruebas/ no lo revisa import-linter.)
+import sgda.core.modelos  # noqa: F401
+import sgda.modulos.acceso.modelos  # noqa: F401
+import sgda.modulos.archivos.modelos  # noqa: F401
+import sgda.modulos.auditoria.modelos  # noqa: F401
+import sgda.modulos.cargas.modelos  # noqa: F401
+import sgda.modulos.cierre.modelos  # noqa: F401
+import sgda.modulos.consumos_medicos.modelos  # noqa: F401
+import sgda.modulos.convenios.modelos  # noqa: F401
+import sgda.modulos.envios.modelos  # noqa: F401
+import sgda.modulos.liquidacion.modelos  # noqa: F401
+import sgda.modulos.parametros.modelos  # noqa: F401
+import sgda.modulos.peticiones.modelos  # noqa: F401
+import sgda.modulos.programacion.modelos  # noqa: F401
+import sgda.modulos.reportes.modelos  # noqa: F401
+
 URL_BD_PRUEBAS = os.environ.get("SGDA_TEST_BD_URL")
 
 

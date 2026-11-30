@@ -54,6 +54,8 @@ packages = ["sgda"]
 line-length = 100
 target-version = "py312"
 src = ["sgda", "pruebas"]
+# Las revisiones de Alembic son autogeneradas: no se lintean (sí env.py).
+extend-exclude = ["migraciones/versions"]
 
 [tool.ruff.lint]
 # E/W pycodestyle, F pyflakes, I isort, UP pyupgrade, B bugbear, C4 comprehensions

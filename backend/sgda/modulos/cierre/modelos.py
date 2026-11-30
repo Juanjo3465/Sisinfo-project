@@ -43,7 +43,8 @@ class Novedad(Base):
     resolucion_observacion: Mapped[str | None] = mapped_column(Text)
     resuelta_por: Mapped[int | None] = fk("usuario.id")
     resuelta_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
-    ajuste_id: Mapped[int | None] = fk("ajuste.id")
+    # use_alter: rompe el ciclo novedad <-> ajuste (ajuste.novedad_id -> novedad).
+    ajuste_id: Mapped[int | None] = fk("ajuste.id", use_alter=True)
     detectada_en: Mapped[datetime] = mapped_column(InstanteUTC)
     version: Mapped[int] = mapped_column(IdNormal, nullable=False, default=1)
 
