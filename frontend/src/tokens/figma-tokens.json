@@ -1,0 +1,79 @@
+{
+  "fuente": "https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project",
+  "colecciones": [
+    {
+      "nombre": "Color · Escudo HOMIL",
+      "modos": { "claro": "50:1", "oscuro": "69:0" },
+      "variables": [
+        { "nombre": "fondo/base", "claro": "#f4f6f8", "oscuro": "#0d1420" },
+        { "nombre": "fondo/superficie", "claro": "#ffffff", "oscuro": "#151e2c" },
+        { "nombre": "fondo/deshabilitado", "claro": "#e3e7ec", "oscuro": "#1e2735" },
+        { "nombre": "texto/tinta", "claro": "#13213c", "oscuro": "#e6ebf2" },
+        { "nombre": "texto/tinta-2", "claro": "#4a5568", "oscuro": "#a7b1c2" },
+        { "nombre": "texto/sobre-azul", "claro": "#ffffff", "oscuro": "#0d1420" },
+        { "nombre": "texto/sobre-oro", "claro": "#13213c", "oscuro": "#0d1420" },
+        { "nombre": "texto/deshabilitado", "claro": "#8a93a3", "oscuro": "#5d6676" },
+        { "nombre": "borde/linea", "claro": "#c9d1dc", "oscuro": "#2b3647" },
+        { "nombre": "borde/control", "claro": "#6e7a8c", "oscuro": "#7b8597" },
+        { "nombre": "borde/foco", "claro": "#1e4c9a", "oscuro": "#8fb0f0" },
+        { "nombre": "accion/azul", "claro": "#1e4c9a", "oscuro": "#8fb0f0" },
+        { "nombre": "accion/azul-suave", "claro": "#dfe8f6", "oscuro": "#1c2b48" },
+        { "nombre": "accion/azul-hover", "claro": "#173c7a", "oscuro": "#b0c8f5" },
+        { "nombre": "estado/oro", "claro": "#c99a2e", "oscuro": "#e0b54a" },
+        { "nombre": "estado/oro-suave", "claro": "#f7edcf", "oscuro": "#3a2f14" },
+        { "nombre": "estado/oro-borde", "claro": "#7a5a2e", "oscuro": "#e0b54a" },
+        { "nombre": "estado/rojo", "claro": "#b42318", "oscuro": "#f08a7e" },
+        { "nombre": "estado/rojo-suave", "claro": "#fbe4e1", "oscuro": "#46201c" },
+        { "nombre": "estado/exito", "claro": "#2e6b30", "oscuro": "#7cc97f" },
+        { "nombre": "estado/exito-suave", "claro": "#e1f0dd", "oscuro": "#183018" },
+        { "nombre": "marca/bronce", "claro": "#7a5a2e", "oscuro": "#cda972" },
+        { "nombre": "navegacion/fondo", "claro": "#13213c", "oscuro": "#22314a" },
+        { "nombre": "navegacion/hover", "claro": "#1e3157", "oscuro": "#2c3d5c" },
+        { "nombre": "navegacion/texto", "claro": "#c9d1dc", "oscuro": "#c9d1dc" },
+        { "nombre": "navegacion/texto-activo", "claro": "#ffffff", "oscuro": "#ffffff" },
+        { "nombre": "navegacion/indicador", "claro": "#c99a2e", "oscuro": "#e0b54a" },
+        { "nombre": "navegacion/foco", "claro": "#ffffff", "oscuro": "#ffffff" }
+      ]
+    },
+    {
+      "nombre": "Dimensiones",
+      "variables": [
+        { "nombre": "espacio/4", "valor": "4px" },
+        { "nombre": "espacio/8", "valor": "8px" },
+        { "nombre": "espacio/12", "valor": "12px" },
+        { "nombre": "espacio/16", "valor": "16px" },
+        { "nombre": "espacio/24", "valor": "24px" },
+        { "nombre": "espacio/32", "valor": "32px" },
+        { "nombre": "espacio/48", "valor": "48px" },
+        { "nombre": "radio/4", "valor": "4px" },
+        { "nombre": "radio/8", "valor": "8px" },
+        { "nombre": "radio/12", "valor": "12px" },
+        { "nombre": "radio/capsula", "valor": "999px" },
+        { "nombre": "radio/hoja", "valor": "22px" },
+        { "nombre": "borde/1", "valor": "1px" },
+        { "nombre": "borde/2", "valor": "2px" }
+      ]
+    }
+  ],
+  "estilosTexto": [
+    { "clase": "texto-display-portada", "nombre": "SGDA v3/Display portada", "familia": "Big Shoulders Display", "peso": 900, "tamano": 96, "alto": 0.9 },
+    { "clase": "texto-display-xxl", "nombre": "SGDA v3/Display XXL", "familia": "Big Shoulders Display", "peso": 900, "tamano": 56, "alto": 0.95 },
+    { "clase": "texto-display-m", "nombre": "SGDA v3/Display M", "familia": "Big Shoulders Display", "peso": 800, "tamano": 48, "alto": 1.05 },
+    { "clase": "texto-display-l", "nombre": "SGDA v3/Display L", "familia": "Big Shoulders Display", "peso": 800, "tamano": 40, "alto": 1.0 },
+    { "clase": "texto-cifra", "nombre": "SGDA v3/Cifra", "familia": "Big Shoulders Display", "peso": 800, "tamano": 36, "alto": 1.0, "tabular": true },
+    { "clase": "texto-marca", "nombre": "SGDA v3/Marca", "familia": "Big Shoulders Display", "peso": 900, "tamano": 28, "alto": 1.1 },
+    { "clase": "texto-cuerpo-grande", "nombre": "SGDA v3/Cuerpo grande", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 26, "alto": 1.35 },
+    { "clase": "texto-cuerpo-grande-fuerte", "nombre": "SGDA v3/Cuerpo grande fuerte", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 26, "alto": 1.35 },
+    { "clase": "texto-titulo", "nombre": "SGDA v3/Título", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 22, "alto": 1.25 },
+    { "clase": "texto-cuerpo", "nombre": "SGDA v3/Cuerpo", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 17, "alto": 1.5 },
+    { "clase": "texto-cuerpo-fuerte", "nombre": "SGDA v3/Cuerpo fuerte", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 17, "alto": 1.5 },
+    { "clase": "texto-secundario", "nombre": "SGDA v3/Secundario", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 15, "alto": 1.45 },
+    { "clase": "texto-secundario-fuerte", "nombre": "SGDA v3/Secundario fuerte", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 15, "alto": 1.45 },
+    { "clase": "texto-dato", "nombre": "SGDA v3/Dato", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 15, "alto": 1.4, "tabular": true },
+    { "clase": "texto-dato-fuerte", "nombre": "SGDA v3/Dato fuerte", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 15, "alto": 1.4, "tabular": true },
+    { "clase": "texto-etiqueta", "nombre": "SGDA v3/Etiqueta", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 13, "alto": 1.3 },
+    { "clase": "texto-leyenda", "nombre": "SGDA v3/Leyenda", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 12, "alto": 1.35 },
+    { "clase": "texto-leyenda-fuerte", "nombre": "SGDA v3/Leyenda fuerte", "familia": "Atkinson Hyperlegible Next", "peso": 700, "tamano": 12, "alto": 1.35 },
+    { "clase": "texto-dato-pequeno", "nombre": "SGDA v3/Dato pequeño", "familia": "Atkinson Hyperlegible Next", "peso": 400, "tamano": 12, "alto": 1.35, "tabular": true }
+  ]
+}
