@@ -66,6 +66,7 @@ class Codigos:
 # Códigos de MySQL que se traducen de forma específica.
 _MYSQL_DUPLICADO = 1062  # Duplicate entry (restricción única)
 _MYSQL_OCUPADO = frozenset({1205, 1213})  # lock wait timeout; deadlock (tras reintento)
+_MYSQL_CONEXION = frozenset({2002, 2003, 2006, 2013, 2055})  # la base no responde
 
 
 def cuerpo_error(codigo: str, mensaje: str, campos: dict[str, str] | None = None) -> dict:
@@ -201,9 +202,10 @@ async def _manejar_integridad(peticion: Request, exc: IntegrityError) -> JSONRes
     return await _manejar_inesperado(peticion, exc)
 
 
-async def _manejar_operacional(_: Request, exc: OperationalError) -> JSONResponse:
-    # No es un bug: el usuario reintenta. 1205/1213 = sistema ocupado; el resto
-    # (conexión a MySQL caída, etc.) = servicio no disponible.
+async def _manejar_operacional(peticion: Request, exc: OperationalError) -> JSONResponse:
+    # OperationalError agrupa cosas distintas. Solo son 503 (infraestructura, el
+    # usuario reintenta) los códigos conocidos: 1205/1213 ocupado, conexión caída.
+    # Cualquier otro (p. ej. 3819 CHECK violado) es un bug -> 500.
     codigo = _codigo_mysql(exc)
     if codigo in _MYSQL_OCUPADO:
         return _respuesta(
@@ -211,12 +213,14 @@ async def _manejar_operacional(_: Request, exc: OperationalError) -> JSONRespons
             Codigos.SISTEMA_OCUPADO,
             "El sistema está ocupado; intenta de nuevo en unos segundos.",
         )
-    _log.warning("error operacional de base de datos (codigo=%s)", codigo)
-    return _respuesta(
-        503,
-        Codigos.SERVICIO_NO_DISPONIBLE,
-        "El servicio no está disponible por el momento; intenta más tarde.",
-    )
+    if codigo in _MYSQL_CONEXION:
+        _log.warning("la base de datos no responde (codigo=%s)", codigo)
+        return _respuesta(
+            503,
+            Codigos.SERVICIO_NO_DISPONIBLE,
+            "El servicio no está disponible por el momento; intenta más tarde.",
+        )
+    return await _manejar_inesperado(peticion, exc)
 
 
 async def _manejar_inesperado(peticion: Request, exc: Exception) -> JSONResponse:

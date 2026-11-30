@@ -86,6 +86,10 @@ def _app() -> FastAPI:
     def _nobd():
         raise OperationalError("SELECT ...", {}, Exception(2003, "Can't connect"))
 
+    @app.get("/check-violado")
+    def _chk():
+        raise OperationalError("INSERT ...", {}, Exception(3819, "Check constraint violated"))
+
     return app
 
 
@@ -203,3 +207,11 @@ def test_503_servicio_no_disponible_si_la_bd_no_responde():
     r = cliente.get("/sin-bd")
     assert r.status_code == 503
     assert _error(r)["codigo"] == Codigos.SERVICIO_NO_DISPONIBLE
+
+
+def test_operational_error_no_infra_es_500():
+    # Un OperationalError con código no-infraestructura (3819 CHECK) es un bug: 500.
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/check-violado")
+    assert r.status_code == 500
+    assert _error(r)["codigo"] == Codigos.ERROR_INTERNO
