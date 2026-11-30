@@ -45,6 +45,8 @@ services:
       - --sql-mode=STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE
       - --wait-timeout=600
       - --max-connections=200
+      # Permite revocar UPDATE en `bitacora` a sgda_app por tabla (T7, post-migración).
+      - --partial-revokes=ON
     secrets: [bd_raiz, bd_aplicacion, bd_migraciones, bd_lectura]
     volumes:
       - mysql-data:/var/lib/mysql

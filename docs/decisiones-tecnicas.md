@@ -146,6 +146,10 @@ Detalle completo en el modelo de datos v1, sección 2.
 ### Fuera de alcance por ahora
 - Pedido de soportes al contratista, archivos de soporte, petición urgente, quejas y confirmación de entrega por el piso.
 
+## Decisiones de construcción (paquete B1)
+- **D8 · Usuario de sistema (id = 1).** Las semillas y el trabajador necesitan un `creado_por` válido antes de que exista cualquier usuario real. Se reserva el usuario `id = 1` como **usuario de sistema** (inactivo, sin ingreso), creado como primera semilla de `acceso` (tarea T20), antes de cualquier dato que lo referencie. El esquema lo permite: `usuario.creado_por` es FK autorreferida y admite nulo. Alternativa descartada: dejar `creado_por` en NULL en el arranque (pierde trazabilidad). Estado: Aprobado.
+- Decisiones D1–D7 de B1 (ingreso mínimo, `version` en `parametro_sistema`, catálogo de permisos, gestor de dependencias `uv`, CI, idempotencia): en la guía del paquete, `docs/guias/paquetes/b1-base-backend.md` (sección 3). Estado: Aprobado.
+
 ## Pendiente de decidir
 - Supuestos por confirmar con el cliente: `docs/supuestos-por-confirmar.md`.
 - Pantallas de Figma que faltan: datos tardíos (mapa de API 12.1) y los cambios del modelo (sección 16).

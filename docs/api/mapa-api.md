@@ -112,7 +112,7 @@ Además del rol, el backend aplica el **alcance**:
 ### 1.6 Concurrencia
 
 - **Ediciones (PATCH):** el cuerpo incluye la `version` que el usuario vio. Si otra persona guardó antes, 409 `cambio_concurrente` y el frontend recarga. La respuesta trae la nueva `version`.
-- **Idempotencia (POST):** todo POST, salvo los de `/auth`, lleva `Idempotency-Key` (un UUID que el frontend genera al abrir el formulario o el diálogo y reutiliza si reintenta). Si llega repetida del mismo usuario, el servidor devuelve la misma respuesta de la primera vez, sin repetir la acción. La clave vale 24 horas.
+- **Idempotencia (POST):** todo POST, salvo los de `/auth`, lleva `Idempotency-Key` (un UUID que el frontend genera al abrir el formulario o el diálogo y reutiliza si reintenta). Si falta en una acción, 400 `datos_invalidos` con `campos: {"Idempotency-Key": "…"}`. Si llega repetida del mismo usuario, el servidor devuelve la misma respuesta y el mismo código de la primera vez, sin repetir la acción. La clave vale 24 horas. Casos límite (D7): si la misma clave llega con **otra ruta**, 400 `datos_invalidos` («Esta clave ya se usó en otra acción»); si la primera **sigue en curso**, 409 `tarea_en_curso`.
 - **Cambios de estado** (publicar, retirar, descartar, aplicar, confirmar envío, marcar, cerrar, resolver, aprobar): el servidor bloquea el registro, vuelve a comprobar el estado y responde 409 con un mensaje que dice quién hizo qué y cuándo si la acción ya no aplica.
 - **Acciones con efectos sobre otros registros** (una petición que cambia la dieta y cancela otras peticiones): si el cuerpo no trae `confirmar: true`, responde 409 `requiere_confirmacion` con la lista de efectos para que el frontend la muestre en el diálogo; con `confirmar: true`, se ejecuta.
 
