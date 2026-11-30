@@ -19,9 +19,8 @@ Esta carpeta lista **los nombres** de los secretos, nunca sus valores [LT 11.7].
    no debe decir «CRLF», y `wc -c` debe dar el largo exacto del valor.
 3. `docker compose` los monta en `/run/secrets/<nombre>` dentro de cada servicio.
 
-> **MinIO:** las imágenes oficiales (`quay.io/minio/minio`, `quay.io/minio/mc`)
-> ya no se descargan de forma anónima; requieren acceso a quay.io (o el espejo de
-> registro del hospital). Ver `docs/tareas-pendientes.md` → TP-02.
+> **Almacenamiento de objetos:** las credenciales S3 de dev NO son secretos y no
+> van aquí, sino en `infra/.env` (ver más abajo y `docs/adr/007-...`).
 
 ## Dónde se guardan los valores reales
 
@@ -37,9 +36,12 @@ Esta carpeta lista **los nombres** de los secretos, nunca sus valores [LT 11.7].
 | `bd_aplicacion` | Contraseña de `sgda_app` | `backend`, `trabajador`, `mysql` (init) |
 | `bd_migraciones` | Contraseña de `sgda_migraciones` | `migraciones`, `mysql` (init) |
 | `bd_lectura` | Contraseña de `sgda_lectura` | `mysql` (init) |
-| `minio_clave` | Contraseña raíz de MinIO | `minio`, `minio_init`, `backend`, `trabajador` |
 | `clave_sesion` | Clave para las cookies de sesión/CSRF | `backend` |
 | `correo_saliente` | Credenciales del correo saliente | `trabajador` |
+
+> **Almacenamiento de objetos (S3/MinIO):** en dev/CI las credenciales NO son
+> secretos de producción; van en `infra/.env` (`S3_ACCESS_KEY`/`S3_SECRET_KEY`).
+> Las de producción las define TI (ver `docs/adr/007-almacenamiento-objetos.md`).
 
 > Cuando se apruebe la decisión D3 (usuario `sgda_vigilancia` para el trabajador,
 > tarea T14), se agrega el secreto `bd_vigilancia` con solo sus privilegios.
