@@ -3,6 +3,7 @@ from typing import Annotated
 from fastapi import FastAPI, Query
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 from sgda.core.errores import (
@@ -64,6 +65,30 @@ def _app() -> FastAPI:
     @app.get("/explota")
     def _ex():
         raise ValueError("detalle interno que NO debe filtrarse")
+
+    @app.get("/duplicado")
+    def _dup():
+        raise IntegrityError("INSERT ...", {}, Exception(1062, "Duplicate entry"))
+
+    @app.get("/clave-foranea")
+    def _fk():
+        raise IntegrityError("INSERT ...", {}, Exception(1452, "FK constraint fails"))
+
+    @app.get("/ocupado")
+    def _oc():
+        raise OperationalError("SELECT ...", {}, Exception(1205, "Lock wait timeout"))
+
+    @app.get("/deadlock-perdido")
+    def _dl():
+        raise OperationalError("UPDATE ...", {}, Exception(1213, "Deadlock found"))
+
+    @app.get("/sin-bd")
+    def _nobd():
+        raise OperationalError("SELECT ...", {}, Exception(2003, "Can't connect"))
+
+    @app.get("/check-violado")
+    def _chk():
+        raise OperationalError("INSERT ...", {}, Exception(3819, "Check constraint violated"))
 
     return app
 
@@ -134,14 +159,59 @@ def test_409_cambio_concurrente_desde_stale_data_error():
     assert "recarga" in error["mensaje"].lower()
 
 
-def test_500_generico_sin_traza_con_codigo_de_soporte():
+def test_500_generico_sin_traza_con_id_peticion():
     cliente = TestClient(_app(), raise_server_exceptions=False)
-    r = cliente.get("/explota")
+    r = cliente.get("/explota", headers={"X-Request-ID": "rid-500"})
     assert r.status_code == 500
     error = _error(r)
     assert error["codigo"] == Codigos.ERROR_INTERNO
     assert "Código para soporte" in error["mensaje"]
-    # Nunca la traza ni el detalle interno.
+    # Incluye el id de la petición y NUNCA la traza ni el detalle interno.
+    assert "rid-500" in error["mensaje"]
     cuerpo = r.text
     assert "Traceback" not in cuerpo
     assert "detalle interno que NO debe filtrarse" not in cuerpo
+
+
+def test_409_restriccion_unica_desde_integrity_error():
+    # Red de seguridad: una violación de unicidad no atrapada da 409, no 500.
+    cliente = TestClient(_app())
+    r = cliente.get("/duplicado")
+    assert r.status_code == 409
+    assert _error(r)["codigo"] == Codigos.YA_EXISTE
+
+
+def test_integrity_error_no_unico_es_500():
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/clave-foranea")
+    assert r.status_code == 500
+    assert _error(r)["codigo"] == Codigos.ERROR_INTERNO
+
+
+def test_503_sistema_ocupado_por_lock_wait_timeout():
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/ocupado")
+    assert r.status_code == 503
+    assert _error(r)["codigo"] == Codigos.SISTEMA_OCUPADO
+
+
+def test_503_sistema_ocupado_por_deadlock_tras_el_reintento():
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/deadlock-perdido")
+    assert r.status_code == 503
+    assert _error(r)["codigo"] == Codigos.SISTEMA_OCUPADO
+
+
+def test_503_servicio_no_disponible_si_la_bd_no_responde():
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/sin-bd")
+    assert r.status_code == 503
+    assert _error(r)["codigo"] == Codigos.SERVICIO_NO_DISPONIBLE
+
+
+def test_operational_error_no_infra_es_500():
+    # Un OperationalError con código no-infraestructura (3819 CHECK) es un bug: 500.
+    cliente = TestClient(_app(), raise_server_exceptions=False)
+    r = cliente.get("/check-violado")
+    assert r.status_code == 500
+    assert _error(r)["codigo"] == Codigos.ERROR_INTERNO

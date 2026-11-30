@@ -162,6 +162,7 @@ Formato único:
 | 413 | `archivo_muy_grande` | Más de 20 MB |
 | 415 | `tipo_no_admitido` | El contenido del archivo no es xls (Excel 97-2003), xlsx o csv |
 | 429 | `demasiados_intentos` | Límite de intentos de ingreso o de recuperación |
+| 503 | `sistema_ocupado`, `servicio_no_disponible` | Infraestructura (no es un bug; el usuario reintenta). `sistema_ocupado`: un bloqueo esperó demasiado (`innodb_lock_wait_timeout`) o un deadlock falló también en el reintento. `servicio_no_disponible`: la base de datos o MinIO no responden |
 
 | Código 409 | Cuándo |
 |---|---|
@@ -184,6 +185,8 @@ Formato único:
 | `contrasena_reutilizada`, `enlace_vencido` | Contraseñas |
 
 Regla de los mensajes: dicen qué pasó, quién y cuándo si aplica, y qué puede hacer el usuario, con las palabras del glosario. Nunca códigos internos ni trazas.
+
+> Agregar o cambiar un código de error es un **cambio de contrato**: lo decide quien supervisa (igual que la decisión D7), no un paquete por su cuenta. Los códigos y su formato viven aquí y como constantes en `core.errores` (clase `Codigos`).
 
 ### 1.10 Periodo de cada escritura
 

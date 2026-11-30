@@ -14,6 +14,7 @@ import logging
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy.exc import IntegrityError, OperationalError
 from sqlalchemy.orm.exc import StaleDataError
 
 from sgda.core.config import ajustes
@@ -55,8 +56,17 @@ class Codigos:
     NOVEDADES_ABIERTAS = "novedades_abiertas"
     CONTRASENA_REUTILIZADA = "contrasena_reutilizada"
     ENLACE_VENCIDO = "enlace_vencido"
-    # 5xx
+    # 503 (infraestructura: no es un bug, el usuario reintenta)
+    SISTEMA_OCUPADO = "sistema_ocupado"
+    SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
+    # 5xx (bug)
     ERROR_INTERNO = "error_interno"
+
+
+# Códigos de MySQL que se traducen de forma específica.
+_MYSQL_DUPLICADO = 1062  # Duplicate entry (restricción única)
+_MYSQL_OCUPADO = frozenset({1205, 1213})  # lock wait timeout; deadlock (tras reintento)
+_MYSQL_CONEXION = frozenset({2002, 2003, 2006, 2013, 2055})  # la base no responde
 
 
 def cuerpo_error(codigo: str, mensaje: str, campos: dict[str, str] | None = None) -> dict:
@@ -112,6 +122,10 @@ class SinPermiso(ErrorDominio):
 
 
 class NoEncontrado(ErrorDominio):
+    """404. Se usa tanto cuando el registro no existe como cuando existe pero es de
+    otro usuario o está fuera de su alcance (p. ej. `GET /trabajos/{id}` de otro
+    usuario): mismo 404, para no revelar que existe [API 1.4 «alcance»]."""
+
     http = 404
     codigo = Codigos.NO_ENCONTRADO
 
@@ -167,10 +181,57 @@ async def _manejar_cambio_concurrente(_: Request, __: StaleDataError) -> JSONRes
     )
 
 
-async def _manejar_inesperado(_: Request, exc: Exception) -> JSONResponse:
-    # La traza va al registro del servidor, nunca al cliente ni a la bitácora.
+def _codigo_mysql(exc: Exception) -> int | None:
+    orig = getattr(exc, "orig", None)
+    args = getattr(orig, "args", None)
+    if args and isinstance(args[0], int):
+        return args[0]
+    return None
+
+
+async def _manejar_integridad(peticion: Request, exc: IntegrityError) -> JSONResponse:
+    # Red de seguridad [LT 7.4 regla 6]: una violación de restricción única que el
+    # servicio no atrapó para dar su mensaje de negocio responde 409 neutro, no 500.
+    if _codigo_mysql(exc) == _MYSQL_DUPLICADO:
+        return _respuesta(
+            409,
+            Codigos.YA_EXISTE,
+            "Ya existe un registro que choca con este; recarga para ver el estado actual.",
+        )
+    # Otras violaciones (clave foránea, NOT NULL) son errores de programación.
+    return await _manejar_inesperado(peticion, exc)
+
+
+async def _manejar_operacional(peticion: Request, exc: OperationalError) -> JSONResponse:
+    # OperationalError agrupa cosas distintas. Solo son 503 (infraestructura, el
+    # usuario reintenta) los códigos conocidos: 1205/1213 ocupado, conexión caída.
+    # Cualquier otro (p. ej. 3819 CHECK violado) es un bug -> 500.
+    codigo = _codigo_mysql(exc)
+    if codigo in _MYSQL_OCUPADO:
+        return _respuesta(
+            503,
+            Codigos.SISTEMA_OCUPADO,
+            "El sistema está ocupado; intenta de nuevo en unos segundos.",
+        )
+    if codigo in _MYSQL_CONEXION:
+        _log.warning("la base de datos no responde (codigo=%s)", codigo)
+        return _respuesta(
+            503,
+            Codigos.SERVICIO_NO_DISPONIBLE,
+            "El servicio no está disponible por el momento; intenta más tarde.",
+        )
+    return await _manejar_inesperado(peticion, exc)
+
+
+async def _manejar_inesperado(peticion: Request, exc: Exception) -> JSONResponse:
+    # La traza va al registro del servidor (nivel ERROR), nunca al cliente ni a la
+    # bitácora. Todo 500 es un bug: se investiga y, si era previsible, se convierte
+    # en una excepción de dominio con su propia prueba.
     _log.exception("error no controlado")
-    rid = id_peticion_var.get()
+    # El id de la petición: el manejador de 500 corre en el middleware más externo,
+    # cuando el contextvar ya se liberó, así que se toma de la cabecera (la pone
+    # Nginx) con el contextvar como respaldo.
+    rid = peticion.headers.get("x-request-id") or id_peticion_var.get()
     return _respuesta(
         500,
         Codigos.ERROR_INTERNO,
@@ -183,6 +244,8 @@ def registrar_manejadores_error(app: FastAPI) -> None:
     app.add_exception_handler(ErrorDominio, _manejar_dominio)  # type: ignore[arg-type]
     app.add_exception_handler(RequestValidationError, _manejar_validacion)  # type: ignore[arg-type]
     app.add_exception_handler(StaleDataError, _manejar_cambio_concurrente)  # type: ignore[arg-type]
+    app.add_exception_handler(IntegrityError, _manejar_integridad)  # type: ignore[arg-type]
+    app.add_exception_handler(OperationalError, _manejar_operacional)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, _manejar_inesperado)
 
 

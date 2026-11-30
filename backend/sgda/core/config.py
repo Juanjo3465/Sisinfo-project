@@ -17,10 +17,12 @@ _DIR_SECRETOS = "/run/secrets"
 
 
 class Ajustes(BaseSettings):
+    # `secrets_dir` NO se fija aquí: lo pasa `_cargar_ajustes` solo si /run/secrets
+    # existe (en los contenedores). Así en desarrollo y pruebas no hay aviso de
+    # "directory does not exist".
     model_config = SettingsConfigDict(
         env_file=".env",
         env_file_encoding="utf-8",
-        secrets_dir="/run/secrets",
         extra="ignore",
         case_sensitive=False,
     )
