@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import uuid
 from contextvars import ContextVar
@@ -21,7 +22,8 @@ from typing import Any
 # Identificador de la petición en curso (lo lee el formateador).
 id_peticion_var: ContextVar[str] = ContextVar("id_peticion", default="-")
 
-# Claves que nunca deben quedar en un registro.
+# Claves que nunca deben quedar en un registro: credenciales y datos personales
+# (nombre, documento y demás identificadores del paciente) [LT 11.6], [LT 11.5].
 _SENSIBLES = {
     "authorization",
     "cookie",
@@ -33,7 +35,24 @@ _SENSIBLES = {
     "contrasena",
     "clave",
     "token",
+    "documento",
+    "cedula",
+    "historia_clinica",
 }
+
+# Formato aceptable para un X-Request-ID que viene de afuera: Nginx genera un
+# `$request_id` (32 hex). No se confía a ciegas en el encabezado (uno muy largo o
+# con caracteres raros); si no cumple, se genera uno nuevo.
+_PATRON_ID_PETICION = re.compile(r"[A-Za-z0-9._-]{1,64}")
+
+
+def _id_peticion_valido(bruto: bytes | None) -> str:
+    if bruto is not None:
+        texto = bruto.decode("ascii", "ignore")
+        if _PATRON_ID_PETICION.fullmatch(texto):
+            return texto
+    return uuid.uuid4().hex
+
 
 # Atributos estándar de LogRecord (para no repetirlos como "extra").
 _ESTANDAR = set(vars(logging.makeLogRecord({}))) | {"message", "asctime", "taskName"}
@@ -98,8 +117,7 @@ class MiddlewareRegistro:
             return
 
         cabeceras = dict(scope.get("headers") or [])
-        bruto = cabeceras.get(b"x-request-id")
-        rid = bruto.decode("ascii", "ignore") if bruto else uuid.uuid4().hex
+        rid = _id_peticion_valido(cabeceras.get(b"x-request-id"))
         token = id_peticion_var.set(rid)
         inicio = time.perf_counter()
         estado = {"codigo": 0}

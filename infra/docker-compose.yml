@@ -1,11 +1,18 @@
-# Stack del SGDA: Nginx, backend, trabajador, MySQL y MinIO [guía B1 T2].
-# Secretos por archivo en /run/secrets (nunca en variables de entorno). Antes de
-# levantar: copiar `secretos.ejemplo/` a `secretos/` y poner los valores, y
-# generar el certificado de desarrollo con `scripts/generar-cert-dev.sh`.
+# Stack del SGDA: Nginx, backend, trabajador, MySQL y almacenamiento S3 [guía B1 T2].
+# Secretos de BD por archivo en /run/secrets (nunca en variables de entorno). Antes
+# de levantar: copiar `secretos.ejemplo/` a `secretos/` y poner los valores, copiar
+# `.env.example` a `.env`, y generar el certificado de desarrollo con
+# `scripts/generar-cert-dev.sh`.
+#
+# Almacenamiento de objetos: en dev/CI se usa un MinIO local (imágenes "sin distro"
+# de Chainguard, fijadas por digest). Las credenciales S3 de dev van en `.env` (no
+# son secretos de producción). En producción el almacenamiento lo define TI
+# (ver docs/adr/007-almacenamiento-objetos.md). El backend habla S3 con boto3, solo
+# desde el módulo `archivos`.
 #
 # Nota: los servicios `backend`, `trabajador` y `migraciones` requieren el código
 # de la aplicación (main.py de T18, alembic de T7). Hasta entonces, `mysql` y
-# `minio` sí levantan y permiten validar la inicialización de la base.
+# `minio` sí levantan y permiten validar la inicialización de la base y el bucket.
 
 name: sgda
 
@@ -13,8 +20,11 @@ x-env-backend: &env-backend
   ENTORNO: ${ENTORNO:-desarrollo}
   BD_HOST: mysql
   BD_NOMBRE: ${BD_NOMBRE:-sgda}
-  MINIO_URL: http://minio:9000
-  MINIO_BUCKET: ${MINIO_BUCKET:-sgda}
+  S3_ENDPOINT: ${S3_ENDPOINT:-http://minio:9000}
+  S3_REGION: ${S3_REGION:-us-east-1}
+  S3_BUCKET: ${S3_BUCKET:-sgda}
+  S3_ACCESS_KEY: ${S3_ACCESS_KEY:-sgda-dev}
+  S3_SECRET_KEY: ${S3_SECRET_KEY:-sgda-dev-cambia-esto}
   ZONA_HORARIA: America/Bogota
   ORIGEN_PUBLICO: ${ORIGEN_PUBLICO:-https://localhost}
 
@@ -48,38 +58,33 @@ services:
       start_period: 30s
     networks: [interna]
 
+  # MinIO para dev/CI. Imagen "sin distro" de Chainguard (sin shell/curl/bash),
+  # fijada por digest porque el plan gratuito solo ofrece la etiqueta `latest`.
+  # Dependabot propone cuándo actualizar el digest. Las credenciales van por
+  # variable de entorno (dev) porque la imagen no tiene shell para leer un secreto.
   minio:
-    image: quay.io/minio/minio:RELEASE.2025-10-15T17-29-55Z
-    # MinIO no admite *_FILE: la clave se exporta en el arranque desde el secreto,
-    # así no aparece en `docker inspect` como variable de entorno configurada.
-    command: ["sh", "-c", "export MINIO_ROOT_PASSWORD=\"$$(cat /run/secrets/minio_clave)\"; exec minio server /data --console-address ':9001'"]
+    image: cgr.dev/chainguard/minio@sha256:fdbc0d5b977a24ad86a8525f49c6bec64fe869742f92b9009957e67f80729ae4
+    command: ["server", "/data", "--console-address", ":9001"]
     environment:
-      MINIO_ROOT_USER: ${MINIO_USUARIO:-sgda}
-    secrets: [minio_clave]
+      MINIO_ROOT_USER: ${S3_ACCESS_KEY:-sgda-dev}
+      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY:-sgda-dev-cambia-esto}
     volumes:
       - minio-data:/data
-    # La imagen de minio/minio no trae `mc`; la disponibilidad la confirma
-    # `minio_init` reintentando. El backend comprueba el bucket en /salud (T16).
     networks: [interna]
 
+  # Crea el bucket con el cliente `mc` (Chainguard, sin distro). El alias se
+  # configura con la variable MC_HOST_<alias>, sin necesitar shell. `restart:
+  # on-failure` reintenta hasta que MinIO está listo; `mb --ignore-existing` es
+  # idempotente. El backend comprueba el bucket en /salud (T16).
   minio_init:
-    image: quay.io/minio/mc:RELEASE.2025-08-13T08-35-41Z
+    image: cgr.dev/chainguard/minio-client@sha256:955cfc89a3fb595fa4424fbcbc667a3852a49d445c4ce7c67c0bd4a6ac60530e
     depends_on:
       minio:
         condition: service_started
     environment:
-      MINIO_USUARIO: ${MINIO_USUARIO:-sgda}
-      MINIO_BUCKET: ${MINIO_BUCKET:-sgda}
-    secrets: [minio_clave]
-    entrypoint: ["sh", "-c"]
-    command:
-      - |
-        until mc alias set sgda http://minio:9000 "$$MINIO_USUARIO" "$$(cat /run/secrets/minio_clave)"; do
-          echo "esperando a MinIO..."; sleep 2;
-        done
-        mc mb --ignore-existing "sgda/$$MINIO_BUCKET"
-        echo "bucket listo"
-    restart: "no"
+      MC_HOST_sgda: http://${S3_ACCESS_KEY:-sgda-dev}:${S3_SECRET_KEY:-sgda-dev-cambia-esto}@minio:9000
+    command: ["mb", "--ignore-existing", "sgda/${S3_BUCKET:-sgda}"]
+    restart: on-failure
     networks: [interna]
 
   migraciones:
@@ -115,12 +120,12 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_app
-    secrets: [bd_aplicacion, minio_clave, clave_sesion]
+    secrets: [bd_aplicacion, clave_sesion]
     depends_on:
       mysql:
         condition: service_healthy
       minio:
-        condition: service_healthy
+        condition: service_started
       migraciones:
         condition: service_completed_successfully
     networks: [interna]
@@ -132,7 +137,7 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_app
-    secrets: [bd_aplicacion, minio_clave, correo_saliente]
+    secrets: [bd_aplicacion, correo_saliente]
     depends_on:
       mysql:
         condition: service_healthy
@@ -167,8 +172,6 @@ secrets:
     file: ./secretos/bd_migraciones
   bd_lectura:
     file: ./secretos/bd_lectura
-  minio_clave:
-    file: ./secretos/minio_clave
   clave_sesion:
     file: ./secretos/clave_sesion
   correo_saliente:
