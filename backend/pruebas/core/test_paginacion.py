@@ -75,6 +75,17 @@ def test_filtro_desconocido_da_400_filtro_no_permitido():
     assert r.json()["error"]["codigo"] == Codigos.FILTRO_NO_PERMITIDO
 
 
+def test_un_parametro_de_consulta_no_declarado_da_400():
+    # Guarda: `extra="forbid"` solo rechaza parámetros de consulta desconocidos si
+    # el modelo se recibe con Annotated[FiltrosBase, Query()] (ver `_lista`). Si se
+    # quitara esa anotación, FastAPI ignoraría `?ordenar_por=x` en silencio y este
+    # test fallaría.
+    cliente = TestClient(_app())
+    r = cliente.get("/lista", params={"ordenar_por": "x"})
+    assert r.status_code == 400
+    assert r.json()["error"]["codigo"] == Codigos.FILTRO_NO_PERMITIDO
+
+
 def test_tamano_mayor_al_maximo_da_400():
     cliente = TestClient(_app())
     r = cliente.get("/lista", params={"tamano": 201})
