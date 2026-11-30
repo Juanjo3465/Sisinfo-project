@@ -1,0 +1,26 @@
+.estado {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  color: var(--texto-tinta);
+}
+
+.programada {
+  color: var(--texto-tinta-2);
+}
+
+.enviada {
+  color: var(--accion-azul);
+}
+
+.consumida {
+  color: var(--estado-exito);
+}
+
+.novedad {
+  color: var(--texto-tinta);
+}
+
+.cambio {
+  color: var(--marca-bronce);
+}
