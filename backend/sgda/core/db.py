@@ -61,7 +61,20 @@ def _es_deadlock(error: OperationalError) -> bool:
 
 def caso_de_uso[F: Callable[..., Any]](funcion: F) -> F:
     """Abre la transacción, la confirma antes de responder y reintenta una vez
-    ante un deadlock de MySQL (error 1213) [LT 7.2]."""
+    ante un deadlock de MySQL (error 1213) [LT 7.2].
+
+    REGLA — nada de efectos externos irreversibles dentro de un caso de uso.
+    Ante un deadlock la función se ejecuta DOS veces, y una transacción puede
+    revertirse: si el primer intento ya envió un correo, subió un archivo a
+    S3/MinIO o llamó a otro sistema, ese efecto ya salió y no se puede deshacer.
+    Dentro de un `@caso_de_uso` solo se escribe en la base de datos.
+
+    Para cualquier efecto externo se publica un EVENTO (`eventos.publicar`, T11):
+    se inserta en una tabla dentro de la misma transacción y el trabajador lo
+    procesa DESPUÉS del commit; si la transacción se revierte, el evento tampoco
+    existe. Así el efecto externo ocurre una sola vez y solo si el caso de uso
+    terminó bien.
+    """
 
     @wraps(funcion)
     def envoltura(db: Session, *args: Any, **kwargs: Any) -> Any:
