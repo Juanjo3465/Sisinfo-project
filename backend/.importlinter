@@ -1,0 +1,240 @@
+# Contratos de acoplamiento del backend SGDA [LT 5.3].
+# Los verifica `lint-imports` en el pre-commit y en la integración continua;
+# un import que rompa una regla hace fallar la construcción.
+#
+# Dos familias de contratos:
+#   - "niveles": un módulo solo depende de niveles inferiores (LT 5.3 regla 4).
+#   - "internos-<modulo>": de otro módulo solo se importa su `servicio` público;
+#     nunca sus `modelos`, `repositorio`, `api`, `esquemas`, `dominio`, etc.
+#     (LT 5.3 regla 1). Se expresa prohibiendo todo descendiente del módulo
+#     (`<modulo>.**`) y exceptuando su `servicio` con `ignore_imports`.
+#
+# Por qué `**` y no la lista de submódulos: import-linter exige que todo módulo
+# citado por su nombre exacto exista en el grafo; al arrancar B1 los módulos aún
+# no tienen sus capas, así que un nombre exacto haría fallar `lint-imports`. La
+# expresión con comodín `<modulo>.**` tolera que todavía no haya submódulos y
+# empieza a exigir la regla en cuanto cada módulo crea sus capas. Con
+# `unmatched_ignore_imports_alerting = none` la excepción de `servicio` tampoco
+# falla mientras ese submódulo no exista.
+#
+# Las fuentes de cada contrato son los módulos de nivel superior: son los únicos
+# a los que el contrato de niveles les permitiría importar hacia abajo las partes
+# internas del módulo objetivo. `liquidacion` y `reportes` (nivel 7) no necesitan
+# contrato porque ningún módulo los importa.
+
+[importlinter]
+root_package = sgda
+
+[importlinter:contract:niveles]
+name = Los módulos solo dependen de niveles inferiores
+type = layers
+layers =
+    sgda.modulos.liquidacion | sgda.modulos.reportes
+    sgda.modulos.cierre
+    sgda.modulos.envios
+    sgda.modulos.peticiones | sgda.modulos.consumos_medicos
+    sgda.modulos.programacion | sgda.modulos.convenios
+    sgda.modulos.cargas | sgda.modulos.parametros
+    sgda.modulos.auditoria | sgda.modulos.acceso | sgda.modulos.archivos | sgda.modulos.inicio
+    sgda.core
+
+[importlinter:contract:internos-auditoria]
+name = Nadie fuera de auditoria usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.cargas
+    sgda.modulos.parametros
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.auditoria.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.auditoria.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-acceso]
+name = Nadie fuera de acceso usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.cargas
+    sgda.modulos.parametros
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.acceso.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.acceso.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-archivos]
+name = Nadie fuera de archivos usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.cargas
+    sgda.modulos.parametros
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.archivos.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.archivos.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-inicio]
+name = Nadie fuera de inicio usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.cargas
+    sgda.modulos.parametros
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.inicio.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.inicio.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-cargas]
+name = Nadie fuera de cargas usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.cargas.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.cargas.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-parametros]
+name = Nadie fuera de parametros usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.programacion
+    sgda.modulos.convenios
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.parametros.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.parametros.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-programacion]
+name = Nadie fuera de programacion usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.programacion.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.programacion.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-convenios]
+name = Nadie fuera de convenios usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.peticiones
+    sgda.modulos.consumos_medicos
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.convenios.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.convenios.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-peticiones]
+name = Nadie fuera de peticiones usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.peticiones.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.peticiones.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-consumos_medicos]
+name = Nadie fuera de consumos_medicos usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.envios
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.consumos_medicos.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.consumos_medicos.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-envios]
+name = Nadie fuera de envios usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.cierre
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.envios.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.envios.servicio
+unmatched_ignore_imports_alerting = none
+
+[importlinter:contract:internos-cierre]
+name = Nadie fuera de cierre usa sus partes internas
+type = forbidden
+source_modules =
+    sgda.modulos.liquidacion
+    sgda.modulos.reportes
+forbidden_modules =
+    sgda.modulos.cierre.**
+ignore_imports =
+    sgda.modulos.** -> sgda.modulos.cierre.servicio
+unmatched_ignore_imports_alerting = none

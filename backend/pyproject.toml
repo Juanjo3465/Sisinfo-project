@@ -1,0 +1,67 @@
+[project]
+name = "sgda-backend"
+version = "0.1.0"
+description = "SGDA — backend (monolito modular FastAPI). Paquete B1: base del backend."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    # Web / aplicación
+    "fastapi>=0.115,<1.0",
+    "uvicorn[standard]>=0.32,<1.0",
+    "gunicorn>=23.0,<24.0",
+    # Datos
+    "sqlalchemy>=2.0.36,<3.0",
+    "alembic>=1.14,<2.0",
+    "pymysql>=1.1,<2.0",
+    # Validación / configuración
+    "pydantic>=2.9,<3.0",
+    "pydantic-settings>=2.6,<3.0",
+    # Seguridad
+    "argon2-cffi>=23.1,<24.0",
+    # Excel (xlsx con defusedxml; xls 97-2003 con xlrd 2.x)
+    "openpyxl>=3.1,<4.0",
+    "defusedxml>=0.7,<1.0",
+    "xlrd>=2.0,<3.0",
+    # Almacenamiento de objetos (MinIO, compatible con S3)
+    "minio>=7.2,<8.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9.0",
+    "httpx>=0.28,<1.0",
+    "ruff>=0.8,<1.0",
+    "import-linter>=2.1,<3.0",
+    "pip-audit>=2.7,<3.0",
+    "pre-commit>=4.0,<5.0",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["sgda"]
+
+# ---------------------------------------------------------------------------
+# Calidad de código — ruff (lint y formato) [LT 13.1]
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["sgda", "pruebas"]
+
+[tool.ruff.lint]
+# E/W pycodestyle, F pyflakes, I isort, UP pyupgrade, B bugbear, C4 comprehensions
+select = ["E", "W", "F", "I", "UP", "B", "C4"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["sgda"]
+
+# ---------------------------------------------------------------------------
+# Pruebas — pytest [LT 13.2]
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+testpaths = ["pruebas"]
+python_files = ["test_*.py"]
+addopts = "-ra"
