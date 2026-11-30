@@ -1,0 +1,66 @@
+"""Configuración del backend [LT 7.2 ejemplo], [LT 11.7].
+
+Lee lo NO secreto de variables de entorno / `.env` y lo secreto de los archivos
+montados en `/run/secrets` (secretos de Docker Compose). Nunca se ponen secretos
+en variables de entorno ni en el repositorio.
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from urllib.parse import quote_plus
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+_DIR_SECRETOS = "/run/secrets"
+
+
+class Ajustes(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        secrets_dir="/run/secrets",
+        extra="ignore",
+        case_sensitive=False,
+    )
+
+    # --- No secreto (entorno / .env) ---
+    entorno: str = "desarrollo"
+    bd_host: str = "mysql"
+    bd_nombre: str = "sgda"
+    bd_usuario: str = "sgda_app"
+    minio_url: str = "http://minio:9000"
+    minio_bucket: str = "sgda"
+    zona_horaria: str = "America/Bogota"
+    origen_publico: str = "https://localhost"
+
+    # --- Secreto (/run/secrets) ---
+    # La contraseña de la base de datos se monta como secreto con destino
+    # `bd_clave` (cada servicio apunta su propio secreto a ese destino).
+    bd_clave: str = ""
+
+    @property
+    def es_desarrollo(self) -> bool:
+        return self.entorno == "desarrollo"
+
+    @property
+    def url_bd(self) -> str:
+        """URL de SQLAlchemy para MySQL (PyMySQL), con la contraseña del secreto."""
+        clave = quote_plus(self.bd_clave)
+        return (
+            f"mysql+pymysql://{self.bd_usuario}:{clave}"
+            f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
+        )
+
+
+@lru_cache
+def _cargar_ajustes() -> Ajustes:
+    # Solo se lee /run/secrets si existe (en los contenedores); en desarrollo y
+    # pruebas no existe y se evita el aviso de pydantic-settings.
+    dir_secretos = _DIR_SECRETOS if Path(_DIR_SECRETOS).is_dir() else None
+    return Ajustes(_secrets_dir=dir_secretos)
+
+
+# Instancia única usada por el resto del backend: `from sgda.core.config import ajustes`.
+ajustes: Ajustes = _cargar_ajustes()
