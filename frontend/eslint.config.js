@@ -130,7 +130,7 @@ export default [
     },
   },
   {
-    files: ['vite.config.js', 'eslint.config.js'],
+    files: ['vite.config.js', 'eslint.config.js', 'src/tokens/generar-tokens.mjs'],
     languageOptions: {
       globals: {
         ...globals.node,

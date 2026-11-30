@@ -10,7 +10,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "test": "vitest run"
+    "test": "vitest run",
+    "tokens": "node src/tokens/generar-tokens.mjs"
   },
   "dependencies": {
     "@tanstack/react-query": "^5.90.5",
