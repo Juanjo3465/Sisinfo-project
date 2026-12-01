@@ -1,0 +1,105 @@
+import { describe, expect, it } from 'vitest';
+import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router';
+import { http, HttpResponse } from 'msw';
+import { servidor } from '../../../pruebas/servidor.js';
+import { Campana, PanelDeInicio, useAvisos } from '../index.js';
+
+function renderizar(ui) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={qc}>
+      <MemoryRouter>{ui}</MemoryRouter>
+    </QueryClientProvider>
+  );
+}
+
+describe('Inicio: Campana y PanelDeInicio (T11)', () => {
+  it('Campana cuenta avisos nuevos, los marca vistos al abrir y se oculta en admin_ti', async () => {
+    const usuario = userEvent.setup();
+    const { rerender } = renderizar(<Campana rolBase="nutricion" />);
+
+    const btn = await screen.findByRole('button', { name: /Avisos \(1 nuevos\)/i });
+    await usuario.click(btn);
+
+    expect(screen.getByRole('dialog', { name: 'Avisos' })).toBeInTheDocument();
+    expect(screen.getByText(/Cama 405 · Almuerzo/i)).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Cerrar' }));
+    expect(screen.getByRole('button', { name: 'Avisos' })).toBeInTheDocument();
+
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <Campana rolBase="admin_ti" />
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    expect(screen.queryByRole('button', { name: /Avisos/i })).not.toBeInTheDocument();
+  });
+
+  it('PanelDeInicio arma las tarjetas indicador desde GET /panel', async () => {
+    renderizar(<PanelDeInicio />);
+    await waitFor(() => expect(screen.getByText('Almuerzo')).toBeInTheDocument());
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Ver inconsistencias' })).toHaveAttribute(
+      'href',
+      '/nutricion/programacion/inconsistencias?franja=12'
+    );
+  });
+
+  it('useAvisos conserva avisos ante 304 y acumula incrementales con ?desde=', async () => {
+    let paso = 0;
+    servidor.use(
+      http.get('/api/v1/notificaciones', () => {
+        paso += 1;
+        if (paso === 1) {
+          return HttpResponse.json({
+            marca: '2026-11-30T12:00:00-05:00',
+            elementos: [
+              { tipo: 'novedad', id: 'n-1', texto: 'Aviso 1', en: '2026-11-30T12:00:00-05:00' },
+            ],
+          });
+        }
+        if (paso === 2) {
+          return new HttpResponse(null, { status: 304 });
+        }
+        return HttpResponse.json({
+          marca: '2026-11-30T12:05:00-05:00',
+          elementos: [
+            { tipo: 'novedad', id: 'n-2', texto: 'Aviso 2', en: '2026-11-30T12:05:00-05:00' },
+          ],
+        });
+      })
+    );
+
+    function ListaPrueba() {
+      const { elementos, refetch } = useAvisos({ intervaloMs: false });
+      return (
+        <div>
+          <button type="button" onClick={() => refetch()}>
+            Refrescar
+          </button>
+          {elementos.map((e) => (
+            <span key={e.id}>{e.texto}</span>
+          ))}
+        </div>
+      );
+    }
+
+    const usuario = userEvent.setup();
+    renderizar(<ListaPrueba />);
+
+    await waitFor(() => expect(screen.getByText('Aviso 1')).toBeInTheDocument());
+
+    await usuario.click(screen.getByRole('button', { name: 'Refrescar' }));
+    await waitFor(() => expect(paso).toBe(2));
+    expect(screen.getByText('Aviso 1')).toBeInTheDocument();
+
+    await usuario.click(screen.getByRole('button', { name: 'Refrescar' }));
+    await waitFor(() => expect(screen.getByText('Aviso 2')).toBeInTheDocument());
+    expect(screen.getByText('Aviso 1')).toBeInTheDocument();
+  });
+});

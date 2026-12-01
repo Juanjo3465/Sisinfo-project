@@ -1,0 +1,60 @@
+.velo {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  justify-content: flex-end;
+  background-color: color-mix(in srgb, var(--navegacion-fondo) 60%, transparent);
+}
+
+.panel {
+  width: 100%;
+  max-width: 30rem;
+  height: 100%;
+  box-sizing: border-box;
+  background-color: var(--fondo-superficie);
+  color: var(--texto-tinta);
+  border-left: var(--borde-1) solid var(--borde-linea);
+  display: flex;
+  flex-direction: column;
+}
+
+.cabecera {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-12);
+  padding: var(--espacio-16) var(--espacio-24);
+  border-bottom: var(--borde-1) solid var(--borde-linea);
+}
+
+.titulo {
+  margin: 0;
+}
+
+.cuerpo {
+  flex: 1;
+  overflow-y: auto;
+  padding: var(--espacio-24);
+}
+
+@media (max-width: 767px) {
+  .velo {
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  .panel {
+    max-width: 100%;
+    height: auto;
+    max-height: 85vh;
+    border-left: none;
+    border-top: var(--borde-1) solid var(--borde-linea);
+    border-radius: var(--radio-hoja) var(--radio-hoja) 0 0;
+  }
+
+  .cabecera,
+  .cuerpo {
+    padding: var(--espacio-16);
+  }
+}

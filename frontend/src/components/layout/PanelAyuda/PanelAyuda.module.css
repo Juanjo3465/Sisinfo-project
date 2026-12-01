@@ -1,0 +1,35 @@
+.contenido {
+  display: flex;
+  flex-direction: column;
+}
+
+.guias {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.guia {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+}
+
+.guiaTitulo,
+.soporte {
+  margin: 0;
+}
+
+.pasos {
+  margin: 0;
+  padding-left: var(--espacio-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+}
+
+.estados {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-12);
+}

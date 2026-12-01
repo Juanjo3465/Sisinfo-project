@@ -1,0 +1,72 @@
+.grupo {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espacio-4) var(--espacio-12);
+  border-radius: var(--radio-capsula);
+  border: var(--borde-1) solid var(--borde-linea);
+  background-color: var(--fondo-superficie);
+  color: var(--texto-tinta);
+}
+
+.interactivo {
+  cursor: pointer;
+}
+
+.interactivo:focus-visible {
+  outline: var(--borde-2) solid var(--borde-foco);
+  outline-offset: var(--borde-2);
+}
+
+.enLinea {
+  background-color: var(--accion-azul-suave);
+  border-color: var(--accion-azul);
+  color: var(--accion-azul);
+}
+
+.contingencia {
+  background-color: var(--estado-oro-suave);
+  border-color: var(--estado-oro-borde);
+  color: var(--texto-sobre-oro);
+}
+
+.plantilla {
+  background-color: var(--fondo-base);
+  border-style: dashed;
+  border-color: var(--borde-control);
+  color: var(--texto-tinta-2);
+}
+
+.filtro {
+  background-color: var(--fondo-superficie);
+  border-color: var(--borde-control);
+  color: var(--texto-tinta);
+}
+
+.filtro:hover {
+  background-color: var(--accion-azul-suave);
+}
+
+.filtroActivo {
+  background-color: var(--accion-azul);
+  border-color: var(--accion-azul);
+  color: var(--texto-sobre-azul);
+}
+
+.cambio {
+  background-color: var(--estado-oro-suave);
+  border-color: var(--estado-oro);
+  color: var(--texto-tinta);
+}
+
+@media (max-width: 767px) {
+  .interactivo {
+    min-height: 2.75rem;
+  }
+}
