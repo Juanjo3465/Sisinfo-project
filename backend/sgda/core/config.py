@@ -34,6 +34,9 @@ class Ajustes(BaseSettings):
     bd_usuario: str = "sgda_app"
     zona_horaria: str = "America/Bogota"
     origen_publico: str = "https://localhost"
+    # Umbrales de /salud (en el entorno, no en parametro_sistema ni en el código) [T16].
+    salud_latido_max_s: int = 60  # latido más viejo que esto -> no listo
+    salud_pendientes_max: int = 100  # trabajos pendientes acumulados -> no listo
     # La configuración de almacenamiento de objetos (S3: endpoint, bucket,
     # credenciales) la añade su dueño, el módulo `archivos` (B2); el endpoint y las
     # credenciales de dev viven en infra/.env (ver docs/adr/007-...).

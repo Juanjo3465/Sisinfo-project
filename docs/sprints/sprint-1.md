@@ -32,6 +32,8 @@ pruebas contra MySQL en Docker. Desbloquea a los demás paquetes.
 | T12 | `core/trabajos.py`: `encolar`, `@manejador`, `tomar`/`renovar` (SKIP LOCKED + préstamo), punto de control en la tx del lote, reintentos/fallido, `GET /trabajos/{id}` (404 por alcance), 202, `muestra_contar` solo en pruebas; índice `(estado, disponible_desde)` | Implementado |
 | T13 | `sgda/trabajador.py`: `registrar_manejadores` (tolera submódulos ausentes), `ciclo` resiliente (cada paso en su try/except; equidad por límites; espera 1 s si no hay nada), latido en hilo aparte, SIGTERM por bandera, identidad `host:PID`. Importarlo no arranca el ciclo | Implementado |
 | T14 | `core/tareas.py`: despachador (reclama + avanza `proxima_en` antes de ejecutar; recuperación sin ráfaga; tarea sin función se salta), `depurar_tecnicas` (borra por lotes solo tablas técnicas, nunca la bitácora; `DELETE` otorgado a `sgda_app` solo en esas tablas), `vigilar_transacciones` (avisa 10 s / corta 60 s inactiva o bloqueando; hash de la consulta, nunca el SQL) | Implementado |
+| T15 | `core/configuracion.py`: `valor()` única fuente sin caché (falla claro si falta), constantes `Parametros`, validadores por clave; `GET /configuracion` filtrado por familia de rol; `PATCH /configuracion/{clave}` con permiso de la fila, rango, `version` (D2→409) y bitácora con `motivo` vía gancho `core.bitacora` (core no importa auditoría). `sgda_app` con `DELETE` solo en técnicas | Implementado |
+| T16 | `core/salud.py`: `GET /salud/vivo` (simple, para el healthcheck) y `GET /salud` (listo: base, almacenamiento vía gancho boto3, latido, pendientes/fallidos), motor propio con timeouts, umbrales en el entorno, respuesta solo con códigos/conteos; `/salud` a DEBUG en el log de acceso | Implementado |
 
 ## Pruebas
 
@@ -56,8 +58,9 @@ RNF-07 (nunca DELETE en datos del negocio; solo tablas técnicas), RNF de seguri
 
 ## Siguiente acción recomendada
 
-T15 (`/configuracion` + PATCH con `version`), T16 (`GET /salud`: latido reciente,
-pendientes, más viejo, fallidos), T18 (`main.py`: arma la app, incluye el router de
-`/trabajos`, middleware del `Idempotency-Key`), y T20 (semillas, incl. las 5 filas de
-`tarea_programada`). Pendiente de infraestructura: TP-03 (usuario `sgda_vigilancia`,
-D3) y TP-04 (semillas de tareas y gancho de exportaciones).
+T17 (exportación segura: textos como texto, nunca fórmula; tope de filas), T18
+(`main.py`: arma la app, middleware de registro/errores/CSRF, incluye los routers de
+`/auth`, `/trabajos`, `/configuracion`, `/salud` e `Idempotency-Key` global) y T20
+(semillas: usuario sistema, roles/permisos incl. `configuracion.editar_*`, parámetros
+y las 5 filas de `tarea_programada`). Pendientes de infraestructura: TP-03
+(`sgda_vigilancia`, D3) y TP-04 (semillas de tareas + gancho de exportaciones).
