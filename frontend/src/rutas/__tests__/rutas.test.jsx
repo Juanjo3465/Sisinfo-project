@@ -85,4 +85,21 @@ describe('Sesión, permisos y rutas por rol (T8)', () => {
       expect(screen.queryByRole('button', { name: 'Cancelar dieta' })).not.toBeInTheDocument()
     );
   });
+
+  it('redirige a /cuenta cuando debe_cambiar_contrasena es true', async () => {
+    servidor.use(
+      http.get('/api/v1/auth/me', () =>
+        HttpResponse.json({
+          ...USUARIOS_SEMILLA.nutricion,
+          debe_cambiar_contrasena: true,
+        })
+      )
+    );
+
+    renderizarConRuta('/nutricion/programacion');
+
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Mi cuenta' })).toBeInTheDocument()
+    );
+  });
 });

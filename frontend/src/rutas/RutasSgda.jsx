@@ -48,6 +48,15 @@ export function RutasSgda({ tema, alCambiarTema }) {
   const rutaInicio = usuario?.pantalla_inicio ?? menu?.inicio ?? '/ingreso';
   const rutasRol = usuario ? (RUTAS_POR_ROL[usuario.rol_base] ?? []) : [];
 
+  if (
+    usuario?.debe_cambiar_contrasena &&
+    !esRutaPublica &&
+    ubicacion.pathname !== '/cuenta' &&
+    ubicacion.pathname !== '/_componentes'
+  ) {
+    return <Navigate to="/cuenta" replace />;
+  }
+
   return (
     <Routes>
       <Route path="/ingreso" element={<PantallaAccesoProvisional titulo="Ingreso al SGDA" />} />
