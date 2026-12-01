@@ -1,7 +1,7 @@
 ﻿# Convenios del mes
 
 - **Rol y paquete:** Docencia · P6
-- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=76-1965 · móvil Por confirmar en 08 · Móvil
+- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=76-1965 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=646-16286
 - **Ruta:** `/docencia/convenios`
 - **Endpoints:** GET /api/v1/panel, GET /api/v1/convenios (API 4, 8)
 - **Componentes:** Pantalla, PanelDeInicio, Tabla, FilaLista, Boton, CampoTexto
