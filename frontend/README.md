@@ -84,7 +84,8 @@ export function useCrearPeticion() {
   const { notificar } = useNotificaciones();
 
   return useMutation({
-    mutationFn: (cuerpo) => api('/peticiones', { metodo: 'POST', cuerpo, claveIdempotencia: clave }),
+    mutationFn: (cuerpo) =>
+      api('/peticiones', { metodo: 'POST', cuerpo, claveIdempotencia: clave }),
     onSuccess: () => {
       renovar();
       qc.invalidateQueries({ queryKey: ['peticiones'] });
