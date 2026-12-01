@@ -6,8 +6,9 @@ trabajador aparte. Paquete **B1 · Base del backend**
 
 Esta guía deja listo lo que P1–P11 necesitan para escribir su módulo **sin leer el
 código de core**. Es un índice: el detalle vive en los lineamientos
-(`docs/guias/lineamientos-tecnicos.md`, citados como **LT §n**) y el contrato público
-de core en la guía de B1, sección 6.
+(`docs/guias/lineamientos-tecnicos.md`, citados como **LT §n**), las decisiones de
+arquitectura en `docs/adr/` (p. ej. ADR 002 sesión, ADR 004 cola/trabajador, ADR 006 módulos)
+y el contrato público de core en la guía de B1, sección 6.
 
 Los **ejemplos canónicos que compilan** son las pruebas reales (corren en CI):
 `pruebas/modulos/acceso/test_sesion_permisos.py`, `pruebas/core/test_eventos.py`,
