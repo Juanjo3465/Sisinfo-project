@@ -42,7 +42,7 @@ jobs:
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
 
       - name: Instalar uv
-        uses: astral-sh/setup-uv@681c641aba71e4a1c380be369e413e2524c28382 # v5.4.1
+        uses: astral-sh/setup-uv@0c5e2b8115b80b4c7c5ddf6ffdd634974642d182 # v5.4.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
@@ -105,7 +105,7 @@ jobs:
 
       - name: Configurar Node.js
         if: steps.existe.outputs.presente == 'true'
-        uses: actions/setup-node@cdca7365b2d21bce0a9327b82798177205797234 # v4.3.0
+        uses: actions/setup-node@cdca7365b2dadb8aad0a9327b82798177205797234 # v4.3.0
         with:
           node-version: '22'
           cache: npm
@@ -147,7 +147,7 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Instalar uv
-        uses: astral-sh/setup-uv@681c641aba71e4a1c380be369e413e2524c28382 # v5.4.1
+        uses: astral-sh/setup-uv@0c5e2b8115b80b4c7c5ddf6ffdd634974642d182 # v5.4.1
         with:
           enable-cache: true
           cache-dependency-glob: backend/uv.lock
