@@ -118,6 +118,10 @@ def registrar(db, usuario, datos):
   `monkeypatch.setattr("sgda.core.<mod>.FabricaSesion", fabrica_sesion_pruebas)`.
 - **Reloj simulado**: pasa `ahora=` a las funciones que lo aceptan (`eventos`, `trabajos`, `tareas`);
   nunca `NOW()` de MySQL. Fuente única: `tiempo.ahora_utc`.
+- **Dos peticiones a la vez (concurrencia)** [T22]: usa `dos_peticiones_a_la_vez` o
+  `ejecutar_en_paralelo` de `pruebas/concurrencia/ayudas.py` con `@pytest.mark.concurrencia`
+  (cada hilo con su propia sesión/`TestClient` y `barrera.wait()` justo antes de la operación
+  crítica; verifica el estado final en la BD, no solo el código HTTP).
 - **Semillas mínimas**: `python -m sgda.semillas --grupo acceso`, o en una prueba `sgda.semillas.aplicar`.
 - Supuestos con su número en el nombre: `test_s27_...`.
 
