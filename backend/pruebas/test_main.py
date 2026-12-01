@@ -1,0 +1,121 @@
+"""Pruebas de la fábrica de la app y el registro de rutas [LT 5.4], [guía B1 T18]."""
+
+from __future__ import annotations
+
+import importlib
+
+import pytest
+from fastapi import APIRouter
+from fastapi.testclient import TestClient
+
+from sgda import main
+from sgda.core.errores import Codigos
+from sgda.core.seguridad import usuario_actual
+
+# Rutas que a propósito NO exigen sesión (Nginx y el propio login las protegen).
+_PUBLICAS = {"/api/v1/salud", "/api/v1/salud/vivo", "/api/v1/auth/login"}
+
+
+def _usa_dependencia(dependant, objetivo) -> bool:
+    if dependant.call is objetivo:
+        return True
+    return any(_usa_dependencia(d, objetivo) for d in dependant.dependencies)
+
+
+def test_importar_no_construye_una_app_global():
+    modulo = importlib.import_module("sgda.main")
+    assert hasattr(modulo, "crear_app")
+    assert not hasattr(modulo, "app")  # no hay app construida al importar
+
+
+def test_arranca_con_core_auditoria_y_acceso():
+    app = main.crear_app()
+    paths = {p for p, _ in app.state.rutas_sgda}
+    assert {"/api/v1/salud", "/api/v1/salud/vivo", "/api/v1/configuracion"} <= paths
+    assert "/api/v1/trabajos/{trabajo_id}" in paths
+    assert "/api/v1/auth/me" in paths  # el api.py de acceso se cargó
+    # El nivel simple responde sin tocar la base.
+    assert TestClient(app).get("/api/v1/salud/vivo").status_code == 200
+
+
+def test_todas_las_rutas_bajo_el_prefijo():
+    app = main.crear_app()
+    assert all(p.startswith("/api/v1") for p, _ in app.state.rutas_sgda)
+    # Tampoco rutas sueltas fuera de /api/v1 (openapi/docs incluidos).
+    for ruta in app.routes:
+        path = getattr(ruta, "path", None)
+        if isinstance(path, str):
+            assert path.startswith("/api/v1")
+
+
+def test_cada_ruta_tiene_sesion_o_es_publica_explicita():
+    # Red de seguridad: si otro paquete agrega una ruta sin `usuario_actual` ni
+    # estar en la lista pública, esta prueba falla.
+    app = main.crear_app()
+    sin_proteccion = [
+        path
+        for path, ruta in app.state.rutas_sgda
+        if not _usa_dependencia(ruta.dependant, usuario_actual) and path not in _PUBLICAS
+    ]
+    assert sin_proteccion == []
+
+
+def test_rutas_duplicadas_fallan():
+    router = APIRouter()
+
+    @router.get("/x")
+    def a():
+        return {}
+
+    @router.get("/x")
+    def b():
+        return {}
+
+    declaradas = main.rutas_declaradas([router])
+    with pytest.raises(RuntimeError, match="duplicada"):
+        main._verificar_rutas_unicas(declaradas)
+
+
+def test_import_roto_de_un_modulo_falla_el_arranque(monkeypatch):
+    real_find = importlib.util.find_spec
+    real_import = importlib.import_module
+    roto = "sgda.modulos.cargas.api"
+
+    def find_spec(nombre, *a, **k):
+        return object() if nombre == roto else real_find(nombre, *a, **k)
+
+    def import_module(nombre, *a, **k):
+        if nombre == roto:
+            raise ModuleNotFoundError("import roto de cargas.api")
+        return real_import(nombre, *a, **k)
+
+    monkeypatch.setattr(main, "find_spec", find_spec)
+    monkeypatch.setattr(main, "import_module", import_module)
+    with pytest.raises(ModuleNotFoundError):
+        main.crear_app()
+
+
+def test_error_en_la_app_devuelve_el_formato_con_id_peticion():
+    app = main.crear_app()
+
+    @app.get("/api/v1/_boom")
+    def boom():
+        raise RuntimeError("explotó")
+
+    cli = TestClient(app, raise_server_exceptions=False)
+    r = cli.get("/api/v1/_boom", headers={"X-Request-ID": "rid-test"})
+    assert r.status_code == 500
+    cuerpo = r.json()["error"]
+    assert cuerpo["codigo"] == Codigos.ERROR_INTERNO
+    assert "rid-test" in cuerpo["mensaje"]  # el id de la petición llega al cuerpo
+
+
+def test_documentacion_oculta_en_produccion(monkeypatch):
+    from sgda.core.config import ajustes
+
+    monkeypatch.setattr(ajustes, "entorno", "produccion")
+    monkeypatch.setattr(ajustes, "bd_clave", "secreto-de-prueba")  # para pasar la validación
+    app = main.crear_app()
+    cli = TestClient(app)
+    assert cli.get("/api/v1/docs").status_code == 404
+    assert cli.get("/api/v1/openapi.json").status_code == 404

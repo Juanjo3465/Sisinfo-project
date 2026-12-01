@@ -34,6 +34,8 @@ pruebas contra MySQL en Docker. Desbloquea a los demás paquetes.
 | T14 | `core/tareas.py`: despachador (reclama + avanza `proxima_en` antes de ejecutar; recuperación sin ráfaga; tarea sin función se salta), `depurar_tecnicas` (borra por lotes solo tablas técnicas, nunca la bitácora; `DELETE` otorgado a `sgda_app` solo en esas tablas), `vigilar_transacciones` (avisa 10 s / corta 60 s inactiva o bloqueando; hash de la consulta, nunca el SQL) | Implementado |
 | T15 | `core/configuracion.py`: `valor()` única fuente sin caché (falla claro si falta), constantes `Parametros`, validadores por clave; `GET /configuracion` filtrado por familia de rol; `PATCH /configuracion/{clave}` con permiso de la fila, rango, `version` (D2→409) y bitácora con `motivo` vía gancho `core.bitacora` (core no importa auditoría). `sgda_app` con `DELETE` solo en técnicas | Implementado |
 | T16 | `core/salud.py`: `GET /salud/vivo` (simple, para el healthcheck) y `GET /salud` (listo: base, almacenamiento vía gancho boto3, latido, pendientes/fallidos), motor propio con timeouts, umbrales en el entorno, respuesta solo con códigos/conteos; `/salud` a DEBUG en el log de acceso | Implementado |
+| T17 | `core/exportacion.py`: escape anti inyección de fórmulas (XLSX `data_type="s"`; CSV `'` ante `= + - @` tab/CR/LF, incl. espacios iniciales), tipos reales (número/fecha) conservados, `escribir_formula` solo para el sistema, `csv_desde_filas` (utf-8-sig), cabeceras también escapadas | Implementado |
+| T18 | `sgda/main.py`: fábrica `crear_app()` (sin app global), middleware de petición/registro, manejadores de error, routers bajo `/api/v1`, carga defensiva de módulos (ausente se salta / roto falla fuerte), rutas duplicadas fallan, red de seguridad de auth por ruta, docs solo en desarrollo, sin trabajo en lifespan, CORS cerrado. Compose: Gunicorn `crear_app()` y healthcheck con `/salud/vivo` | Implementado |
 
 ## Pruebas
 
@@ -58,9 +60,8 @@ RNF-07 (nunca DELETE en datos del negocio; solo tablas técnicas), RNF de seguri
 
 ## Siguiente acción recomendada
 
-T17 (exportación segura: textos como texto, nunca fórmula; tope de filas), T18
-(`main.py`: arma la app, middleware de registro/errores/CSRF, incluye los routers de
-`/auth`, `/trabajos`, `/configuracion`, `/salud` e `Idempotency-Key` global) y T20
-(semillas: usuario sistema, roles/permisos incl. `configuracion.editar_*`, parámetros
-y las 5 filas de `tarea_programada`). Pendientes de infraestructura: TP-03
-(`sgda_vigilancia`, D3) y TP-04 (semillas de tareas + gancho de exportaciones).
+T19 (`backend/README.md`: cómo usar la base desde los demás paquetes), T20 (semillas:
+usuario sistema, roles/permisos incl. `configuracion.editar_*`, parámetros, las 5
+filas de `tarea_programada` y usuarios del prototipo), T21 (integración continua) y
+T22/T23 (concurrencia y ADR). Pendientes de infraestructura: TP-03 (`sgda_vigilancia`,
+D3) y TP-04 (semillas de tareas + gancho de exportaciones).
