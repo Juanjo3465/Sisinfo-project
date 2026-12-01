@@ -19,6 +19,8 @@ describe('Panel de Ayuda (T10)', () => {
 
     expect(screen.getByRole('heading', { name: 'Guías de tus tareas' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Qué significa cada estado' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Atajos de teclado' })).toBeInTheDocument();
+    expect(screen.getByText(/Buscar/i)).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Soporte' })).toBeInTheDocument();
     expect(screen.getByText(/extensión 2200/i)).toBeInTheDocument();
 

@@ -47,6 +47,13 @@ export function PanelAyuda({ abierto, rolBase = 'nutricion', rutaActual = '', al
           </Seccion>
         ) : null}
 
+        <Seccion titulo="Atajos de teclado">
+          <p className={`${estilos.soporte} texto-secundario`}>
+            Buscar · <strong>/</strong> · Navegar filas · <strong>↑ ↓</strong> · Abrir detalle ·{' '}
+            <strong>Enter</strong> · Cerrar · <strong>Esc</strong>
+          </p>
+        </Seccion>
+
         <Seccion titulo="Soporte">
           <p className={`${estilos.soporte} texto-cuerpo`}>
             Mesa de ayuda TI · extensión 2200 · lunes a viernes, 7:00 a 17:00.

@@ -46,8 +46,10 @@ def listar_notificaciones(
     respuesta, etag = obtener_notificaciones(db, usuario, desde=desde)
     encabezados = {"ETag": etag, "Cache-Control": "no-cache"}
 
-    if if_none_match and if_none_match == etag:
-        return Response(status_code=304, headers=encabezados)
+    if if_none_match:
+        etags_cliente = {parte.strip() for parte in if_none_match.split(",")}
+        if etag in etags_cliente or "*" in etags_cliente:
+            return Response(status_code=304, headers=encabezados)
 
     return JSONResponse(
         content=respuesta.model_dump(mode="json"),

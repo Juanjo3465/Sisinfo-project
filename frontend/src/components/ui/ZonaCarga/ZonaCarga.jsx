@@ -52,6 +52,7 @@ export function ZonaCarga({
         id={idInput}
         type="file"
         accept={formatos}
+        aria-label={instruccion}
         disabled={deshabilitado}
         onChange={(e) => {
           manejarArchivo(e.target.files);

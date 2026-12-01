@@ -94,6 +94,11 @@ def test_notificaciones_etag_304_y_admin_ti_403() -> None:
     res_304 = cliente_contratista.get("/api/v1/notificaciones", headers={"If-None-Match": etag})
     assert res_304.status_code == 304
 
+    res_304_lista = cliente_contratista.get(
+        "/api/v1/notificaciones", headers={"If-None-Match": f'W/"otro", {etag}'}
+    )
+    assert res_304_lista.status_code == 304
+
     cliente_admin = _crear_cliente("admin_ti")
     res_403 = cliente_admin.get("/api/v1/notificaciones")
     assert res_403.status_code == 403

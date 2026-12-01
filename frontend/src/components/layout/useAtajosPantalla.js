@@ -3,6 +3,7 @@ import { useEffect } from 'react';
 export function useAtajosPantalla({
   refBuscador,
   alNavegarFila,
+  alAbrirFila,
   cantidadFilas = 0,
   indiceActivo = -1,
 }) {
@@ -21,18 +22,21 @@ export function useAtajosPantalla({
         return;
       }
 
-      if (!escribiendo && cantidadFilas > 0 && alNavegarFila) {
-        if (e.key === 'ArrowDown') {
+      if (!escribiendo && cantidadFilas > 0) {
+        if (e.key === 'ArrowDown' && alNavegarFila) {
           e.preventDefault();
           alNavegarFila(Math.min(cantidadFilas - 1, indiceActivo + 1));
-        } else if (e.key === 'ArrowUp') {
+        } else if (e.key === 'ArrowUp' && alNavegarFila) {
           e.preventDefault();
           alNavegarFila(Math.max(0, indiceActivo - 1));
+        } else if (e.key === 'Enter' && indiceActivo >= 0 && alAbrirFila) {
+          e.preventDefault();
+          alAbrirFila(indiceActivo);
         }
       }
     };
 
     window.addEventListener('keydown', alPresionar);
     return () => window.removeEventListener('keydown', alPresionar);
-  }, [refBuscador, alNavegarFila, cantidadFilas, indiceActivo]);
+  }, [refBuscador, alNavegarFila, alAbrirFila, cantidadFilas, indiceActivo]);
 }

@@ -183,11 +183,13 @@ export function PaginaComponentes() {
               { clave: 'Dieta', valor: 'Hiposódica' },
             ]}
           />
-          <OpcionLista
-            titulo="Cama 405 · Piso 4"
-            descripcion="Pediatría · Prioridad alta"
-            alHacerClic={() => {}}
-          />
+          <div role="listbox" aria-label="Opciones de ejemplo">
+            <OpcionLista
+              titulo="Cama 405 · Piso 4"
+              descripcion="Pediatría · Prioridad alta"
+              alHacerClic={() => {}}
+            />
+          </div>
           <FilaLista
             titulo="Cama 405"
             detalle="Almuerzo · Hiposódica"
