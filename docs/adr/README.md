@@ -13,12 +13,12 @@ Las primeras seis recogen las decisiones ya tomadas al iniciar el MVP (fuente: `
 | [005](005-avisos-por-consulta-periodica.md) | Avisos por consulta periódica (polling) | Aceptada | 29 nov 2026 |
 | [006](006-modulos-por-niveles.md) | Monolito modular con módulos por niveles | Aceptada | 29 nov 2026 |
 | [007](007-almacenamiento-objetos.md) | Almacenamiento de objetos tras el fin de MinIO CE | Aceptada | 30 nov 2026 |
-| [008](008-usuario-de-vigilancia.md) | Usuario de vigilancia de transacciones en MySQL (D3) | Propuesto | 1 dic 2026 |
-| [009](009-uv-y-uv-lock.md) | Gestión de dependencias Python con `uv` y `uv.lock` (D6) | Propuesto | 1 dic 2026 |
-| [010](010-ci-github-actions-y-dependabot.md) | Integración continua con GitHub Actions y Dependabot (D5) | Propuesto | 1 dic 2026 |
-| [011](011-import-linter-tolerante-inicial.md) | Configuración inicial tolerante de `import-linter` (TP-01) | Propuesto | 1 dic 2026 |
-| [012](012-creado-por-y-usuario-sistema.md) | `creado_por` y usuario de sistema `id = 1` | Propuesto | 1 dic 2026 |
-| [013](013-auth-me-debe-cambiar-contrasena.md) | Inclusión de `debe_cambiar_contrasena` en `GET /api/v1/auth/me` | Propuesto | 1 dic 2026 |
+| [008](008-usuario-de-vigilancia.md) | Usuario de vigilancia de transacciones en MySQL (D3) | Aceptada | 1 dic 2026 |
+| [009](009-uv-y-uv-lock.md) | Gestión de dependencias Python con `uv` y `uv.lock` (D6) | Aceptada | 1 dic 2026 |
+| [010](010-ci-github-actions-y-dependabot.md) | Integración continua con GitHub Actions y Dependabot (D5) | Aceptada | 1 dic 2026 |
+| [011](011-import-linter-tolerante-inicial.md) | Configuración inicial tolerante de `import-linter` (TP-01) | Aceptada | 1 dic 2026 |
+| [012](012-creado-por-y-usuario-sistema.md) | `creado_por` y usuario de sistema `id = 1` | Aceptada | 1 dic 2026 |
+| [013](013-auth-me-debe-cambiar-contrasena.md) | Inclusión de `debe_cambiar_contrasena` en `GET /api/v1/auth/me` | Aceptada | 1 dic 2026 |
 
 ## Cómo agregar un ADR
 

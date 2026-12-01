@@ -1,8 +1,8 @@
 # ADR 013 · Inclusión de `debe_cambiar_contrasena` en `GET /api/v1/auth/me`
 
-- **Estado:** Propuesto
+- **Estado:** Aceptada
 - **Fecha:** 1 dic 2026
-- **Decidido por:** Pendiente de aprobación (propuesto en B1)
+- **Decidido por:** Aprobado por supervisión del proyecto (B1)
 - **Fuente:** `docs/guias/contrato-api.md` (sección 2); `backend/sgda/modulos/acceso/`.
 
 ## Contexto

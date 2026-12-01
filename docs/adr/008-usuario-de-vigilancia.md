@@ -1,8 +1,8 @@
 # ADR 008 · Usuario de vigilancia de transacciones en MySQL (D3)
 
-- **Estado:** Propuesto
+- **Estado:** Aceptada
 - **Fecha:** 1 dic 2026
-- **Decidido por:** Pendiente de aprobación (propuesto en B1)
+- **Decidido por:** Aprobado por supervisión del proyecto (B1)
 - **Fuente:** `docs/decisiones-tecnicas.md` (D3); lineamientos técnicos, sección 7.5; guía B1, T14.
 
 ## Contexto

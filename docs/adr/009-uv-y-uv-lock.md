@@ -1,8 +1,8 @@
 # ADR 009 · Gestión de dependencias Python con `uv` y `uv.lock` (D6)
 
-- **Estado:** Propuesto
+- **Estado:** Aceptada
 - **Fecha:** 1 dic 2026
-- **Decidido por:** Pendiente de aprobación (propuesto en B1)
+- **Decidido por:** Aprobado por supervisión del proyecto (B1)
 - **Fuente:** `docs/decisiones-tecnicas.md` (D6); lineamientos técnicos, sección 13.
 
 ## Contexto

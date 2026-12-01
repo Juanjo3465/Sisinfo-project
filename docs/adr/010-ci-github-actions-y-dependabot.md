@@ -1,8 +1,8 @@
 # ADR 010 · Integración continua con GitHub Actions y Dependabot (D5)
 
-- **Estado:** Propuesto
+- **Estado:** Aceptada
 - **Fecha:** 1 dic 2026
-- **Decidido por:** Pendiente de aprobación (propuesto en B1)
+- **Decidido por:** Aprobado por supervisión del proyecto (B1)
 - **Fuente:** `docs/decisiones-tecnicas.md` (D5); lineamientos técnicos, secciones 13.4 y 15; guía B1, T21.
 
 ## Contexto

@@ -1,8 +1,8 @@
 # ADR 011 · Configuración inicial tolerante de `import-linter` (TP-01)
 
-- **Estado:** Propuesto
+- **Estado:** Aceptada
 - **Fecha:** 1 dic 2026
-- **Decidido por:** Pendiente de aprobación (propuesto en B1)
+- **Decidido por:** Aprobado por supervisión del proyecto (B1)
 - **Fuente:** `backend/.importlinter`; lineamientos técnicos, sección 5.1; [ADR 006](006-modulos-por-niveles.md).
 
 ## Contexto
