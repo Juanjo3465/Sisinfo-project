@@ -48,8 +48,9 @@ from .esquemas import PeticionNueva
 
 router = APIRouter(prefix="/peticiones-extra", tags=["peticiones"])
 
+
 @router.post("", status_code=201)
-@con_idempotencia                                    # misma Idempotency-Key → misma respuesta
+@con_idempotencia  # misma Idempotency-Key → misma respuesta
 def registrar(
     datos: PeticionNueva,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -63,14 +64,21 @@ def registrar(
 from sgda.core.db import caso_de_uso
 from sgda.core.seguridad import exigir_permiso
 from sgda.core import eventos
-from sgda.modulos.auditoria import servicio as auditoria   # solo el servicio público
+from sgda.modulos.auditoria import servicio as auditoria  # solo el servicio público
+
 
 @caso_de_uso
 def registrar(db, usuario, datos):
-    exigir_permiso(usuario, "peticiones.registrar")         # permiso, nunca el nombre del rol
-    fila = ...                                               # db.add(...); db.flush()
-    auditoria.registrar(db, usuario, "crear", tabla="peticion_extra",
-                        registro_id=fila.id, despues={"paciente_id": fila.paciente_id})
+    exigir_permiso(usuario, "peticiones.registrar")  # permiso, nunca el nombre del rol
+    fila = ...  # db.add(...); db.flush()
+    auditoria.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="peticion_extra",
+        registro_id=fila.id,
+        despues={"paciente_id": fila.paciente_id},
+    )
     eventos.publicar(db, eventos.Evento.PETICION_REGISTRADA, {"peticion_extra_id": fila.id})
     return {"id": fila.id}
 ```
