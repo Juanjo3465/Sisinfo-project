@@ -53,7 +53,10 @@ export function ZonaCarga({
         type="file"
         accept={formatos}
         disabled={deshabilitado}
-        onChange={(e) => manejarArchivo(e.target.files)}
+        onChange={(e) => {
+          manejarArchivo(e.target.files);
+          e.target.value = '';
+        }}
         className={estilos.oculto}
       />
 

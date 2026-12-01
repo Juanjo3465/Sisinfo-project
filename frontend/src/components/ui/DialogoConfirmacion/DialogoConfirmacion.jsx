@@ -24,9 +24,7 @@ export function DialogoConfirmacion({
   useEffect(() => {
     if (!abierto) return undefined;
     refOrigen.current = document.activeElement;
-    const dialogo = refDialogo.current;
-    const enfocables = dialogo ? Array.from(dialogo.querySelectorAll(SELECTOR_ENFOCABLES)) : [];
-    enfocables[0]?.focus();
+    refDialogo.current?.querySelector(SELECTOR_ENFOCABLES)?.focus();
 
     const alPresionar = (e) => {
       if (e.key === 'Escape') {
@@ -34,7 +32,9 @@ export function DialogoConfirmacion({
         alCancelar?.();
         return;
       }
-      if (e.key === 'Tab' && enfocables.length > 0) {
+      if (e.key === 'Tab' && refDialogo.current) {
+        const enfocables = Array.from(refDialogo.current.querySelectorAll(SELECTOR_ENFOCABLES));
+        if (enfocables.length === 0) return;
         const primero = enfocables[0];
         const ultimo = enfocables[enfocables.length - 1];
         if (e.shiftKey && document.activeElement === primero) {

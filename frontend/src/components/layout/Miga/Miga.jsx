@@ -6,11 +6,12 @@ export function Miga({
   items = [],
   alVolver,
   destinoVolver,
+  nombreOrigen,
   textoVolver = 'Volver',
   className = '',
 }) {
   if (alVolver || destinoVolver) {
-    const etiqueta = destinoVolver ? `← Volver a ${destinoVolver}` : `← ${textoVolver}`;
+    const etiqueta = nombreOrigen ? `← Volver a ${nombreOrigen}` : `← ${textoVolver}`;
     return (
       <nav aria-label="Regreso" className={`${estilos.nav} ${className}`.trim()}>
         {alVolver ? (

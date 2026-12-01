@@ -179,11 +179,20 @@ export const MENUS_POR_ROL = {
 
 export function obtenerMenuRol(rolBase, puede = () => true) {
   const cfg = MENUS_POR_ROL[rolBase] ?? MENUS_POR_ROL.nutricion;
-  const filtrar = (lista) => lista.filter((item) => !item.permiso || puede(item.permiso));
+  const permitido = (item) => !item.permiso || puede(item.permiso);
+
+  const secciones = cfg.secciones
+    .filter(permitido)
+    .map((item) => {
+      if (!Array.isArray(item.subitems)) return item;
+      return { ...item, subitems: item.subitems.filter(permitido) };
+    })
+    .filter((item) => !Array.isArray(item.subitems) || item.subitems.length > 0);
 
   return {
     ...cfg,
-    secciones: filtrar(cfg.secciones),
-    masMovil: filtrar(cfg.masMovil),
+    secciones,
+    pestanasMovil: cfg.pestanasMovil.filter(permitido),
+    masMovil: cfg.masMovil.filter(permitido),
   };
 }

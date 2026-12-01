@@ -65,6 +65,14 @@
   display: none;
 }
 
+.movilNivel1 {
+  padding-left: var(--espacio-32);
+}
+
+.movilNivel2 {
+  padding-left: var(--espacio-48);
+}
+
 .paginacion {
   display: flex;
   align-items: center;

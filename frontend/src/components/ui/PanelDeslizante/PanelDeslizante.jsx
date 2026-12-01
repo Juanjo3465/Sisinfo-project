@@ -2,6 +2,9 @@ import { useEffect, useId, useRef } from 'react';
 import { Boton } from '../Boton/Boton.jsx';
 import estilos from './PanelDeslizante.module.css';
 
+const SELECTOR_ENFOCABLES =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 export function PanelDeslizante({ abierto, titulo, alCerrar, children }) {
   const idTitulo = useId();
   const refPanel = useRef(null);
@@ -10,12 +13,26 @@ export function PanelDeslizante({ abierto, titulo, alCerrar, children }) {
   useEffect(() => {
     if (!abierto) return undefined;
     refOrigen.current = document.activeElement;
-    refPanel.current?.querySelector('button, [href], input')?.focus();
+    refPanel.current?.querySelector(SELECTOR_ENFOCABLES)?.focus();
 
     const alPresionar = (e) => {
       if (e.key === 'Escape') {
         e.preventDefault();
         alCerrar?.();
+        return;
+      }
+      if (e.key === 'Tab' && refPanel.current) {
+        const enfocables = Array.from(refPanel.current.querySelectorAll(SELECTOR_ENFOCABLES));
+        if (enfocables.length === 0) return;
+        const primero = enfocables[0];
+        const ultimo = enfocables[enfocables.length - 1];
+        if (e.shiftKey && document.activeElement === primero) {
+          e.preventDefault();
+          ultimo.focus();
+        } else if (!e.shiftKey && document.activeElement === ultimo) {
+          e.preventDefault();
+          primero.focus();
+        }
       }
     };
     window.addEventListener('keydown', alPresionar);

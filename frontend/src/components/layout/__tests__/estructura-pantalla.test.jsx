@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter } from 'react-router';
+import { createMemoryRouter, Link, MemoryRouter, RouterProvider } from 'react-router';
 import { MENUS_POR_ROL, obtenerMenuRol } from '../../../rutas/menus.js';
-import { Pantalla } from '../index.js';
+import { Miga, Pantalla, Pase, SalirSinGuardar } from '../index.js';
 
 describe('Estructura de pantalla y menús por rol (T5)', () => {
   it('define los 6 roles exactos y filtra ítems con permiso', () => {
@@ -52,5 +52,53 @@ describe('Estructura de pantalla y menús por rol (T5)', () => {
 
     await usuario.keyboard('{Escape}');
     expect(screen.queryByRole('dialog', { name: 'Ayuda' })).not.toBeInTheDocument();
+  });
+
+  it('SalirSinGuardar bloquea la navegación con cambios y permite confirmar o cancelar', async () => {
+    const usuario = userEvent.setup();
+    const enrutador = createMemoryRouter(
+      [
+        {
+          path: '/editar',
+          element: (
+            <div>
+              <SalirSinGuardar hayCambios />
+              <Link to="/otra">Ir a otra</Link>
+            </div>
+          ),
+        },
+        { path: '/otra', element: <p>Otra pantalla</p> },
+      ],
+      { initialEntries: ['/editar'] }
+    );
+
+    render(<RouterProvider router={enrutador} />);
+    await usuario.click(screen.getByRole('link', { name: 'Ir a otra' }));
+
+    expect(screen.getByRole('alertdialog', { name: '¿Salir sin guardar?' })).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Sí, salir sin guardar' }));
+    expect(screen.getByText('Otra pantalla')).toBeInTheDocument();
+  });
+
+  it('Miga muestra nombre legible y Pase sincroniza horario al cambiar prop', () => {
+    const { rerender } = render(
+      <MemoryRouter>
+        <Miga destinoVolver="/nutricion/programacion" nombreOrigen="Programación de hoy" />
+        <Pase sesion="Nutrición" horario="Oculto" />
+      </MemoryRouter>
+    );
+
+    expect(
+      screen.getByRole('link', { name: '← Volver a Programación de hoy' })
+    ).toBeInTheDocument();
+    expect(screen.queryByLabelText('Horario del día')).not.toBeInTheDocument();
+
+    rerender(
+      <MemoryRouter>
+        <Miga destinoVolver="/nutricion/programacion" nombreOrigen="Programación de hoy" />
+        <Pase sesion="Nutrición" horario="Visible" />
+      </MemoryRouter>
+    );
+    expect(screen.getByLabelText('Horario del día')).toBeInTheDocument();
   });
 });

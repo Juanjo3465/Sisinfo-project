@@ -1,6 +1,6 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { BrowserRouter } from 'react-router';
+import { createBrowserRouter, RouterProvider } from 'react-router';
 import { clienteConsultas } from './api/consultas.js';
 import { ProveedorDialogos } from './components/ui/DialogoConfirmacion/ProveedorDialogos.jsx';
 import { ProveedorNotificaciones } from './components/ui/Notificacion/ProveedorNotificaciones.jsx';
@@ -22,13 +22,22 @@ export function App() {
     });
   };
 
+  const enrutador = useMemo(
+    () =>
+      createBrowserRouter([
+        {
+          path: '*',
+          element: <RutasSgda tema={tema} alCambiarTema={alternarTema} />,
+        },
+      ]),
+    [tema]
+  );
+
   return (
     <QueryClientProvider client={clienteConsultas}>
       <ProveedorNotificaciones>
         <ProveedorDialogos>
-          <BrowserRouter>
-            <RutasSgda tema={tema} alCambiarTema={alternarTema} />
-          </BrowserRouter>
+          <RouterProvider router={enrutador} />
         </ProveedorDialogos>
       </ProveedorNotificaciones>
     </QueryClientProvider>

@@ -92,15 +92,24 @@ export function Tabla({
       </div>
 
       <div className={estilos.movil}>
-        {filas.map((fila) => {
-          const propsMovil = mapearAMovil
-            ? mapearAMovil(fila)
-            : {
-                titulo: fila[columnas[0]?.clave],
-                detalle: columnas[1] ? fila[columnas[1].clave] : undefined,
-                valor: columnas[2] ? fila[columnas[2].clave] : undefined,
-              };
-          return <FilaLista key={fila.id} {...propsMovil} />;
+        {filas.flatMap((fila) => {
+          const aplanar = (item, nivel = 0) => {
+            const propsMovil = mapearAMovil
+              ? mapearAMovil(item, nivel)
+              : {
+                  titulo: item[columnas[0]?.clave],
+                  detalle: columnas[1] ? item[columnas[1].clave] : undefined,
+                  valor: columnas[2] ? item[columnas[2].clave] : undefined,
+                };
+            const claseNivelMovil =
+              nivel === 1 ? estilos.movilNivel1 : nivel >= 2 ? estilos.movilNivel2 : '';
+            const actual = <FilaLista key={item.id} {...propsMovil} className={claseNivelMovil} />;
+            const hijos = Array.isArray(item.hijos)
+              ? item.hijos.flatMap((h) => aplanar(h, nivel + 1))
+              : [];
+            return [actual, ...hijos];
+          };
+          return aplanar(fila);
         })}
       </div>
 

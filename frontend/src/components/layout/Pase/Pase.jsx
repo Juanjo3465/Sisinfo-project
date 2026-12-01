@@ -14,7 +14,8 @@ export function Pase({
   tema = 'claro',
   slotCampana,
 }) {
-  const [horarioAbierto, setHorarioAbierto] = useState(horario === 'Visible');
+  const [alternado, setAlternado] = useState(null);
+  const horarioAbierto = alternado?.para === horario ? alternado.valor : horario === 'Visible';
 
   return (
     <header className={estilos.cabecera}>
@@ -51,7 +52,7 @@ export function Pase({
           {horario !== 'NoAplica' ? (
             <button
               type="button"
-              onClick={() => setHorarioAbierto((v) => !v)}
+              onClick={() => setAlternado({ para: horario, valor: !horarioAbierto })}
               aria-expanded={horarioAbierto}
               className={`${estilos.enlace} texto-secundario-fuerte`}
             >
