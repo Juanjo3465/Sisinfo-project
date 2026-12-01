@@ -8,7 +8,7 @@ dependencies = [
     # Web / aplicación
     "fastapi>=0.115,<1.0",
     "uvicorn[standard]>=0.32,<1.0",
-    "gunicorn>=23.0,<24.0",
+    "gunicorn>=23.0,<28.0",
     # Datos
     "sqlalchemy>=2.0.36,<3.0",
     "alembic>=1.14,<2.0",
@@ -17,7 +17,7 @@ dependencies = [
     "pydantic>=2.9,<3.0",
     "pydantic-settings>=2.6,<3.0",
     # Seguridad
-    "argon2-cffi>=23.1,<24.0",
+    "argon2-cffi>=23.1,<26.0",
     # Excel (xlsx con defusedxml; xls 97-2003 con xlrd 2.x)
     "openpyxl>=3.1,<4.0",
     "defusedxml>=0.7,<1.0",
