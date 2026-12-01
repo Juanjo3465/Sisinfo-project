@@ -32,7 +32,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8.3,<9.0",
+    "pytest>=9.0.3,<10.0",
     "httpx>=0.28,<1.0",
     "ruff>=0.8,<1.0",
     "import-linter>=2.1,<3.0",
@@ -71,3 +71,6 @@ known-first-party = ["sgda"]
 testpaths = ["pruebas"]
 python_files = ["test_*.py"]
 addopts = "-ra"
+markers = [
+    "concurrencia: pruebas de concurrencia contra MySQL real [T22]",
+]

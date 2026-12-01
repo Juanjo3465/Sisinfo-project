@@ -7,7 +7,7 @@ importar `auditoria`.
 
 from __future__ import annotations
 
-from sgda.core import seguridad
+from sgda.core import bitacora, seguridad
 from sgda.modulos.auditoria import servicio
 
 
@@ -16,3 +16,6 @@ def _registrar_evento_seguridad(usuario, accion: str, ip: str = "") -> None:
 
 
 seguridad.registrar_al_evento_seguridad(_registrar_evento_seguridad)
+# Registro en la misma transacción (p. ej. PATCH /configuracion), vía el gancho de
+# core: `core` no puede importar `auditoria` (nivel superior).
+bitacora.registrar_al_bitacora(servicio.registrar)
