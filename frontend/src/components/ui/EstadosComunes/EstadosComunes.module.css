@@ -1,0 +1,12 @@
+.bloque {
+  padding: var(--espacio-8) 0;
+}
+
+.accion {
+  margin-top: var(--espacio-8);
+}
+
+.actualizado {
+  margin: 0;
+  color: var(--texto-tinta-2);
+}

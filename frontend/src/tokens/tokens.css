@@ -1,0 +1,233 @@
+/* Archivo generado por `npm run tokens` desde src/tokens/figma-tokens.json. No editar a mano. */
+/* Puntos de corte de referencia: móvil <= 767px (390px); escritorio >= 1024px (1440px). */
+
+:root {
+  /* Color · Escudo HOMIL (Claro) */
+  --fondo-base: #f4f6f8;
+  --fondo-superficie: #ffffff;
+  --fondo-deshabilitado: #e3e7ec;
+  --texto-tinta: #13213c;
+  --texto-tinta-2: #4a5568;
+  --texto-sobre-azul: #ffffff;
+  --texto-sobre-oro: #13213c;
+  --texto-deshabilitado: #8a93a3;
+  --borde-linea: #c9d1dc;
+  --borde-control: #6e7a8c;
+  --borde-foco: #1e4c9a;
+  --accion-azul: #1e4c9a;
+  --accion-azul-suave: #dfe8f6;
+  --accion-azul-hover: #173c7a;
+  --estado-oro: #c99a2e;
+  --estado-oro-suave: #f7edcf;
+  --estado-oro-borde: #7a5a2e;
+  --estado-rojo: #b42318;
+  --estado-rojo-suave: #fbe4e1;
+  --estado-exito: #2e6b30;
+  --estado-exito-suave: #e1f0dd;
+  --marca-bronce: #7a5a2e;
+  --navegacion-fondo: #13213c;
+  --navegacion-hover: #1e3157;
+  --navegacion-texto: #c9d1dc;
+  --navegacion-texto-activo: #ffffff;
+  --navegacion-indicador: #c99a2e;
+  --navegacion-foco: #ffffff;
+
+  /* Dimensiones */
+  --espacio-4: 4px;
+  --espacio-8: 8px;
+  --espacio-12: 12px;
+  --espacio-16: 16px;
+  --espacio-24: 24px;
+  --espacio-32: 32px;
+  --espacio-48: 48px;
+  --radio-4: 4px;
+  --radio-8: 8px;
+  --radio-12: 12px;
+  --radio-capsula: 999px;
+  --radio-hoja: 22px;
+  --borde-1: 1px;
+  --borde-2: 2px;
+
+  /* Puntos de corte de referencia */
+  --punto-corte-movil: 767px;
+  --punto-corte-escritorio: 1024px;
+}
+
+[data-tema="oscuro"] {
+  /* Color · Escudo HOMIL (Oscuro) */
+  --fondo-base: #0d1420;
+  --fondo-superficie: #151e2c;
+  --fondo-deshabilitado: #1e2735;
+  --texto-tinta: #e6ebf2;
+  --texto-tinta-2: #a7b1c2;
+  --texto-sobre-azul: #0d1420;
+  --texto-sobre-oro: #0d1420;
+  --texto-deshabilitado: #5d6676;
+  --borde-linea: #2b3647;
+  --borde-control: #7b8597;
+  --borde-foco: #8fb0f0;
+  --accion-azul: #8fb0f0;
+  --accion-azul-suave: #1c2b48;
+  --accion-azul-hover: #b0c8f5;
+  --estado-oro: #e0b54a;
+  --estado-oro-suave: #3a2f14;
+  --estado-oro-borde: #e0b54a;
+  --estado-rojo: #f08a7e;
+  --estado-rojo-suave: #46201c;
+  --estado-exito: #7cc97f;
+  --estado-exito-suave: #183018;
+  --marca-bronce: #cda972;
+  --navegacion-fondo: #22314a;
+  --navegacion-hover: #2c3d5c;
+  --navegacion-texto: #c9d1dc;
+  --navegacion-texto-activo: #ffffff;
+  --navegacion-indicador: #e0b54a;
+  --navegacion-foco: #ffffff;
+}
+
+/* Estilos de texto SGDA v3 */
+.texto-display-portada {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 900;
+  font-size: 96px;
+  line-height: 0.9;
+}
+
+.texto-display-xxl {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 900;
+  font-size: 56px;
+  line-height: 0.95;
+}
+
+.texto-display-m {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 800;
+  font-size: 48px;
+  line-height: 1.05;
+}
+
+.texto-display-l {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 800;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.texto-cifra {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 800;
+  font-size: 36px;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.texto-marca {
+  font-family: 'Big Shoulders Display', sans-serif;
+  font-weight: 900;
+  font-size: 28px;
+  line-height: 1.1;
+}
+
+.texto-cuerpo-grande {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1.35;
+}
+
+.texto-cuerpo-grande-fuerte {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1.35;
+}
+
+.texto-titulo {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 22px;
+  line-height: 1.25;
+}
+
+.texto-cuerpo {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.texto-cuerpo-fuerte {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 17px;
+  line-height: 1.5;
+}
+
+.texto-secundario {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.texto-secundario-fuerte {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.texto-dato {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.texto-dato-fuerte {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.texto-etiqueta {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 13px;
+  line-height: 1.3;
+}
+
+.texto-leyenda {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.texto-leyenda-fuerte {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 700;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.texto-dato-pequeno {
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+
+body {
+  margin: 0;
+  background-color: var(--fondo-base);
+  color: var(--texto-tinta);
+  font-family: 'Atkinson Hyperlegible Next', sans-serif;
+  font-size: 17px;
+  line-height: 1.5;
+}

@@ -1,0 +1,25 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatearFechaCorta,
+  formatearFechaHora,
+  formatearFechaLarga,
+  formatearPesos,
+} from '../../formato.js';
+
+describe('Formato en hora de Bogotá y es-CO (T6)', () => {
+  const fecha = '2026-11-08T17:41:00Z'; // 12:41 en America/Bogota (UTC-5)
+
+  it('formatea fechas según el glosario', () => {
+    expect(formatearFechaCorta(fecha)).toBe('8 nov');
+    expect(formatearFechaHora(fecha)).toBe('8 nov · 12:41');
+    expect(formatearFechaLarga(fecha)).toBe('8 nov 2026');
+  });
+
+  it('formatea dinero en pesos colombianos y muestra — si falta valor', () => {
+    const texto = formatearPesos(12500);
+    expect(texto).toContain('12.500');
+    expect(formatearPesos(null)).toBe('—');
+    expect(formatearPesos(undefined)).toBe('—');
+    expect(formatearPesos('abc')).toBe('—');
+  });
+});

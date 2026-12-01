@@ -1,0 +1,17 @@
+.contenedor {
+  position: fixed;
+  left: 50%;
+  bottom: var(--espacio-24);
+  transform: translateX(-50%);
+  z-index: 60;
+  width: max-content;
+  max-width: calc(100vw - var(--espacio-32));
+}
+
+@media (max-width: 767px) {
+  .contenedor {
+    bottom: calc(4rem + var(--espacio-16));
+    width: calc(100vw - var(--espacio-32));
+    max-width: 22.375rem;
+  }
+}

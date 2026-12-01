@@ -25,9 +25,10 @@ from collections.abc import Callable
 from datetime import UTC, datetime, time, timedelta
 from typing import Any
 
-from sqlalchemy import select, text
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.engine import Engine
 
+from sgda.core.config import ajustes
 from sgda.core.db import FabricaSesion, motor
 from sgda.core.modelos import TareaProgramada
 from sgda.core.tiempo import ZONA_LOCAL, a_local, ahora_utc
@@ -164,10 +165,19 @@ def depurar_tecnicas(ahora: datetime) -> None:
 # --- vigilar_transacciones [LT 7.5], [D3] ---------------------------------------
 
 
+_motor_vig_cache: Engine | None = None
+
+
 def _motor_vigilancia() -> Engine:
-    """Motor para la vigilancia. Idealmente el usuario `sgda_vigilancia` (D3) con
-    privilegio de `KILL`; mientras no esté cableado en infraestructura, usa el motor
-    de la aplicación (el `KILL` puede no tener permiso y se registra sin romper)."""
+    """Motor para `vigilar_transacciones` usando `sgda_vigilancia` (D3, ADR-008)
+    si está cableado; en pruebas/dev sin ese secreto usa el motor de la app."""
+    global _motor_vig_cache
+    if _motor_vig_cache is not None:
+        return _motor_vig_cache
+    url = ajustes.url_bd_vigilancia
+    if url:
+        _motor_vig_cache = create_engine(url, pool_pre_ping=True, pool_recycle=280, future=True)
+        return _motor_vig_cache
     return motor
 
 
