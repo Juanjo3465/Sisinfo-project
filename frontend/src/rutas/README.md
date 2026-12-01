@@ -14,7 +14,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 
 - `/nutricion/programacion` (P3)
 - `/nutricion/peticiones` (P4)
-- `/nutricion/configuracion` (P2 · requiere permiso `programacion.configurar`)
+- `/nutricion/configuracion` (P2 · requiere permiso `configuracion.editar_nutricion`)
 - `/nutricion/historiales/dietas` (P3)
 - `/nutricion/historiales/peticiones` (P4)
 - `/nutricion/historiales/versiones` (P3)
@@ -52,7 +52,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 ## Docencia (`/docencia/*`)
 
 - `/docencia/convenios` (P6)
-- `/docencia/festivos` (P6 · requiere permiso `convenios.festivos`)
+- `/docencia/festivos` (P6 · requiere permiso `festivos.editar`)
 - `/docencia/historiales/convenios` (P6)
 - `/docencia/historiales/cargas` (B2)
 

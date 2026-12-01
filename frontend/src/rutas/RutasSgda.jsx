@@ -78,10 +78,11 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
     );
   }
 
-  const menu = usuario ? obtenerMenuRol(usuario.rol_base, puede) : null;
+  const rolBase = usuario ? (usuario.rol_base ?? usuario.rol) : null;
+  const menu = rolBase ? obtenerMenuRol(rolBase, puede) : null;
   const sesionTexto = usuario ? `${menu.nombreRol} · ${usuario.nombre}` : '';
   const rutaInicio = usuario?.pantalla_inicio ?? menu?.inicio ?? '/ingreso';
-  const rutasRol = usuario ? (RUTAS_POR_ROL[usuario.rol_base] ?? []) : [];
+  const rutasRol = rolBase ? (RUTAS_POR_ROL[rolBase] ?? []) : [];
 
   if (
     usuario?.debe_cambiar_contrasena &&

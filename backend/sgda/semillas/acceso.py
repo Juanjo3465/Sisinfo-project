@@ -35,7 +35,19 @@ _ROLES = (
     ("hoteleria_lider", "Hotelería · líder", "hoteleria", True),
     ("admin_ti", "Administración TI", None, False),
 )
-_PANTALLA_INICIO = "/inicio"  # ruta válida del menú (F1 la define); P1 puede afinarla
+_PANTALLA_INICIO_POR_ROL = {
+    "nutricion": "/nutricion/programacion",
+    "nutricion_lider": "/nutricion/programacion",
+    "enfermeria": "/enfermeria/dietas",
+    "enfermeria_lider": "/enfermeria/dietas",
+    "contratista": "/contratista/despacho",
+    "contratista_lider": "/contratista/despacho",
+    "docencia": "/docencia/convenios",
+    "docencia_lider": "/docencia/convenios",
+    "hoteleria": "/hoteleria/periodo",
+    "hoteleria_lider": "/hoteleria/periodo",
+    "admin_ti": "/admin/inicio",
+}
 
 # codigo, reservado_lider, otorgable, rol_base_permitido [guía B1 §5].
 _PERMISOS = (
@@ -142,7 +154,7 @@ def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
                     "es_lider": es_lider,
                     "descripcion": nombre,
                     "alcance": "-",
-                    "pantalla_inicio": _PANTALLA_INICIO,
+                    "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
                 },
             )
     for codigo, nombre, base, es_lider in _ROLES:
@@ -157,7 +169,7 @@ def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
                     "es_lider": es_lider,
                     "descripcion": nombre,
                     "alcance": "-",
-                    "pantalla_inicio": _PANTALLA_INICIO,
+                    "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
                 },
             )
     return por_codigo

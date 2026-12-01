@@ -10,7 +10,7 @@ export const USUARIOS_SEMILLA = {
     es_lider: true,
     debe_cambiar_contrasena: false,
     pantalla_inicio: '/nutricion/programacion',
-    permisos: ['programacion.ver', 'programacion.configurar', 'dietas.cancelar'],
+    permisos: ['programacion.ver', 'configuracion.editar_nutricion', 'dietas.cancelar'],
   },
   enfermeria: {
     id: 2,
@@ -54,7 +54,7 @@ export const USUARIOS_SEMILLA = {
     es_lider: true,
     debe_cambiar_contrasena: false,
     pantalla_inicio: '/docencia/convenios',
-    permisos: ['convenios.ver', 'convenios.festivos'],
+    permisos: ['convenios.ver', 'festivos.editar'],
   },
   admin_ti: {
     id: 6,
@@ -107,9 +107,12 @@ export const manejadoresBase = [
 
   http.get('/api/v1/trabajos/:id', ({ params }) =>
     HttpResponse.json({
-      id: params.id,
+      id: Number(params.id) || params.id,
+      tipo: 'muestra_contar',
       estado: 'terminado',
-      avance: 'Revisadas 1.486 filas',
+      avance: { hechas: 1486, total: 1486 },
+      resultado: null,
+      mensaje: null,
     })
   ),
 ];

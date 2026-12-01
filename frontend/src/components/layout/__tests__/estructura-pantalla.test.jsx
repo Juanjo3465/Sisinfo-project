@@ -19,7 +19,7 @@ describe('Estructura de pantalla y menús por rol (T5)', () => {
     const sinPermiso = obtenerMenuRol('nutricion', () => false);
     expect(sinPermiso.secciones.some((s) => s.id === 'configuracion')).toBe(false);
 
-    const conPermiso = obtenerMenuRol('nutricion', (p) => p === 'programacion.configurar');
+    const conPermiso = obtenerMenuRol('nutricion', (p) => p === 'configuracion.editar_nutricion');
     expect(conPermiso.secciones.some((s) => s.id === 'configuracion')).toBe(true);
   });
 

@@ -160,6 +160,13 @@ services:
         condition: service_completed_successfully
     networks: [interna]
 
+  frontend:
+    image: sgda-frontend
+    build: ../frontend
+    volumes:
+      - frontend-build:/out
+    restart: "no"
+
   nginx:
     image: nginx:1.27-alpine
     ports:
@@ -173,7 +180,10 @@ services:
       - ./certs:/etc/nginx/certs:ro
       - frontend-build:/usr/share/nginx/html:ro
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_completed_successfully
     networks:
       interna:
         ipv4_address: 172.28.0.10
