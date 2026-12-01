@@ -4,6 +4,7 @@ import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { api, EVENTO_NO_AUTORIZADO } from '../api/cliente.js';
 import { CLAVE_SESION, useSesion } from '../api/sesion.jsx';
 import { Cargando, ErrorDeCarga } from '../components/ui/EstadosComunes/EstadosComunes.jsx';
+import { useTema } from '../ContextoTema.jsx';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -20,7 +21,10 @@ function PantallaAccesoProvisional({ titulo }) {
   );
 }
 
-export function RutasSgda({ tema, alCambiarTema }) {
+export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } = {}) {
+  const { tema: temaCtx, alternarTema } = useTema();
+  const tema = temaProp ?? temaCtx;
+  const alCambiarTema = alCambiarTemaProp ?? alternarTema;
   const navegar = useNavigate();
   const ubicacion = useLocation();
   const qc = useQueryClient();
