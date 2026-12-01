@@ -4,36 +4,153 @@ Monolito modular en FastAPI + SQLAlchemy 2 (síncrono) + MySQL 8, con un proceso
 trabajador aparte. Paquete **B1 · Base del backend**
 (`docs/guias/paquetes/b1-base-backend.md`).
 
-> Guía de uso para los demás paquetes (cómo escribir un caso de uso, publicar un
-> evento, encolar un trabajo, etc.): pendiente en la tarea **T19**.
+Esta guía deja listo lo que P1–P11 necesitan para escribir su módulo **sin leer el
+código de core**. Es un índice: el detalle vive en los lineamientos
+(`docs/guias/lineamientos-tecnicos.md`, citados como **LT §n**) y el contrato público
+de core en la guía de B1, sección 6.
 
-## Requisitos
+Los **ejemplos canónicos que compilan** son las pruebas reales (corren en CI):
+`pruebas/modulos/acceso/test_sesion_permisos.py`, `pruebas/core/test_eventos.py`,
+`pruebas/core/test_trabajos.py`, `pruebas/core/test_idempotencia.py`,
+`pruebas/core/test_configuracion.py`. Copia de ahí; si una firma cambia, la prueba
+falla y este README se corrige en el mismo PR.
 
-- Python 3.12+
-- [`uv`](https://docs.astral.sh/uv/) para dependencias y entorno.
+## Requisitos y puesta en marcha
 
-## Puesta en marcha (desarrollo)
+- Python 3.12+ y [`uv`](https://docs.astral.sh/uv/) para dependencias y entorno.
+- El entorno completo (Nginx, backend, trabajador, MySQL, MinIO) se levanta con Docker
+  Compose desde `infra/` (tarea T2).
 
 ```bash
 cd backend
-uv sync                 # crea el entorno e instala según uv.lock
-uv run ruff check .     # lint
-uv run ruff format --check .
-uv run lint-imports     # contratos de acoplamiento (.importlinter)
-uv run pytest           # pruebas (requieren MySQL en Docker para integración)
+uv sync                        # crea el entorno e instala según uv.lock
+uv run ruff check . ; uv run ruff format --check .
+uv run lint-imports            # contratos de acoplamiento (.importlinter)
+uv run pytest                  # pruebas (integración: requieren MySQL en Docker)
 ```
 
-El entorno completo (Nginx, backend, trabajador, MySQL y MinIO) se levanta con
-Docker Compose desde `infra/` (tarea **T2**).
+Arranque: la web es una **fábrica**, `gunicorn sgda.main:crear_app()`; el trabajador,
+`python -m sgda.trabajador`; las semillas, `python -m sgda.semillas [--grupo core|acceso|todo]`.
 
-## Estructura
+## 1. Una ruta feliz, de punta a punta
+
+```python
+# modulos/<modulo>/api.py — traduce HTTP ↔ servicio, sin lógica de negocio
+from typing import Annotated
+from fastapi import APIRouter, Depends
+from sqlalchemy.orm import Session
+from sgda.core.db import sesion_bd
+from sgda.core.idempotencia import con_idempotencia
+from sgda.core.seguridad import UsuarioActual, usuario_actual
+from . import servicio
+from .esquemas import PeticionNueva
+
+router = APIRouter(prefix="/peticiones-extra", tags=["peticiones"])
+
+@router.post("", status_code=201)
+@con_idempotencia                                    # misma Idempotency-Key → misma respuesta
+def registrar(
+    datos: PeticionNueva,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.registrar(db, usuario, datos)
+```
+
+```python
+# modulos/<modulo>/servicio.py — una transacción por caso de uso [LT §7.2]
+from sgda.core.db import caso_de_uso
+from sgda.core.seguridad import exigir_permiso
+from sgda.core import eventos
+from sgda.modulos.auditoria import servicio as auditoria   # solo el servicio público
+
+@caso_de_uso
+def registrar(db, usuario, datos):
+    exigir_permiso(usuario, "peticiones.registrar")         # permiso, nunca el nombre del rol
+    fila = ...                                               # db.add(...); db.flush()
+    auditoria.registrar(db, usuario, "crear", tabla="peticion_extra",
+                        registro_id=fila.id, despues={"paciente_id": fila.paciente_id})
+    eventos.publicar(db, eventos.Evento.PETICION_REGISTRADA, {"peticion_extra_id": fila.id})
+    return {"id": fila.id}
+```
+
+## 2. Piezas de core (contrato: guía B1 §6)
+
+- Transacción `@caso_de_uso` (abre/confirma, reintenta un deadlock). Sesión: `usuario_actual`;
+  permisos: `exigir_permiso(usuario, codigo)` [LT §11.3].
+- Idempotencia de POST de acción: `@con_idempotencia` [LT §7.4]. Errores de dominio:
+  `DatosInvalidos`, `SinPermiso`, `NoEncontrado`, `Conflicto(mensaje, codigo)` [LT §12].
+- Listas: `core.paginacion` (`FiltrosBase`, `RangoFechas`, `paginar`). Bloqueos de estado:
+  `core.concurrencia.bloquear` [LT §7.4].
+- Eventos: `eventos.publicar(db, Evento.X, {...})` y `@eventos.al("x")` [LT §6].
+- Trabajos: `trabajos.encolar/manejador/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8].
+- Tareas del trabajador: `@tareas.programada("nombre")` [LT §7.5]. Parámetros:
+  `configuracion.valor(db, clave)` (única fuente, sin caché) [LT §13.6].
+- Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local`. Excel/CSV seguros:
+  `exportacion.escribir_texto/valor_csv/libro_desde_filas` [LT §11.4].
+- Bitácora: `auditoria.servicio.registrar(db, usuario, accion, tabla, registro_id, antes, despues)`.
+
+## 3. Prohibido (rompe la build o la revisión)
+
+- `commit()`/`rollback()` fuera de core: la transacción la maneja `@caso_de_uso`.
+- Importar las **tripas** de otro módulo: solo su `servicio` público (`import-linter`).
+- Efectos **externos** (correo, S3, otro sistema) dentro de `@caso_de_uso`: se reintenta por
+  deadlock. Para eso se **publica un evento**; el trabajador lo entrega una sola vez.
+- **Datos personales** en logs, eventos, errores o `trabajo.resultado`/`ultimo_error`
+  (nombre, documento, historia clínica) [LT §11.5–11.6].
+- `DELETE` en datos del negocio (vigencias, cuentas desactivadas, correcciones) [LT §9.1].
+
+## 4. Lo que se olvida fácil (con el porqué)
+
+- **`Idempotency-Key` en todo POST de acción** (si falta, 400): evita doble ejecución al reintentar.
+- **`version` en PATCH** (si es vieja, 409 `cambio_concurrente`): concurrencia optimista [D2].
+- **`FOR UPDATE` en orden periodo → versión → envío → registros**: mismo orden siempre, para no
+  cruzar bloqueos [LT §7.4].
+- **Manejadores de eventos idempotentes**: un evento puede llegar dos veces; no puede duplicar efecto [LT §6].
+- **`Annotated[Filtros, Query()]`** en las listas: sin eso, `extra="forbid"` no aplica a los
+  parámetros de consulta y un filtro inválido no da 400.
+
+## 5. Cómo probar
+
+- Contra **MySQL 8 en Docker**, nunca SQLite [LT §13.2]. Fixtures de `pruebas/conftest.py`:
+  `fabrica_sesion_pruebas` (sesión) y `esquema_creable` (70 tablas, limpio por prueba). La sesión
+  propia de core (idempotencia, eventos, trabajos, resolutor) se apunta a la de pruebas con
+  `monkeypatch.setattr("sgda.core.<mod>.FabricaSesion", fabrica_sesion_pruebas)`.
+- **Reloj simulado**: pasa `ahora=` a las funciones que lo aceptan (`eventos`, `trabajos`, `tareas`);
+  nunca `NOW()` de MySQL. Fuente única: `tiempo.ahora_utc`.
+- **Semillas mínimas**: `python -m sgda.semillas --grupo acceso`, o en una prueba `sgda.semillas.aplicar`.
+- Supuestos con su número en el nombre: `test_s27_...`.
+
+```bash
+# Windows (PowerShell) o Linux (bash): mismos comandos de uv/pytest
+# PowerShell:  $env:SGDA_TEST_BD_URL = "mysql+pymysql://root:...@127.0.0.1:3309/sgda_test"
+# bash:        export SGDA_TEST_BD_URL="mysql+pymysql://root:...@127.0.0.1:3309/sgda_test"
+uv run pytest -q                                   # toda la suite
+uv run pytest pruebas/core/test_eventos.py -q      # un archivo
+uv run pytest -q -k idempotencia                   # un caso
+```
+
+> `uv`, `gh` y `pre-commit` deben estar en el `PATH` (en Windows, `%USERPROFILE%\.local\bin`).
+
+## 6. Migraciones [LT §9.2]
+
+- El dueño de las tablas escribe su migración; **B** la revisa. Nombre con el módulo
+  (`YYYYMMDD_HHMM_<modulo>_<cambio>.py`). **Trae `main` antes** y mantén **una sola cabeza**
+  (`alembic heads`). Revisa a mano las `CHECK`/columnas generadas (`alembic check` no las cubre).
+- Los permisos por tabla de `sgda_app` (solo `SELECT, INSERT` en `bitacora`; `DELETE` solo en las
+  tablas técnicas) se aplican en un **script aparte** después de migrar
+  (`infra/mysql/post-migracion-permisos.sql`), no dentro de una migración.
+
+## 7. Estructura y cómo pedir algo de B1
 
 ```
 sgda/
-├── core/        # nivel 0: config, BD, seguridad, errores, eventos, trabajos, ...
-└── modulos/     # un paquete por módulo (niveles 1..7); ver LT 5.1
+├── core/        # nivel 0: config, BD, seguridad, errores, eventos, trabajos, tareas, salud, ...
+├── modulos/     # un paquete por módulo (niveles 1..7); las capas se crean al usarlas [LT §5.1-5.2]
+├── main.py      # fábrica crear_app()        sgda/semillas/   # python -m sgda.semillas
+└── trabajador.py# proceso trabajador
 ```
 
-Las capas de cada módulo (`api`, `servicio`, `repositorio`, `modelos`,
-`esquemas`, `dominio`, …) se crean solo cuando se usan [LT 5.2]. Las reglas de
-import las verifica `lint-imports` con `.importlinter` [LT 5.3].
+No parchees `core` por tu cuenta: abre un **PR o issue** con la pieza que necesitas (firma y para
+qué). Cambiar una firma pública de la sección 6 es un cambio de contrato: se avisa en el canal del
+equipo y se anota aquí [PLAN «Reglas», regla 3].

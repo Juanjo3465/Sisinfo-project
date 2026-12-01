@@ -36,6 +36,8 @@ pruebas contra MySQL en Docker. Desbloquea a los demás paquetes.
 | T16 | `core/salud.py`: `GET /salud/vivo` (simple, para el healthcheck) y `GET /salud` (listo: base, almacenamiento vía gancho boto3, latido, pendientes/fallidos), motor propio con timeouts, umbrales en el entorno, respuesta solo con códigos/conteos; `/salud` a DEBUG en el log de acceso | Implementado |
 | T17 | `core/exportacion.py`: escape anti inyección de fórmulas (XLSX `data_type="s"`; CSV `'` ante `= + - @` tab/CR/LF, incl. espacios iniciales), tipos reales (número/fecha) conservados, `escribir_formula` solo para el sistema, `csv_desde_filas` (utf-8-sig), cabeceras también escapadas | Implementado |
 | T18 | `sgda/main.py`: fábrica `crear_app()` (sin app global), middleware de petición/registro, manejadores de error, routers bajo `/api/v1`, carga defensiva de módulos (ausente se salta / roto falla fuerte), rutas duplicadas fallan, red de seguridad de auth por ruta, docs solo en desarrollo, sin trabajo en lifespan, CORS cerrado. Compose: Gunicorn `crear_app()` y healthcheck con `/salud/vivo` | Implementado |
+| T19 | `backend/README.md`: guía para los demás paquetes (ruta feliz de punta a punta, piezas de core, prohibiciones, lo que se olvida fácil, cómo probar, migraciones, cómo pedir algo de B1); los ejemplos canónicos son las pruebas reales | Implementado |
+| T20 | `sgda/semillas/` (CLI `python -m sgda.semillas --grupo core|acceso|todo`): idempotente por clave natural, no pisa lo editado; `core` (parámetros, 5 tareas), `acceso` (11 roles, catálogo §5 con `rol_permiso` heredando el rol base, usuario sistema id=1, 7 usuarios del prototipo solo fuera de producción); contraseña de desarrollo desde secreto; gancho `--volumen` | Implementado |
 
 ## Pruebas
 
@@ -60,8 +62,8 @@ RNF-07 (nunca DELETE en datos del negocio; solo tablas técnicas), RNF de seguri
 
 ## Siguiente acción recomendada
 
-T19 (`backend/README.md`: cómo usar la base desde los demás paquetes), T20 (semillas:
-usuario sistema, roles/permisos incl. `configuracion.editar_*`, parámetros, las 5
-filas de `tarea_programada` y usuarios del prototipo), T21 (integración continua) y
-T22/T23 (concurrencia y ADR). Pendientes de infraestructura: TP-03 (`sgda_vigilancia`,
-D3) y TP-04 (semillas de tareas + gancho de exportaciones).
+T21 (integración continua: ruff, pytest contra MySQL, lint-imports, una sola cabeza
+Alembic, pip-audit, gitleaks, Dependabot, protección de `main`), T22 (pruebas de
+concurrencia con dos procesos reales) y T23 (ADR de cierre). Pendientes de
+infraestructura: TP-03 (`sgda_vigilancia`, D3) y TP-04 (gancho de exportaciones; las
+semillas de `tarea_programada` ya quedaron en T20).
