@@ -26,6 +26,10 @@ pruebas contra MySQL en Docker. Desbloquea a los demás paquetes.
 | T8 | Servicio de bitácora: `registrar` (misma tx), `registrar_evento_seguridad` (sesión aparte, sobrevive al rollback), `diferencias`, `Acciones` | Implementado |
 | T9 | Sesión del servidor (cookie con hash), CSRF doble-envío, permisos (rol ∪ usuario), Argon2id, `GET /auth/me`; eventos de seguridad vía gancho en `core.seguridad` (acceso/auditoría son mismo nivel) | Implementado |
 | T10 | `core/idempotencia.py` `con_idempotencia`: reserva en sesión propia, replay de misma respuesta/código, D7 (otra ruta→400, en curso→409), libera la clave si el caso de uso falla | Implementado |
+| T8/T9 (endurecimiento) | El logger de seguridad no tumba la respuesta; saneado y enmascarado de la bitácora; IP en ingreso fallido; CSRF/cookies/401 probados; logout registrado; `/auth/me` suma `debe_cambiar_contrasena` (D1, aditivo; API 3); supuestos S-38/S-39 | Implementado |
+| T10 (endurecimiento) | Identidad = método+ruta+huella del cuerpo (columna `huella`); reintoma de clave huérfana (+5 min); solo 2xx se cachea; tope de tamaño; validación del encabezado | Implementado |
+| T11 | `core/eventos.py`: `publicar` en la tx del caso de uso (validado contra catálogo API 17 y por forma), despacho con SKIP LOCKED, por manejador (`manejadores_hechos`), evento sin manejadores→terminado, reintentos con backoff | Implementado |
+| T12 | `core/trabajos.py`: `encolar`, `@manejador`, `tomar`/`renovar` (SKIP LOCKED + préstamo), punto de control en la tx del lote, reintentos/fallido, `GET /trabajos/{id}` (404 por alcance), 202, `muestra_contar` solo en pruebas; índice `(estado, disponible_desde)` | Implementado |
 
 ## Pruebas
 
@@ -50,5 +54,6 @@ RNF-07 (nunca DELETE en datos del negocio; solo tablas técnicas), RNF de seguri
 
 ## Siguiente acción recomendada
 
-T11 (eventos: `core/eventos.py`, `publicar` en la tx del caso de uso, despacho en el
-trabajador), luego T12 (trabajos + `GET /trabajos/{id}`).
+T13 (proceso trabajador `sgda/trabajador.py`: `registrar_manejadores` + `ciclo`
+latido → tareas → eventos → trabajos) y T14 (tareas programadas, incluida
+`depurar_tecnicas` que depura idempotencia/eventos/trabajos y las reservas huérfanas).
