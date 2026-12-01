@@ -3,7 +3,7 @@
 # un usuario sin privilegios y con la zona horaria de Bogotá [guía B1 T2].
 
 # ---- etapa de construcción -------------------------------------------------
-FROM python:3.12-slim AS construccion
+FROM python:3.15-slim AS construccion
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -26,7 +26,7 @@ COPY semillas ./semillas
 RUN uv sync --frozen --no-dev
 
 # ---- etapa final -----------------------------------------------------------
-FROM python:3.12-slim AS final
+FROM python:3.15-slim AS final
 
 # tzdata para la zona de Bogotá; sin herramientas de compilación.
 RUN apt-get update \
