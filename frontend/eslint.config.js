@@ -1,3 +1,4 @@
+import path from 'node:path';
 import js from '@eslint/js';
 import globals from 'globals';
 import react from 'eslint-plugin-react';
@@ -19,6 +20,94 @@ const SIN_ALMACENAMIENTO = [
 const SIN_FETCH = {
   name: 'fetch',
   message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
+};
+
+const REGLAS_FETCH_ESTRICTAS = [
+  {
+    selector: 'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name="fetch"]',
+    message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
+  },
+  {
+    selector: 'MemberExpression[object.name=/^(window|globalThis|self)$/][property.value="fetch"]',
+    message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
+  },
+  {
+    selector:
+      'VariableDeclarator[init.name=/^(window|globalThis|self)$/] > ObjectPattern > Property[key.name="fetch"]',
+    message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
+  },
+];
+
+const REGLAS_ALMACENAMIENTO_ESTRICTAS = [
+  {
+    selector:
+      'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name=/^(localStorage|sessionStorage)$/]',
+    message: 'No uses almacenamiento del navegador fuera de src/preferencias.js.',
+  },
+  {
+    selector:
+      'MemberExpression[object.name=/^(window|globalThis|self)$/][property.value=/^(localStorage|sessionStorage)$/]',
+    message: 'No uses almacenamiento del navegador fuera de src/preferencias.js.',
+  },
+  {
+    selector:
+      'VariableDeclarator[init.name=/^(window|globalThis|self)$/] > ObjectPattern > Property[key.name=/^(localStorage|sessionStorage)$/]',
+    message: 'No uses almacenamiento del navegador fuera de src/preferencias.js.',
+  },
+];
+
+const pluginSgda = {
+  rules: {
+    'sin-import-interno-feature': {
+      meta: {
+        type: 'problem',
+        docs: {
+          description: 'Prohíbe importar archivos internos de otro módulo de src/features/',
+        },
+        messages: {
+          interno:
+            'No importes archivos internos del módulo "{{modulo}}"; usa su punto de entrada público (index.js).',
+        },
+        schema: [],
+      },
+      create(context) {
+        const archivo = context.filename.replaceAll('\\', '/');
+        const raizSrc = archivo.includes('/src/') ? archivo.split('/src/')[0] + '/src' : null;
+        const matchPropio = archivo.match(/\/src\/features\/([^/]+)\//);
+        const moduloPropio = matchPropio?.[1] ?? null;
+
+        return {
+          ImportDeclaration(nodo) {
+            const origen = nodo.source.value;
+            if (typeof origen !== 'string' || !raizSrc) return;
+
+            let rutaDestino = null;
+            if (origen.startsWith('@/')) {
+              rutaDestino = path.posix.normalize(`${raizSrc}/${origen.slice(2)}`);
+            } else if (origen.startsWith('.')) {
+              rutaDestino = path.posix.normalize(
+                path.posix.join(path.posix.dirname(archivo), origen)
+              );
+            }
+            if (!rutaDestino) return;
+
+            const matchDestino = rutaDestino.match(/\/src\/features\/([^/]+)\/(.+)$/);
+            if (!matchDestino) return;
+
+            const [, moduloDestino, resto] = matchDestino;
+            if (moduloDestino === moduloPropio) return;
+            if (resto === 'index.js' || resto === 'index.jsx' || resto === 'index') return;
+
+            context.report({
+              node: nodo.source,
+              messageId: 'interno',
+              data: { modulo: moduloDestino },
+            });
+          },
+        };
+      },
+    },
+  },
 };
 
 export default [
@@ -43,6 +132,7 @@ export default [
       react,
       'react-hooks': reactHooks,
       'react-refresh': reactRefresh,
+      sgda: pluginSgda,
     },
     rules: {
       ...react.configs.recommended.rules,
@@ -51,53 +141,12 @@ export default [
       'react/prop-types': 'off',
       'react/no-danger': 'error',
       'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      'sgda/sin-import-interno-feature': 'error',
       'no-restricted-globals': ['error', SIN_FETCH, ...SIN_ALMACENAMIENTO],
       'no-restricted-syntax': [
         'error',
-        {
-          selector:
-            'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name="fetch"]',
-          message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
-        },
-        {
-          selector:
-            'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name=/^(localStorage|sessionStorage)$/]',
-          message: 'No uses almacenamiento del navegador fuera de src/preferencias.js.',
-        },
-      ],
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: [
-                '@/features/*/*',
-                '../features/*/*',
-                '../../features/*/*',
-                '../../../features/*/*',
-              ],
-              message:
-                'No importes archivos internos de otro módulo; usa su punto de entrada público (index.js).',
-            },
-          ],
-        },
-      ],
-    },
-  },
-  {
-    files: ['src/features/**/*.{js,jsx}'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          patterns: [
-            {
-              group: ['@/features/*/*', '../*/*'],
-              message:
-                'No importes archivos internos de otro módulo; usa su punto de entrada público (index.js).',
-            },
-          ],
-        },
+        ...REGLAS_FETCH_ESTRICTAS,
+        ...REGLAS_ALMACENAMIENTO_ESTRICTAS,
       ],
     },
   },
@@ -105,28 +154,14 @@ export default [
     files: ['src/api/**/*.{js,jsx}'],
     rules: {
       'no-restricted-globals': ['error', ...SIN_ALMACENAMIENTO],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name=/^(localStorage|sessionStorage)$/]',
-          message: 'No uses almacenamiento del navegador fuera de src/preferencias.js.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...REGLAS_ALMACENAMIENTO_ESTRICTAS],
     },
   },
   {
     files: ['src/preferencias.js'],
     rules: {
       'no-restricted-globals': ['error', SIN_FETCH],
-      'no-restricted-syntax': [
-        'error',
-        {
-          selector:
-            'MemberExpression[object.name=/^(window|globalThis|self)$/][property.name="fetch"]',
-          message: 'No uses fetch directamente; todas las peticiones pasan por src/api/cliente.js.',
-        },
-      ],
+      'no-restricted-syntax': ['error', ...REGLAS_FETCH_ESTRICTAS],
     },
   },
   {

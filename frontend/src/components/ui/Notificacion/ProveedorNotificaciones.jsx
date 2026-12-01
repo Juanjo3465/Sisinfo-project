@@ -17,14 +17,16 @@ export function ProveedorNotificaciones({ children }) {
     ({ mensaje, accion, alHacer, esError = false, deshacer = false }) => {
       clearTimeout(temporizadorRef.current);
 
-      const textoAccion = accion ?? (deshacer ? 'Deshacer' : esError && alHacer ? 'Reintentar' : undefined);
+      const textoAccion =
+        accion ?? (deshacer ? 'Deshacer' : esError && alHacer ? 'Reintentar' : undefined);
       const duracion = esError ? null : textoAccion === 'Deshacer' ? 5000 : 2500;
 
       setActual({
         id: Date.now(),
         mensaje,
         esError,
-        accionObj: textoAccion && alHacer ? { texto: textoAccion, alHacerClic: alHacer } : undefined,
+        accionObj:
+          textoAccion && alHacer ? { texto: textoAccion, alHacerClic: alHacer } : undefined,
       });
 
       if (duracion !== null) {

@@ -1,8 +1,7 @@
 import estilos from './GraficaBarras.module.css';
 
 export function GraficaBarras({ elementos = [], maximo: maximoExplicito, className = '' }) {
-  const maximo =
-    maximoExplicito ?? Math.max(1, ...elementos.map((el) => Number(el.valor) || 0));
+  const maximo = maximoExplicito ?? Math.max(1, ...elementos.map((el) => Number(el.valor) || 0));
 
   return (
     <ul className={`${estilos.lista} ${className}`.trim()}>

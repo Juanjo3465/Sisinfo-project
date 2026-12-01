@@ -104,20 +104,42 @@ export function PaginaComponentes() {
             <EstadoComida estado="Cambio" tamano="L" />
           </div>
           <div style={{ display: 'flex', gap: 'var(--espacio-12)', alignItems: 'center' }}>
-            {['Advertencia', 'Error', 'Informacion', 'Exito', 'Mensaje', 'Programada', 'Enviada', 'Cambio'].map(
-              (t) => (
-                <Icono key={t} tipo={t} etiqueta={t} />
-              )
-            )}
+            {[
+              'Advertencia',
+              'Error',
+              'Informacion',
+              'Exito',
+              'Mensaje',
+              'Programada',
+              'Enviada',
+              'Cambio',
+            ].map((t) => (
+              <Icono key={t} tipo={t} etiqueta={t} />
+            ))}
           </div>
         </Seccion>
 
         <Seccion titulo="Avisos e indicadores">
-          <Aviso tipo="Info" titulo="Periodo abierto" detalle="Los cambios se reflejan en el corte." />
+          <Aviso
+            tipo="Info"
+            titulo="Periodo abierto"
+            detalle="Los cambios se reflejan en el corte."
+          />
           <Aviso tipo="Atencion" titulo="2 inconsistencias" detalle="Revisa antes de publicar." />
           <Aviso tipo="Error" titulo="No se pudo guardar" detalle="Intenta nuevamente." />
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))', gap: 'var(--espacio-16)' }}>
-            <TarjetaIndicador titulo="Programadas" valor="148" detalle="Almuerzo de hoy" tono="Neutro" />
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(12rem, 1fr))',
+              gap: 'var(--espacio-16)',
+            }}
+          >
+            <TarjetaIndicador
+              titulo="Programadas"
+              valor="148"
+              detalle="Almuerzo de hoy"
+              tono="Neutro"
+            />
             <TarjetaIndicador
               titulo="Inconsistencias"
               valor="3"
@@ -131,20 +153,20 @@ export function PaginaComponentes() {
         </Seccion>
 
         <Seccion titulo="Formulario, carga, diálogo y panel">
-          <CampoTexto
-            etiqueta="Fecha de servicio"
-            fecha
-            ayuda="Usa el calendario."
-          />
-          <CampoTexto
-            etiqueta="Observación"
-            opcional
-            mensajeError="Campo con error de ejemplo"
-          />
+          <CampoTexto etiqueta="Fecha de servicio" fecha ayuda="Usa el calendario." />
+          <CampoTexto etiqueta="Observación" opcional mensajeError="Campo con error de ejemplo" />
           <ZonaCarga alElegirArchivo={() => {}} />
           <div style={{ display: 'flex', gap: 'var(--espacio-12)' }}>
-            <Boton tipo="Secundario" texto="Abrir diálogo" alHacerClic={() => setDialogoAbierto(true)} />
-            <Boton tipo="Secundario" texto="Abrir panel" alHacerClic={() => setPanelAbierto(true)} />
+            <Boton
+              tipo="Secundario"
+              texto="Abrir diálogo"
+              alHacerClic={() => setDialogoAbierto(true)}
+            />
+            <Boton
+              tipo="Secundario"
+              texto="Abrir panel"
+              alHacerClic={() => setPanelAbierto(true)}
+            />
           </div>
           <Notificacion
             mensaje="Dieta cancelada"
@@ -161,8 +183,17 @@ export function PaginaComponentes() {
               { clave: 'Dieta', valor: 'Hiposódica' },
             ]}
           />
-          <OpcionLista titulo="Cama 405 · Piso 4" descripcion="Pediatría · Prioridad alta" alHacerClic={() => {}} />
-          <FilaLista titulo="Cama 405" detalle="Almuerzo · Hiposódica" valor="Ver detalle" alHacerClic={() => {}} />
+          <OpcionLista
+            titulo="Cama 405 · Piso 4"
+            descripcion="Pediatría · Prioridad alta"
+            alHacerClic={() => {}}
+          />
+          <FilaLista
+            titulo="Cama 405"
+            detalle="Almuerzo · Hiposódica"
+            valor="Ver detalle"
+            alHacerClic={() => {}}
+          />
           <GraficaBarras
             elementos={[
               { etiqueta: 'Desayuno', valor: 140 },
@@ -215,7 +246,9 @@ export function PaginaComponentes() {
         titulo="Panel de ejemplo"
         alCerrar={() => setPanelAbierto(false)}
       >
-        <p className="texto-cuerpo">Contenido del panel lateral en escritorio y hoja inferior en móvil.</p>
+        <p className="texto-cuerpo">
+          Contenido del panel lateral en escritorio y hoja inferior en móvil.
+        </p>
       </PanelDeslizante>
     </div>
   );

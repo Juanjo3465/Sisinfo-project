@@ -2,7 +2,8 @@ import { Link } from 'react-router';
 import estilos from './Pestana.module.css';
 
 export function Pestana({ texto, a, activo = false, alHacerClic, className = '' }) {
-  const clase = `${estilos.pestana} ${activo ? estilos.activo : ''} texto-leyenda-fuerte ${className}`.trim();
+  const clase =
+    `${estilos.pestana} ${activo ? estilos.activo : ''} texto-leyenda-fuerte ${className}`.trim();
 
   if (a && !alHacerClic) {
     return (

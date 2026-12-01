@@ -21,9 +21,7 @@ function renderizarConRuta(rutaInicial) {
 
 describe('Sesión, permisos y rutas por rol (T8)', () => {
   it('muestra solo los ítems del rol y responde No encontrado en rutas de otro rol', async () => {
-    servidor.use(
-      http.get('/api/v1/auth/me', () => HttpResponse.json(USUARIOS_SEMILLA.enfermeria))
-    );
+    servidor.use(http.get('/api/v1/auth/me', () => HttpResponse.json(USUARIOS_SEMILLA.enfermeria)));
 
     renderizarConRuta('/hoteleria/periodo');
 
@@ -53,9 +51,7 @@ describe('Sesión, permisos y rutas por rol (T8)', () => {
 
   it('ConPermiso muestra Cancelar dieta solo con dietas.cancelar', async () => {
     const qc1 = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    servidor.use(
-      http.get('/api/v1/auth/me', () => HttpResponse.json(USUARIOS_SEMILLA.nutricion))
-    );
+    servidor.use(http.get('/api/v1/auth/me', () => HttpResponse.json(USUARIOS_SEMILLA.nutricion)));
 
     const { unmount } = render(
       <QueryClientProvider client={qc1}>

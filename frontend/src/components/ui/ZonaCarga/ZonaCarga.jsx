@@ -62,7 +62,9 @@ export function ZonaCarga({
           <Icono tipo={mensajeError ? 'Error' : 'Exito'} tamano={24} />
           <div className={estilos.textos}>
             <span className="texto-cuerpo-fuerte">{archivo.name ?? archivo}</span>
-            {detalle ? <span className={`${estilos.detalle} texto-secundario`}>{detalle}</span> : null}
+            {detalle ? (
+              <span className={`${estilos.detalle} texto-secundario`}>{detalle}</span>
+            ) : null}
           </div>
         </div>
       ) : (

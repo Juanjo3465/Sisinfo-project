@@ -34,8 +34,7 @@ export function Pantalla({
   const [hojaAbierta, setHojaAbierta] = useState(null);
   const [ayudaAbierta, setAyudaAbierta] = useState(false);
 
-  const subitemsPorId = (id) =>
-    menu.secciones?.find((s) => s.id === id)?.subitems ?? [];
+  const subitemsPorId = (id) => menu.secciones?.find((s) => s.id === id)?.subitems ?? [];
 
   const tituloHoja =
     hojaAbierta === 'mas'
@@ -107,7 +106,9 @@ export function Pantalla({
                 key={item.id}
                 titulo={item.texto}
                 a={item.alAbrir ? undefined : item.a}
-                alHacerClic={item.alAbrir ? () => setHojaAbierta(item.id) : () => setHojaAbierta(null)}
+                alHacerClic={
+                  item.alAbrir ? () => setHojaAbierta(item.id) : () => setHojaAbierta(null)
+                }
               />
             ))}
             {alCambiarTema ? (
