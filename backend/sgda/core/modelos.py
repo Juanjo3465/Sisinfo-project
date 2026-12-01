@@ -87,6 +87,9 @@ class EventoPendiente(Base):
     datos: Mapped[dict | None] = mapped_column(JSON)
     estado: Mapped[str] = mapped_column(String(30), nullable=False, default="pendiente")
     intentos: Mapped[int] = mapped_column(IdNormal, nullable=False, default=0)
+    # Manejadores que ya terminaron este evento (un evento, varios manejadores): un
+    # reintento corre solo los que faltan, sin repetir los ya hechos [guía B1 T11].
+    manejadores_hechos: Mapped[list | None] = mapped_column(JSON)
     disponible_desde: Mapped[datetime] = mapped_column(InstanteUTC, nullable=False)
     tomado_por: Mapped[str | None] = mapped_column(String(100))
     vence_en: Mapped[datetime | None] = mapped_column(InstanteUTC)

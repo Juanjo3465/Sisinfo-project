@@ -92,6 +92,7 @@ def upgrade() -> None:
     sa.Column('datos', mysql.JSON(), nullable=True),
     sa.Column('estado', sa.String(length=30), nullable=False),
     sa.Column('intentos', mysql.INTEGER(unsigned=True), nullable=False),
+    sa.Column('manejadores_hechos', mysql.JSON(), nullable=True),
     sa.Column('disponible_desde', mysql.DATETIME(fsp=6), nullable=False),
     sa.Column('tomado_por', sa.String(length=100), nullable=True),
     sa.Column('vence_en', mysql.DATETIME(fsp=6), nullable=True),
