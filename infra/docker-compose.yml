@@ -96,7 +96,9 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_migraciones
-    secrets: [bd_migraciones]
+    secrets:
+      - source: bd_migraciones
+        target: bd_clave
     depends_on:
       mysql:
         condition: service_healthy
@@ -123,7 +125,10 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_app
-    secrets: [bd_aplicacion, clave_sesion]
+    secrets:
+      - source: bd_aplicacion
+        target: bd_clave
+      - clave_sesion
     healthcheck:
       # Nivel SIMPLE (/salud/vivo): el proceso responde. Usa el nivel «listo»
       # (/salud) agotaría el backend en bucle si MinIO o MySQL se caen [guía B1 T16].
@@ -152,7 +157,10 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_app
-    secrets: [bd_aplicacion, correo_saliente]
+    secrets:
+      - source: bd_aplicacion
+        target: bd_clave
+      - correo_saliente
     depends_on:
       mysql:
         condition: service_healthy
