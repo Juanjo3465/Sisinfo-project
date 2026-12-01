@@ -1,5 +1,6 @@
 import { Aviso } from '../components/ui/Aviso/Aviso.jsx';
 import { Pantalla } from '../components/layout/Pantalla/Pantalla.jsx';
+import { Campana, PanelDeInicio } from '../features/inicio/index.js';
 
 export function PaginaProvisional({
   sesion,
@@ -12,6 +13,8 @@ export function PaginaProvisional({
   tema,
   alCambiarTema,
 }) {
+  const esInicioRol = rutaActual === menu?.inicio;
+
   return (
     <Pantalla
       sesion={sesion}
@@ -21,9 +24,11 @@ export function PaginaProvisional({
       horario={horario}
       titulo={titulo}
       subtitulo={`Esta pantalla la construye ${paquete}`}
+      slotCampana={<Campana rolBase={rolBase} />}
       tema={tema}
       alCambiarTema={alCambiarTema}
     >
+      {esInicioRol ? <PanelDeInicio /> : null}
       <Aviso
         tipo="Info"
         titulo="Pantalla provisional"

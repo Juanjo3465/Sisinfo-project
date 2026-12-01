@@ -96,6 +96,6 @@ export function erroresDeCampo(error, refsCampos = {}) {
   }
   return {
     campos,
-    resumen: claves.length > 0 ? error?.message ?? 'Revisa los campos marcados.' : error?.message,
+    resumen: claves.length > 0 ? (error?.message ?? 'Revisa los campos marcados.') : error?.message,
   };
 }

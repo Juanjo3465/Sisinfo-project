@@ -144,7 +144,11 @@ describe('Componentes UI (T4)', () => {
       <MemoryRouter>
         <AccionEnLinea texto="Ver detalle" a="/detalle" />
         <TarjetaIndicador titulo="Dietas" valor="42" tono="Exito" />
-        <Notificacion mensaje="Guardado" mostrarAccion accion={{ texto: 'Deshacer', alHacerClic: () => {} }} />
+        <Notificacion
+          mensaje="Guardado"
+          mostrarAccion
+          accion={{ texto: 'Deshacer', alHacerClic: () => {} }}
+        />
         <div role="listbox" aria-label="Opciones">
           <OpcionLista titulo="Opción 1" descripcion="Desc" alHacerClic={() => {}} />
         </div>

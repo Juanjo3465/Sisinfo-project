@@ -6,8 +6,7 @@ import estilos from './Tabla.module.css';
 const TAMANOS_PAGINA = [25, 50, 100];
 
 function FilasRecursivas({ filas, columnas, nivel = 0, expandidas, alternar }) {
-  const claseNivel =
-    nivel === 1 ? estilos.nivel1 : nivel >= 2 ? estilos.nivel2 : '';
+  const claseNivel = nivel === 1 ? estilos.nivel1 : nivel >= 2 ? estilos.nivel2 : '';
 
   return filas.map((fila) => {
     const tieneHijos = Array.isArray(fila.hijos) && fila.hijos.length > 0;

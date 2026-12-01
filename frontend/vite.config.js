@@ -28,5 +28,7 @@ export default defineConfig({
     environment: 'jsdom',
     setupFiles: ['./src/pruebas/configuracion.js'],
     css: true,
+    pool: 'threads',
+    maxWorkers: 2,
   },
 });

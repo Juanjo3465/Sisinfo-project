@@ -11,7 +11,11 @@ export function Cargando({ mensaje = 'Cargando información…' }) {
   );
 }
 
-export function Vacio({ titulo = 'Sin registros', detalle = 'No hay elementos para mostrar.', accion }) {
+export function Vacio({
+  titulo = 'Sin registros',
+  detalle = 'No hay elementos para mostrar.',
+  accion,
+}) {
   return (
     <div className={estilos.bloque}>
       <Aviso tipo="Info" titulo={titulo} detalle={detalle}>
@@ -77,7 +81,10 @@ export function ActualizadoA({ fecha }) {
   );
 }
 
-export function useEstadoDeConsulta(consulta, { estaVacio, mensajeCargando, tituloVacio, detalleVacio } = {}) {
+export function useEstadoDeConsulta(
+  consulta,
+  { estaVacio, mensajeCargando, tituloVacio, detalleVacio } = {}
+) {
   if (consulta.isPending) {
     return { listo: false, elemento: <Cargando mensaje={mensajeCargando} /> };
   }

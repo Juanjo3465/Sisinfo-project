@@ -2,13 +2,23 @@ import { Fragment } from 'react';
 import { Link } from 'react-router';
 import estilos from './Miga.module.css';
 
-export function Miga({ items = [], alVolver, destinoVolver, textoVolver = 'Volver', className = '' }) {
+export function Miga({
+  items = [],
+  alVolver,
+  destinoVolver,
+  textoVolver = 'Volver',
+  className = '',
+}) {
   if (alVolver || destinoVolver) {
     const etiqueta = destinoVolver ? `← Volver a ${destinoVolver}` : `← ${textoVolver}`;
     return (
       <nav aria-label="Regreso" className={`${estilos.nav} ${className}`.trim()}>
         {alVolver ? (
-          <button type="button" onClick={alVolver} className={`${estilos.volver} texto-secundario-fuerte`}>
+          <button
+            type="button"
+            onClick={alVolver}
+            className={`${estilos.volver} texto-secundario-fuerte`}
+          >
             {etiqueta}
           </button>
         ) : (
@@ -29,7 +39,10 @@ export function Miga({ items = [], alVolver, destinoVolver, textoVolver = 'Volve
             <Fragment key={item.a ?? item.texto}>
               <li className={estilos.item}>
                 {esUltimo || !item.a ? (
-                  <span aria-current={esUltimo ? 'page' : undefined} className="texto-secundario-fuerte">
+                  <span
+                    aria-current={esUltimo ? 'page' : undefined}
+                    className="texto-secundario-fuerte"
+                  >
                     {item.texto}
                   </span>
                 ) : (

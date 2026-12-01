@@ -11,7 +11,8 @@ export function ItemNavegacion({
   className = '',
   ...props
 }) {
-  const clase = `${estilos.item} ${activo ? estilos.activo : ''} texto-secundario-fuerte ${className}`.trim();
+  const clase =
+    `${estilos.item} ${activo ? estilos.activo : ''} texto-secundario-fuerte ${className}`.trim();
 
   if (tipo === 'Desplegable' || !a) {
     return (

@@ -8,7 +8,12 @@ describe('Panel de Ayuda (T10)', () => {
   it('muestra las tres secciones en Nutrición y pone primero la guía de la pantalla actual', () => {
     render(
       <MemoryRouter>
-        <PanelAyuda abierto rolBase="nutricion" rutaActual="/nutricion/peticiones" alCerrar={() => {}} />
+        <PanelAyuda
+          abierto
+          rolBase="nutricion"
+          rutaActual="/nutricion/peticiones"
+          alCerrar={() => {}}
+        />
       </MemoryRouter>
     );
 
@@ -24,17 +29,26 @@ describe('Panel de Ayuda (T10)', () => {
   it('oculta Qué significa cada estado en Docencia y Administración TI', () => {
     const { rerender } = render(
       <MemoryRouter>
-        <PanelAyuda abierto rolBase="docencia" rutaActual="/docencia/convenios" alCerrar={() => {}} />
+        <PanelAyuda
+          abierto
+          rolBase="docencia"
+          rutaActual="/docencia/convenios"
+          alCerrar={() => {}}
+        />
       </MemoryRouter>
     );
-    expect(screen.queryByRole('heading', { name: 'Qué significa cada estado' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Qué significa cada estado' })
+    ).not.toBeInTheDocument();
 
     rerender(
       <MemoryRouter>
         <PanelAyuda abierto rolBase="admin_ti" rutaActual="/admin/usuarios" alCerrar={() => {}} />
       </MemoryRouter>
     );
-    expect(screen.queryByRole('heading', { name: 'Qué significa cada estado' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('heading', { name: 'Qué significa cada estado' })
+    ).not.toBeInTheDocument();
   });
 
   it('se cierra con Cerrar y con Esc', async () => {

@@ -50,7 +50,9 @@ describe('Cliente de la API (T6)', () => {
       http.get('/api/v1/privado', () => new HttpResponse(null, { status: 401 })),
       http.post('/api/v1/validar', () =>
         HttpResponse.json(
-          { error: { codigo: 'datos_invalidos', mensaje: 'Revisa', campos: { cama: 'Requerida' } } },
+          {
+            error: { codigo: 'datos_invalidos', mensaje: 'Revisa', campos: { cama: 'Requerida' } },
+          },
           { status: 400 }
         )
       ),

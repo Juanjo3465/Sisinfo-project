@@ -4,7 +4,9 @@ export function Seccion({ titulo, descripcion, children, className = '' }) {
   return (
     <section className={`${estilos.seccion} ${className}`.trim()}>
       {titulo ? <h2 className={`${estilos.titulo} texto-titulo`}>{titulo}</h2> : null}
-      {descripcion ? <p className={`${estilos.descripcion} texto-secundario`}>{descripcion}</p> : null}
+      {descripcion ? (
+        <p className={`${estilos.descripcion} texto-secundario`}>{descripcion}</p>
+      ) : null}
       {children}
     </section>
   );

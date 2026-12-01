@@ -60,9 +60,7 @@ export function RutasSgda({ tema, alCambiarTema }) {
         element={<PantallaAccesoProvisional titulo="Restablecer contraseña" />}
       />
 
-      {import.meta.env.DEV ? (
-        <Route path="/_componentes" element={<PaginaComponentes />} />
-      ) : null}
+      {import.meta.env.DEV ? <Route path="/_componentes" element={<PaginaComponentes />} /> : null}
 
       {usuario ? (
         <>
