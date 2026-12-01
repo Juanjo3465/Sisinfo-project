@@ -43,6 +43,7 @@ class UsuarioActual:
     sesion_id: int
     ip: str = ""
     pantalla_inicio: str = "/"
+    debe_cambiar_contrasena: bool = False
     # Hash del CSRF de la sesión (para comparar X-CSRF-Token); no es dato sensible.
     csrf_hash: bytes = b""
 
@@ -113,6 +114,7 @@ def usuario_actual(request: Request) -> UsuarioActual:
 
 PERMISO_NEGADO = "permiso_negado"
 INGRESO_FALLIDO = "ingreso_fallido"
+CIERRE_SESION = "cierre_sesion"
 
 _Registrador = Callable[["UsuarioActual | None", str, str], None]
 _registradores: list[_Registrador] = []

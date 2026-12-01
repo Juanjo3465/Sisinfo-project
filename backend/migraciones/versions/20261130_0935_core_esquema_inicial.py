@@ -310,6 +310,7 @@ def upgrade() -> None:
     sa.Column('usuario_id', mysql.INTEGER(unsigned=True), nullable=False),
     sa.Column('clave', sa.String(length=80), nullable=False),
     sa.Column('ruta', sa.String(length=255), nullable=False),
+    sa.Column('huella', sa.String(length=64), nullable=True),
     sa.Column('estado_http', mysql.SMALLINT(unsigned=True), nullable=True),
     sa.Column('respuesta', mysql.JSON(), nullable=True),
     sa.Column('creada_en', mysql.DATETIME(fsp=6), nullable=False),

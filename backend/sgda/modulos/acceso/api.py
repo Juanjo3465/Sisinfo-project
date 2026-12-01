@@ -9,8 +9,10 @@ from sqlalchemy.orm import Session
 
 from sgda.core.db import caso_de_uso, sesion_bd
 from sgda.core.seguridad import (
+    CIERRE_SESION,
     UsuarioActual,
     borrar_cookies_sesion,
+    notificar_evento_seguridad,
     poner_cookies_sesion,
     usuario_actual,
 )
@@ -53,6 +55,9 @@ def logout(
         servicio.cerrar_sesion(db, usuario.sesion_id)
 
     _hacer(db)
+    # Se registra FUERA de la transacción (ya cerrada): el hook escribe en su propia
+    # sesión y un reintento por deadlock del caso de uso no lo duplicaría.
+    notificar_evento_seguridad(usuario, CIERRE_SESION, ip=usuario.ip)
     borrar_cookies_sesion(respuesta)
     return {"ok": True}
 

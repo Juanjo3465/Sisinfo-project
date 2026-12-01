@@ -42,6 +42,7 @@ class Acciones:
     DESCARGAR = "descargar"
     INGRESO_FALLIDO = "ingreso_fallido"
     PERMISO_NEGADO = "permiso_negado"
+    CIERRE_SESION = "cierre_sesion"
 
 
 def diferencias(antes: dict, despues: dict) -> tuple[dict, dict]:

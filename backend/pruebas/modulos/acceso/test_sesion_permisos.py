@@ -165,6 +165,7 @@ def test_me_devuelve_los_campos_de_api3(cliente, fabrica_sesion_pruebas):
     assert cuerpo["rol"] == "nutricion"
     assert cuerpo["rol_base"] is None
     assert cuerpo["es_lider"] is False
+    assert cuerpo["debe_cambiar_contrasena"] is False  # aditivo (D1, Opción A)
     # npardo tiene dietas.cancelar por usuario_permiso.
     assert "dietas.cancelar" in cuerpo["permisos"]
     assert "dietas.consultar" in cuerpo["permisos"]
@@ -326,3 +327,17 @@ def test_usuario_inexistente_da_el_mismo_401(cliente):
     r = cli.post("/auth/login", json={"usuario": "no-existe", "clave": "lo-que-sea"})
     assert r.status_code == 401
     assert r.json()["error"]["codigo"] == Codigos.CREDENCIALES_INVALIDAS
+
+
+def test_logout_queda_registrado_en_bitacora(cliente, fabrica_sesion_pruebas):
+    cli, ids = cliente
+    cookies = _cookies_de(fabrica_sesion_pruebas, ids["npardo"])
+    cli.cookies.update(cookies)
+    r = cli.post("/auth/logout", headers={"X-CSRF-Token": cookies["sgda_csrf"]})
+    assert r.status_code == 200
+    with fabrica_sesion_pruebas() as db:
+        fila = db.execute(
+            text("SELECT accion, usuario_id FROM bitacora WHERE accion='cierre_sesion'")
+        ).one()
+    assert fila.accion == "cierre_sesion"
+    assert fila.usuario_id == ids["npardo"]

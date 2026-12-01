@@ -84,6 +84,7 @@ def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> Usuar
         permisos=frozenset(_permisos(db, usuario.rol_id, usuario.id)),
         sesion_id=sesion.id,
         pantalla_inicio=rol.pantalla_inicio,
+        debe_cambiar_contrasena=usuario.debe_cambiar_contrasena,
         csrf_hash=sesion.csrf_hash,
     )
 
@@ -154,7 +155,9 @@ def cerrar_sesion(db: Session, sesion_id: int) -> None:
 
 
 def datos_me(usuario: UsuarioActual) -> dict:
-    """Formato de GET /auth/me [API 3] + pantalla_inicio para el menú de F1."""
+    """Formato de GET /auth/me [API 3] + pantalla_inicio para el menú de F1.
+    Incluye `debe_cambiar_contrasena` (D1, aditivo) para que F1/P1 sepan si deben
+    enviar al cambio de contraseña sin pedir otro endpoint."""
     return {
         "id": usuario.id,
         "usuario": usuario.usuario,
@@ -164,6 +167,7 @@ def datos_me(usuario: UsuarioActual) -> dict:
         "es_lider": usuario.es_lider,
         "permisos": sorted(usuario.permisos),
         "pantalla_inicio": usuario.pantalla_inicio,
+        "debe_cambiar_contrasena": usuario.debe_cambiar_contrasena,
     }
 
 

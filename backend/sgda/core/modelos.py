@@ -41,6 +41,8 @@ class ClaveIdempotencia(Base):
     usuario_id: Mapped[int] = fk("usuario.id", nullable=False)
     clave: Mapped[str] = mapped_column(String(80), nullable=False)
     ruta: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Huella SHA-256 (hex) del cuerpo: misma clave con otro cuerpo se trata como D7.
+    huella: Mapped[str | None] = mapped_column(String(64))
     estado_http: Mapped[int | None] = mapped_column(SMALLINT(unsigned=True))
     respuesta: Mapped[dict | None] = mapped_column(JSON)
     creada_en: Mapped[datetime] = mapped_column(InstanteUTC, nullable=False)

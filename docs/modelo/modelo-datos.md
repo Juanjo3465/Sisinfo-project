@@ -972,7 +972,7 @@ Solo inserción. `id` BIGINT, `en`, `usuario_id` N, `rol` N, `ip` N, `accion` (`
 | Tabla | Columnas principales | Depuración |
 |---|---|---|
 | `parametro_sistema` | `clave` PK, `valor`, `tipo`, `permiso_edicion`, `editado_por`, `editado_en`. Claves: `sesion_inactividad_min` (10, Administración TI); `peticiones_antelacion_min` (30, valor inicial) y `muchas_peticiones_umbral` (3) (líder de Nutrición, S-27); `peticiones_plazo_entrega_min` (30, del contrato: tiempo máximo de entrega de una solicitud extra; se usa en el indicador de desempeño) y `periodo_duracion_predeterminada` (`mensual`) (líder de hotelería) | No |
-| `clave_idempotencia` | `usuario_id`, `clave` (UK con usuario), `ruta`, `estado_http`, `respuesta` JSON, `creada_en` | 24 h |
+| `clave_idempotencia` | `usuario_id`, `clave` (UK con usuario), `ruta` (método + ruta), `huella` (SHA-256 del cuerpo; misma clave con otro cuerpo se trata como D7), `estado_http`, `respuesta` JSON, `creada_en`. Una reserva «en curso» de más de 5 min se considera huérfana y se puede retomar | 24 h |
 | `trabajo` | `tipo`, `datos` JSON, `estado`, `intentos`, `max_intentos`, `disponible_desde`, `tomado_por`, `vence_en`, `punto_control`, `avance_hechas`, `avance_total`, `resultado` JSON, `ultimo_error`, `creado_por`, `creado_en`, `terminado_en` | 30 días |
 | `evento_pendiente` | `nombre`, `datos` JSON, `estado`, `intentos`, `disponible_desde`, `tomado_por`, `vence_en`, `creado_en`, `procesado_en` | 30 días |
 | `latido_trabajador` | `trabajador` PK, `ultimo_latido_en`, `version_codigo` | No |
