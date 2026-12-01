@@ -1,4 +1,4 @@
-# Cambios en Figma del 29 nov 2026 (modelo v1.6.1 · API v2.6.1)
+﻿# Cambios en Figma del 29 nov 2026 (modelo v1.6.1 · API v2.6.1)
 
 Archivo: Sisinfo project (página 01). Complementa `claude/convenciones-figma.md` y `claude/convenciones-movil.md`; mismas reglas de diseño. Hecho en escritorio y en 08 · Móvil.
 

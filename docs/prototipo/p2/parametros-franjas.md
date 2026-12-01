@@ -1,8 +1,7 @@
 ﻿# Parámetros del contrato · Franjas
 
 - **Rol y paquete:** Hotelería · P2
-- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=326-5284 · móvil Por confirmar en 08 · Móvil
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
+- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=326-5284 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=643-21222
 - **Ruta:** `/hoteleria/parametros/franjas`
 - **Endpoints:** GET/POST/PATCH /api/v1/franjas (API 6)
 - **Componentes:** Pantalla, Chip, Tabla, FilaLista, Boton, CampoTexto

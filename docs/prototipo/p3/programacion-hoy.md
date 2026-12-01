@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición clínica · P3
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=76-1422 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=633-10059
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/programacion`
 - **Endpoints:** GET /api/v1/panel, GET /api/v1/programacion, POST /api/v1/programacion/publicar (API 4, 7)
 - **Componentes:** Pantalla, PanelDeInicio, TarjetaIndicador, Tabla, FilaLista, Boton, DialogoConfirmacion, Notificacion

@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Público · P1
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=429-7017 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=624-8624
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/restablecer-contrasena`
 - **Endpoints:** POST /api/v1/auth/restablecer-contrasena (API 3)
 - **Componentes:** CampoTexto, Boton, Aviso

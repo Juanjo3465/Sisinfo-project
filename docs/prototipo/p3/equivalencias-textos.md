@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición clínica · P3
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=790-20327 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=801-21420
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/configuracion/equivalencias`
 - **Endpoints:** GET/POST/PATCH /api/v1/programacion/equivalencias (API 7)
 - **Componentes:** Pantalla, Chip, Tabla, FilaLista, Boton, CampoTexto

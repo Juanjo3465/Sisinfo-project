@@ -1,4 +1,4 @@
-# Convenciones de la versión móvil · SGDA
+﻿# Convenciones de la versión móvil · SGDA
 
 Archivo: Sisinfo project (https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project), página 01, sección «08 · Móvil».
 Creado el 16 nov 2026. Complementa `claude/convenciones-figma.md`: todo lo que dice ese documento (sistema de diseño, glosario, datos de ejemplo, flujos, heurísticas) vale también en móvil. Aquí solo va lo propio de móvil. Cuando los dos difieran en algo de móvil, manda este.

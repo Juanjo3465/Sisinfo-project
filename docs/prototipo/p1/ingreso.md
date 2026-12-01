@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Público · P1
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=53-2 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=624-8476
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/ingreso`
 - **Endpoints:** POST /api/v1/auth/login (API 3)
 - **Componentes:** CampoTexto, Boton, Aviso

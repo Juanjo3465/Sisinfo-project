@@ -2,7 +2,6 @@
 
 - **Rol y paquete:**
 - **Figma:** escritorio <enlace al nodo> · móvil <enlace al nodo>
-- **Imágenes:** escritorio.png · movil.png
 - **Ruta:** `/<rol>/…`
 - **Endpoints:** `GET …` · `POST …` (sección del mapa de API)
 - **Componentes:** …

@@ -1,8 +1,7 @@
 ﻿# Archivos cargados
 
 - **Rol y paquete:** Hotelería · B2
-- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=248-3522 · móvil Por confirmar en 08 · Móvil
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
+- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=248-3522 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=643-15868
 - **Ruta:** `/hoteleria/archivos`
 - **Endpoints:** GET /api/v1/cargas (API 5)
 - **Componentes:** Pantalla, Tabla, FilaLista, Chip, Boton

@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición clínica (líder) · P2
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=790-20604 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=801-21805
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/configuracion`
 - **Endpoints:** GET/PATCH /api/v1/franjas/reglas (API 6)
 - **Componentes:** Pantalla, Chip, Tabla, FilaLista, Boton, CampoTexto, Notificacion

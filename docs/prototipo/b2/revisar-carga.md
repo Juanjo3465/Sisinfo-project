@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición clínica · B2
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=53-54 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=633-10387
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/cargas/:id`
 - **Endpoints:** GET /api/v1/cargas/{id}, POST /api/v1/cargas/{id}/aplicar (API 5)
 - **Componentes:** Pantalla, RielPasos, Aviso, Tabla, FilaLista, PanelDeslizante, Boton, DialogoConfirmacion

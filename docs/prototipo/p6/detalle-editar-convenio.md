@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Docencia · P6
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=132-3725 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=646-16576
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/docencia/convenios/:id`
 - **Endpoints:** GET/PATCH/POST /api/v1/convenios (API 8)
 - **Componentes:** Pantalla, Miga, Seccion, ParesClaveValor, CampoTexto, Boton, SalirSinGuardar

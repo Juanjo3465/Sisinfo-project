@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición / Hotelería / Docencia · B2
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=88-3195 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=633-13037
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/historiales/cargas`
 - **Endpoints:** GET /api/v1/cargas (API 5 / 16)
 - **Componentes:** Pantalla, Tabla, FilaLista, Chip, CampoTexto

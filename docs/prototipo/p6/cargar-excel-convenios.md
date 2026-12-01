@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Docencia · P6
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=133-4008 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=646-17116
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/docencia/convenios/cargar`
 - **Endpoints:** POST /api/v1/convenios/cargar (API 8)
 - **Componentes:** Pantalla, RielPasos, ZonaCarga, CampoTexto, Boton, PanelDeslizante, DialogoConfirmacion

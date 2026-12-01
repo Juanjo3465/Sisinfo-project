@@ -1,8 +1,7 @@
 ﻿# Parámetros del contrato · Dietas y menús
 
 - **Rol y paquete:** Hotelería · P2
-- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=326-4972 · móvil Por confirmar en 08 · Móvil
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
+- **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=326-4972 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=643-20625
 - **Ruta:** `/hoteleria/parametros`
 - **Endpoints:** GET/POST/PATCH/DELETE /api/v1/parametros/dietas-menus (API 6)
 - **Componentes:** Pantalla, Chip, Tabla, FilaLista, Boton, DialogoConfirmacion, Notificacion

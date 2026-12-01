@@ -1,4 +1,4 @@
-# Convenciones del archivo de Figma · SGDA
+﻿# Convenciones del archivo de Figma · SGDA
 
 > [!NOTE]
 > Las secciones «Decisiones de flujo» de este documento están parcialmente superadas por [figma-cambios-29nov.md](figma-cambios-29nov.md) y la sección 7 de [f1-base-frontend.md](../guias/paquetes/f1-base-frontend.md).

@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Nutrición / Enfermería · P3
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=795-21109 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=801-22924
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/nutricion/pacientes/:id`
 - **Endpoints:** GET /api/v1/pacientes/{id} (API 7)
 - **Componentes:** Pantalla, Miga, Seccion, ParesClaveValor, Tabla, FilaLista, EstadoComida

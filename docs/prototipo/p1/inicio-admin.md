@@ -2,7 +2,6 @@
 
 - **Rol y paquete:** Administración TI · P1
 - **Figma:** escritorio https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=77-2165 · móvil https://www.figma.com/design/bOAz7k8hh6OarFr0jTgcZw/Sisinfo-project?node-id=647-17083
-- **Imágenes:** escritorio.png · movil.png (pendiente exportar PNG)
 - **Ruta:** `/admin/inicio`
 - **Endpoints:** GET /api/v1/panel (API 4)
 - **Componentes:** Pantalla, PanelDeInicio, TarjetaIndicador, GraficaBarras
