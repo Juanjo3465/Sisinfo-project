@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, time
 
-from sqlalchemy import CheckConstraint, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import JSON, SMALLINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -76,6 +76,9 @@ class Trabajo(Base):
             "estado in ('pendiente','en_proceso','terminado','fallido')",
             name="estado_valido",
         ),
+        # Índice de la consulta de «tomar» (estado + disponible_desde) para que
+        # SKIP LOCKED no recorra media tabla [guía B1 T12].
+        Index("estado_disponible", "estado", "disponible_desde"),
     )
 
 
@@ -101,6 +104,8 @@ class EventoPendiente(Base):
             "estado in ('pendiente','en_proceso','terminado','fallido')",
             name="estado_valido",
         ),
+        # Índice de la consulta de «reclamar» (estado + disponible_desde) [T12].
+        Index("estado_disponible", "estado", "disponible_desde"),
     )
 
 
