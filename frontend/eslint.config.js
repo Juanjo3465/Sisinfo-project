@@ -111,7 +111,7 @@ const pluginSgda = {
 };
 
 export default [
-  { ignores: ['dist', 'node_modules'] },
+  { ignores: ['dist', 'node_modules', 'public/mockServiceWorker.js'] },
   js.configs.recommended,
   {
     files: ['**/*.{js,jsx}'],

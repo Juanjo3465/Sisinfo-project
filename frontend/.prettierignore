@@ -3,3 +3,4 @@ node_modules
 package-lock.json
 src/tokens/figma-tokens.json
 src/tokens/tokens.css
+public/mockServiceWorker.js
