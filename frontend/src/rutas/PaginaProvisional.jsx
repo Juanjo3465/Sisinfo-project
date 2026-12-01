@@ -10,6 +10,7 @@ export function PaginaProvisional({
   titulo,
   paquete,
   horario = 'NoAplica',
+  alSalir,
   tema,
   alCambiarTema,
 }) {
@@ -25,6 +26,7 @@ export function PaginaProvisional({
       titulo={titulo}
       subtitulo={`Esta pantalla la construye ${paquete}`}
       slotCampana={<Campana rolBase={rolBase} />}
+      alSalir={alSalir}
       tema={tema}
       alCambiarTema={alCambiarTema}
     >

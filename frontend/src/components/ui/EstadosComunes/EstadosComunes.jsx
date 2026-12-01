@@ -81,9 +81,26 @@ export function ActualizadoA({ fecha }) {
   );
 }
 
+function esDatosVacios(datos) {
+  if (Array.isArray(datos)) return datos.length === 0;
+  if (datos && typeof datos === 'object') {
+    if (Array.isArray(datos.elementos)) return datos.elementos.length === 0;
+    if (Array.isArray(datos.items)) return datos.items.length === 0;
+  }
+  return false;
+}
+
 export function useEstadoDeConsulta(
   consulta,
-  { estaVacio, mensajeCargando, tituloVacio, detalleVacio } = {}
+  {
+    estaVacio,
+    mensajeCargando,
+    tituloVacio,
+    detalleVacio,
+    accionVacio,
+    tituloNoEncontrado = 'No encontrado',
+    detalleNoEncontrado = 'El registro solicitado no existe o ya no está disponible.',
+  } = {}
 ) {
   if (consulta.isPending) {
     return { listo: false, elemento: <Cargando mensaje={mensajeCargando} /> };
@@ -92,23 +109,27 @@ export function useEstadoDeConsulta(
     if (consulta.error?.estado === 403) {
       return { listo: false, elemento: <AvisoSinPermiso /> };
     }
+    if (consulta.error?.estado === 404) {
+      return {
+        listo: false,
+        elemento: <Vacio titulo={tituloNoEncontrado} detalle={detalleNoEncontrado} />,
+      };
+    }
     return {
       listo: false,
       elemento: (
         <ErrorDeCarga
-          hora={consulta.errorUpdatedAt ? new Date(consulta.errorUpdatedAt) : new Date()}
+          hora={consulta.errorUpdatedAt ? new Date(consulta.errorUpdatedAt) : undefined}
           alReintentar={() => consulta.refetch?.()}
         />
       ),
     };
   }
-  const vacio = estaVacio
-    ? estaVacio(consulta.data)
-    : Array.isArray(consulta.data) && consulta.data.length === 0;
+  const vacio = estaVacio ? estaVacio(consulta.data) : esDatosVacios(consulta.data);
   if (vacio) {
     return {
       listo: false,
-      elemento: <Vacio titulo={tituloVacio} detalle={detalleVacio} />,
+      elemento: <Vacio titulo={tituloVacio} detalle={detalleVacio} accion={accionVacio} />,
     };
   }
   return { listo: true, elemento: null };

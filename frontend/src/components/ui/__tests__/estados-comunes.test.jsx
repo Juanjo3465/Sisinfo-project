@@ -11,8 +11,8 @@ import {
   useEstadoDeConsulta,
 } from '../index.js';
 
-function DemoEstado({ consulta }) {
-  const estado = useEstadoDeConsulta(consulta);
+function DemoEstado({ consulta, opciones }) {
+  const estado = useEstadoDeConsulta(consulta, opciones);
   if (!estado.listo) return estado.elemento;
   return <p>Datos listos</p>;
 }
@@ -43,15 +43,35 @@ describe('Estados comunes (T9)', () => {
     expect(alReintentar).toHaveBeenCalledTimes(1);
   });
 
-  it('useEstadoDeConsulta elige el estado correcto según TanStack Query', () => {
+  it('useEstadoDeConsulta maneja pendiente, 403, 404, 500 con refetch, array/paginado vacío y accionVacio', async () => {
+    const usuario = userEvent.setup();
+    const refetch = vi.fn();
+    const alCrear = vi.fn();
+
     const { rerender } = render(<DemoEstado consulta={{ isPending: true }} />);
     expect(screen.getByText('Cargando información…')).toBeInTheDocument();
 
     rerender(<DemoEstado consulta={{ isPending: false, isError: true, error: { estado: 403 } }} />);
     expect(screen.getByText('No tienes permiso para ver esta información')).toBeInTheDocument();
 
-    rerender(<DemoEstado consulta={{ isPending: false, isError: false, data: [] }} />);
+    rerender(<DemoEstado consulta={{ isPending: false, isError: true, error: { estado: 404 } }} />);
+    expect(screen.getByText('No encontrado')).toBeInTheDocument();
+
+    rerender(
+      <DemoEstado consulta={{ isPending: false, isError: true, error: { estado: 500 }, refetch }} />
+    );
+    await usuario.click(screen.getByRole('button', { name: 'Reintentar' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <DemoEstado
+        consulta={{ isPending: false, isError: false, data: { elementos: [], total: 0 } }}
+        opciones={{ accionVacio: { texto: 'Crear primero', alHacerClic: alCrear } }}
+      />
+    );
     expect(screen.getByText('Sin registros')).toBeInTheDocument();
+    await usuario.click(screen.getByRole('button', { name: 'Crear primero' }));
+    expect(alCrear).toHaveBeenCalledTimes(1);
 
     rerender(<DemoEstado consulta={{ isPending: false, isError: false, data: [{ id: 1 }] }} />);
     expect(screen.getByText('Datos listos')).toBeInTheDocument();

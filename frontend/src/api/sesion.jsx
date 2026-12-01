@@ -1,3 +1,4 @@
+import { useCallback, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from './cliente.js';
 
@@ -11,12 +12,16 @@ export function useSesion() {
   });
 
   const usuario = consulta.data ?? null;
-  const permisos = new Set(usuario?.permisos ?? []);
+  const listaPermisos = usuario?.permisos;
+  const permisos = useMemo(() => new Set(listaPermisos ?? []), [listaPermisos]);
 
-  const puede = (codigo) => {
-    if (!codigo) return true;
-    return permisos.has(codigo);
-  };
+  const puede = useCallback(
+    (codigo) => {
+      if (!codigo) return true;
+      return permisos.has(codigo);
+    },
+    [permisos]
+  );
 
   return {
     ...consulta,
