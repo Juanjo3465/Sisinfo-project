@@ -1,0 +1,25 @@
+.pestana {
+  flex: 1;
+  min-height: 4rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espacio-8) var(--espacio-4);
+  background: none;
+  border: none;
+  border-top: var(--espacio-4) solid transparent;
+  color: var(--texto-tinta-2);
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+}
+
+.pestana:focus-visible {
+  outline: var(--borde-2) solid var(--borde-foco);
+  outline-offset: calc(-1 * var(--borde-2));
+}
+
+.activo {
+  color: var(--accion-azul);
+  border-top-color: var(--accion-azul);
+}

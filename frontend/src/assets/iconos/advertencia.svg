@@ -1,0 +1,5 @@
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <path d="M12 2.7998L22.6 21.1998H1.4L12 2.7998Z" fill="var(--estado-oro)" stroke-width="1.6" stroke-linejoin="round" stroke="var(--texto-sobre-oro)"/>
+  <path d="M13 9.6001C13 9.04781 12.5523 8.6001 12 8.6001C11.4477 8.6001 11 9.04781 11 9.6001V14.6001C11 15.1524 11.4477 15.6001 12 15.6001C12.5523 15.6001 13 15.1524 13 14.6001V9.6001Z" fill="var(--texto-sobre-oro)"/>
+  <path d="M12 19.4C12.6627 19.4 13.2 18.8627 13.2 18.2C13.2 17.5373 12.6627 17 12 17C11.3373 17 10.8 17.5373 10.8 18.2C10.8 18.8627 11.3373 19.4 12 19.4Z" fill="var(--texto-sobre-oro)"/>
+</svg>

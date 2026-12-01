@@ -1,0 +1,69 @@
+.zona {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  padding: var(--espacio-24);
+  border-radius: var(--radio-12);
+  border: var(--borde-2) dashed var(--borde-control);
+  background-color: var(--fondo-superficie);
+  color: var(--texto-tinta);
+}
+
+.vacia {
+  border-style: dashed;
+}
+
+.arrastrando {
+  background-color: var(--accion-azul-suave);
+  border-color: var(--accion-azul);
+}
+
+.conArchivo {
+  border-style: solid;
+  border-color: var(--estado-exito);
+}
+
+.error {
+  border-style: solid;
+  border-color: var(--estado-rojo);
+  background-color: var(--estado-rojo-suave);
+}
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+}
+
+.resumen {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+}
+
+.textos {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+}
+
+.instruccion,
+.formatos,
+.mensaje,
+.errorTexto {
+  margin: 0;
+}
+
+.detalle,
+.formatos {
+  color: var(--texto-tinta-2);
+}
+
+.errorTexto {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  color: var(--estado-rojo);
+}

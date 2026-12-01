@@ -1,0 +1,7 @@
+.contenedor {
+  padding: var(--espacio-24);
+}
+
+.espacioSuperior {
+  margin-top: var(--espacio-16);
+}

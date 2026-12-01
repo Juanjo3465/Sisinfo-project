@@ -295,8 +295,30 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
 
 - **Avisos:**
   - El frontend los consulta cada 20 a 30 segundos (en Por despachar, y en el resto de pantallas para la campana) y al volver a la pestaña.
-  - `desde` es la `marca` de la respuesta anterior; la respuesta trae solo lo nuevo y una `marca` nueva.
+  - `desde` es la `marca` de la respuesta anterior; la respuesta trae solo lo nuevo y una `marca` nueva. Si no se envía `desde`, devuelve los avisos de las últimas **24 horas**.
   - Responde con `ETag` y `Cache-Control: no-cache`: si nada cambió, 304 sin cuerpo.
+
+### Ejemplo: `GET /panel`
+
+```json
+{
+  "bloques": [
+    {
+      "id": "programacion.almuerzo_hoy",
+      "titulo": "Almuerzo",
+      "valor": "3",
+      "detalle": "inconsistencias por corregir · corte 11:00",
+      "tono": "atencion",
+      "accion": {
+        "texto": "Ver inconsistencias",
+        "ruta": "/nutricion/programacion/inconsistencias?franja=12"
+      }
+    }
+  ]
+}
+```
+
+`tono`: `neutro`, `atencion`, `error`, `exito`. `ruta` es interna y solo lleva identificadores.
 
 | Rol | Avisos |
 |---|---|

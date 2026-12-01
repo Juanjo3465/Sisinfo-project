@@ -1,0 +1,72 @@
+.tarjeta {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+  padding: var(--espacio-8) var(--espacio-16);
+  border-left: var(--espacio-4) solid var(--borde-control);
+  background-color: transparent;
+}
+
+.cabecera {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espacio-8);
+}
+
+.titulo {
+  color: var(--texto-tinta-2);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tonoTexto {
+  color: var(--texto-tinta-2);
+}
+
+.valor {
+  color: var(--texto-tinta);
+}
+
+.detalle {
+  margin: 0;
+  color: var(--texto-tinta-2);
+}
+
+.accion {
+  margin-top: var(--espacio-4);
+}
+
+.neutro {
+  border-left-color: var(--borde-control);
+}
+
+.atencion {
+  border-left-color: var(--estado-oro);
+}
+
+.atencion .tonoTexto {
+  color: var(--marca-bronce);
+}
+
+.error {
+  border-left-color: var(--estado-rojo);
+}
+
+.error .tonoTexto {
+  color: var(--estado-rojo);
+}
+
+.exito {
+  border-left-color: var(--estado-exito);
+}
+
+.exito .tonoTexto {
+  color: var(--estado-exito);
+}
+
+@media (max-width: 767px) {
+  .conAccion {
+    grid-column: 1 / -1;
+  }
+}

@@ -1,0 +1,17 @@
+.barra {
+  display: none;
+}
+
+@media (max-width: 767px) {
+  .barra {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    align-items: stretch;
+    background-color: var(--fondo-superficie);
+    border-top: var(--borde-1) solid var(--borde-linea);
+  }
+}
