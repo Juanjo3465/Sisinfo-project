@@ -31,11 +31,6 @@ jobs:
           --health-interval=5s
           --health-timeout=3s
           --health-retries=15
-          --innodb-lock-wait-timeout=5
-          --default-time-zone=+00:00
-          --character-set-server=utf8mb4
-          --collation-server=utf8mb4_0900_ai_ci
-          --sql-mode=STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE
 
     steps:
       - name: Checkout
@@ -50,6 +45,11 @@ jobs:
       - name: Instalar dependencias Python
         working-directory: backend
         run: uv sync --frozen --dev
+
+      - name: Configurar MySQL 8 (parámetros Compose)
+        working-directory: backend
+        run: |
+          uv run python -c "import pymysql; c = pymysql.connect(host='127.0.0.1', port=3306, user='root', password='sgda_ci_root_no_usar_en_prod'); cur = c.cursor(); [cur.execute(s) for s in ['SET GLOBAL innodb_lock_wait_timeout = 5', \"SET GLOBAL time_zone = '+00:00'\", \"SET GLOBAL sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE'\", \"SET GLOBAL character_set_server = 'utf8mb4'\", \"SET GLOBAL collation_server = 'utf8mb4_0900_ai_ci'\"]]; c.close()"
 
       - name: ruff check
         working-directory: backend
@@ -105,7 +105,7 @@ jobs:
 
       - name: Configurar Node.js
         if: steps.existe.outputs.presente == 'true'
-        uses: actions/setup-node@cdca7365b2dadb8aad0a9327b82798177205797234 # v4.3.0
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22'
           cache: npm
@@ -155,7 +155,7 @@ jobs:
       - name: pip-audit
         working-directory: backend
         run: |
-          uv export --frozen --no-hashes --format requirements-txt -o /tmp/requirements-sgda.txt
+          uv export --frozen --no-hashes --no-emit-project --format requirements-txt -o /tmp/requirements-sgda.txt
           uv run pip-audit -r /tmp/requirements-sgda.txt
 
       - name: npm audit
