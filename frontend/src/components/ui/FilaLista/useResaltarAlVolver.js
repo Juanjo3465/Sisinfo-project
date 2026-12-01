@@ -4,15 +4,16 @@ import { useLocation } from 'react-router';
 export function useResaltarAlVolver(idExplicito, duracionMs = 4000) {
   const ubicacion = useLocation();
   const idObjetivo = idExplicito ?? ubicacion.state?.resaltadoId ?? null;
-  const [idExpirado, setIdExpirado] = useState(null);
+  const llaveVisita = idObjetivo ? `${ubicacion.key}:${idObjetivo}` : null;
+  const [llaveExpirada, setLlaveExpirada] = useState(null);
 
   useEffect(() => {
-    if (!idObjetivo) return undefined;
-    const t = setTimeout(() => setIdExpirado(idObjetivo), duracionMs);
+    if (!llaveVisita) return undefined;
+    const t = setTimeout(() => setLlaveExpirada(llaveVisita), duracionMs);
     return () => clearTimeout(t);
-  }, [idObjetivo, duracionMs]);
+  }, [llaveVisita, duracionMs]);
 
-  const idResaltado = idObjetivo && idObjetivo !== idExpirado ? idObjetivo : null;
+  const idResaltado = llaveVisita && llaveVisita !== llaveExpirada ? idObjetivo : null;
 
   return {
     idResaltado,

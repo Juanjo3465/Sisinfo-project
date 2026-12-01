@@ -1,9 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { http, HttpResponse } from 'msw';
 import { servidor } from '../../pruebas/servidor.js';
-import { useClaveIdempotencia, useTrabajo } from '../ayudas.js';
+import { ErrorApi } from '../cliente.js';
+import {
+  erroresDeCampo,
+  useAccionConConfirmacion,
+  useClaveIdempotencia,
+  useTrabajo,
+} from '../ayudas.js';
 
 function crearWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -46,5 +52,46 @@ describe('Ayudas de API (T6)', () => {
     const conteoAlTerminar = llamadas;
     await new Promise((r) => setTimeout(r, 100));
     expect(llamadas).toBe(conteoAlTerminar);
+  });
+
+  it('useAccionConConfirmacion reutiliza clave tras 409 y limpia si falla el segundo intento', async () => {
+    const claves = [];
+    const ejecutar = vi.fn(async (_datos, { claveIdempotencia, confirmar }) => {
+      claves.push(claveIdempotencia);
+      if (!confirmar) {
+        throw new ErrorApi(409, {
+          error: { codigo: 'requiere_confirmacion', mensaje: '¿Confirmar?' },
+        });
+      }
+      throw new ErrorApi(500, { error: { codigo: 'error_interno', mensaje: 'Falló' } });
+    });
+
+    const { result } = renderHook(() => useAccionConConfirmacion(ejecutar));
+
+    await act(async () => {
+      await result.current.lanzar({ id: 1 });
+    });
+    expect(result.current.confirmacionPendiente).toEqual({
+      mensaje: '¿Confirmar?',
+      efectos: null,
+    });
+
+    await act(async () => {
+      await expect(result.current.confirmar()).rejects.toMatchObject({ estado: 500 });
+    });
+    expect(claves[0]).toBe(claves[1]);
+    expect(result.current.confirmacionPendiente).toBeNull();
+  });
+
+  it('erroresDeCampo enfoca el primer campo con error', () => {
+    const focus = vi.fn();
+    const res = erroresDeCampo(
+      new ErrorApi(400, {
+        error: { codigo: 'datos_invalidos', mensaje: 'Revisa', campos: { cama: 'Requerida' } },
+      }),
+      { cama: { current: { focus } } }
+    );
+    expect(focus).toHaveBeenCalledTimes(1);
+    expect(res.campos).toEqual({ cama: 'Requerida' });
   });
 });

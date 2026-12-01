@@ -1,39 +1,39 @@
-import { createContext, useCallback, useContext, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useState } from 'react';
 import { DialogoConfirmacion } from './DialogoConfirmacion.jsx';
 
 const ContextoDialogos = createContext(null);
 
 export function ProveedorDialogos({ children }) {
-  const [solicitud, setSolicitud] = useState(null);
-  const resolvedorRef = useRef(null);
+  const [cola, setCola] = useState([]);
 
   const confirmar = useCallback((opciones) => {
     return new Promise((resolve) => {
-      resolvedorRef.current = resolve;
-      setSolicitud(opciones);
+      setCola((prev) => [...prev, { opciones, resolve }]);
     });
   }, []);
 
+  const actual = cola[0] ?? null;
+
   const responder = (aceptado) => {
-    setSolicitud(null);
-    resolvedorRef.current?.(aceptado);
-    resolvedorRef.current = null;
+    if (!actual) return;
+    actual.resolve(aceptado);
+    setCola((prev) => prev.slice(1));
   };
 
   return (
     <ContextoDialogos.Provider value={{ confirmar }}>
       {children}
       <DialogoConfirmacion
-        abierto={Boolean(solicitud)}
-        titulo={solicitud?.titulo ?? ''}
-        mensaje={solicitud?.mensaje ?? ''}
-        textoConfirmar={solicitud?.textoConfirmar ?? 'Sí, confirmar'}
-        textoCancelar={solicitud?.textoCancelar ?? 'Cancelar'}
-        tipoConfirmar={solicitud?.tipoConfirmar ?? 'Primario'}
+        abierto={Boolean(actual)}
+        titulo={actual?.opciones?.titulo ?? ''}
+        mensaje={actual?.opciones?.mensaje ?? ''}
+        textoConfirmar={actual?.opciones?.textoConfirmar ?? 'Sí, confirmar'}
+        textoCancelar={actual?.opciones?.textoCancelar ?? 'Cancelar'}
+        tipoConfirmar={actual?.opciones?.tipoConfirmar ?? 'Primario'}
         alConfirmar={() => responder(true)}
         alCancelar={() => responder(false)}
       >
-        {solicitud?.resumen ?? null}
+        {actual?.opciones?.resumen ?? null}
       </DialogoConfirmacion>
     </ContextoDialogos.Provider>
   );

@@ -2,10 +2,11 @@ const BASE = '/api/v1';
 export const EVENTO_NO_AUTORIZADO = 'sgda:no-autorizado';
 
 export class ErrorApi extends Error {
-  constructor(estado, cuerpo) {
+  constructor(estado, cuerpo, { esRed = false } = {}) {
     super(cuerpo?.error?.mensaje ?? 'No se pudo completar la acción');
     this.name = 'ErrorApi';
     this.estado = estado;
+    this.esRed = esRed;
     this.codigo = cuerpo?.error?.codigo;
     this.campos = cuerpo?.error?.campos ?? {};
     this.efectos = cuerpo?.error?.efectos ?? cuerpo?.error?.detalles ?? null;
@@ -13,15 +14,50 @@ export class ErrorApi extends Error {
 }
 
 export function leerCookie(nombre) {
-  return document.cookie
-    .split('; ')
-    .find((c) => c.startsWith(`${nombre}=`))
-    ?.split('=')[1];
+  const prefijo = `${nombre}=`;
+  const encontrada = document.cookie.split('; ').find((c) => c.startsWith(prefijo));
+  if (!encontrada) return undefined;
+  const valor = encontrada.slice(prefijo.length);
+  try {
+    return decodeURIComponent(valor);
+  } catch {
+    return valor;
+  }
 }
 
 function emitirNoAutorizado() {
   const volver = `${window.location.pathname}${window.location.search}`;
   window.dispatchEvent(new CustomEvent(EVENTO_NO_AUTORIZADO, { detail: { volver } }));
+}
+
+async function ejecutarFetch(url, opciones) {
+  try {
+    return await fetch(url, opciones);
+  } catch (err) {
+    throw new ErrorApi(
+      0,
+      {
+        error: {
+          codigo: 'error_red',
+          mensaje: 'No se pudo guardar · tus datos siguen aquí',
+        },
+      },
+      { esRed: true, causa: err }
+    );
+  }
+}
+
+export function extraerNombreDescarga(disposicion = '', nombrePorDefecto = 'archivo') {
+  const utf8 = disposicion.match(/filename\*\s*=\s*UTF-8''([^;]+)/i);
+  if (utf8?.[1]) {
+    try {
+      return decodeURIComponent(utf8[1].trim().replace(/^"|"$/g, ''));
+    } catch {
+      return utf8[1].trim();
+    }
+  }
+  const simple = disposicion.match(/filename\s*=\s*"?([^";]+)"?/i);
+  return simple?.[1]?.trim() || nombrePorDefecto;
 }
 
 export async function api(
@@ -45,7 +81,7 @@ export async function api(
     encabezados['Idempotency-Key'] = claveIdempotencia;
   }
 
-  const respuesta = await fetch(`${BASE}${ruta}`, {
+  const respuesta = await ejecutarFetch(`${BASE}${ruta}`, {
     method: metodo,
     headers: encabezados,
     credentials: 'same-origin',
@@ -68,7 +104,7 @@ export function apiSubirArchivo(ruta, formData, opciones = {}) {
 }
 
 export async function apiDescargar(ruta, nombrePorDefecto = 'archivo') {
-  const respuesta = await fetch(`${BASE}${ruta}`, {
+  const respuesta = await ejecutarFetch(`${BASE}${ruta}`, {
     method: 'GET',
     credentials: 'same-origin',
   });
@@ -83,8 +119,7 @@ export async function apiDescargar(ruta, nombrePorDefecto = 'archivo') {
   }
 
   const disposicion = respuesta.headers.get('Content-Disposition') ?? '';
-  const coincidencia = disposicion.match(/filename="?([^";]+)"?/i);
-  const nombre = coincidencia?.[1] ?? nombrePorDefecto;
+  const nombre = extraerNombreDescarga(disposicion, nombrePorDefecto);
 
   const blob = await respuesta.blob();
   const url = URL.createObjectURL(blob);

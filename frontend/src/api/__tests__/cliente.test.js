@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { http, HttpResponse } from 'msw';
 import { servidor } from '../../pruebas/servidor.js';
-import { api, ErrorApi, EVENTO_NO_AUTORIZADO } from '../cliente.js';
+import {
+  api,
+  apiDescargar,
+  apiSubirArchivo,
+  ErrorApi,
+  EVENTO_NO_AUTORIZADO,
+  extraerNombreDescarga,
+  leerCookie,
+} from '../cliente.js';
 
 describe('Cliente de la API (T6)', () => {
   it('envía X-CSRF-Token solo en métodos distintos de GET', async () => {
@@ -80,5 +88,53 @@ describe('Cliente de la API (T6)', () => {
     });
 
     expect(await api('/sin-cambios')).toBeNull();
+  });
+
+  it('leerCookie decodifica valores con "=" y apiSubirArchivo / apiDescargar / error de red funcionan', async () => {
+    document.cookie = 'sgda_csrf=abc%3D123%3D';
+    expect(leerCookie('sgda_csrf')).toBe('abc=123=');
+
+    expect(
+      extraerNombreDescarga("attachment; filename*=UTF-8''programaci%C3%B3n%20hoy.xlsx", 'def.xlsx')
+    ).toBe('programación hoy.xlsx');
+
+    let tipoContenido = null;
+    servidor.use(
+      http.post('/api/v1/cargas', ({ request }) => {
+        tipoContenido = request.headers.get('Content-Type');
+        return HttpResponse.json({ id: 'carga-1' }, { status: 202 });
+      }),
+      http.get(
+        '/api/v1/exportar',
+        () =>
+          new HttpResponse('contenido', {
+            status: 200,
+            headers: { 'Content-Disposition': "attachment; filename*=UTF-8''reporte%20final.csv" },
+          })
+      ),
+      http.get('/api/v1/caido', () => HttpResponse.error())
+    );
+
+    const fd = new FormData();
+    fd.append('archivo', new Blob(['hola']), 'prueba.xls');
+    const resSubida = await apiSubirArchivo('/cargas', fd);
+    expect(resSubida.id).toBe('carga-1');
+    expect(tipoContenido).toContain('multipart/form-data');
+
+    const origCreate = URL.createObjectURL;
+    const origRevoke = URL.revokeObjectURL;
+    URL.createObjectURL = vi.fn(() => 'blob:mock');
+    URL.revokeObjectURL = vi.fn();
+    const nombreDescargado = await apiDescargar('/exportar');
+    expect(nombreDescargado).toBe('reporte final.csv');
+    URL.createObjectURL = origCreate;
+    URL.revokeObjectURL = origRevoke;
+
+    await expect(api('/caido')).rejects.toMatchObject({
+      estado: 0,
+      esRed: true,
+      codigo: 'error_red',
+      message: 'No se pudo guardar · tus datos siguen aquí',
+    });
   });
 });

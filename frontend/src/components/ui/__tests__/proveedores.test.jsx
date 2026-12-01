@@ -1,13 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, screen } from '@testing-library/react';
+import { MemoryRouter, useNavigate } from 'react-router';
 import {
   ProveedorDialogos,
   ProveedorNotificaciones,
   useDialogos,
   useNotificaciones,
+  useResaltarAlVolver,
 } from '../index.js';
 
-function DemoNotificaciones() {
+function DemoNotificaciones({ alDeshacer = () => {} }) {
   const { notificar, notificarDescarga } = useNotificaciones();
   return (
     <div>
@@ -16,9 +18,9 @@ function DemoNotificaciones() {
       </button>
       <button
         type="button"
-        onClick={() => notificar({ mensaje: 'Cancelada', deshacer: true, alHacer: () => {} })}
+        onClick={() => notificar({ mensaje: 'Cancelada', deshacer: true, alHacer: alDeshacer })}
       >
-        Deshacer
+        Lanzar deshacer
       </button>
       <button
         type="button"
@@ -39,20 +41,30 @@ function DemoDialogos({ alResponder }) {
     <button
       type="button"
       onClick={async () => {
-        const ok = await confirmar({
-          titulo: '¿Confirmar envío?',
-          mensaje: 'Se marcarán 12 dietas.',
-          textoConfirmar: 'Sí, confirmar envío',
-        });
-        alResponder(ok);
+        const ok1 = confirmar({ titulo: 'Diálogo 1', mensaje: 'Primero' });
+        const ok2 = confirmar({ titulo: 'Diálogo 2', mensaje: 'Segundo' });
+        alResponder(await Promise.all([ok1, ok2]));
       }}
     >
-      Abrir
+      Abrir cola
     </button>
   );
 }
 
-describe('Proveedores de notificaciones y diálogos (T7)', () => {
+function DemoResaltar() {
+  const navegar = useNavigate();
+  const { esResaltado } = useResaltarAlVolver(undefined, 1000);
+  return (
+    <div>
+      <span>{esResaltado('row-1') ? 'Resaltado' : 'Normal'}</span>
+      <button type="button" onClick={() => navegar('/lista', { state: { resaltadoId: 'row-1' } })}>
+        Volver con row-1
+      </button>
+    </div>
+  );
+}
+
+describe('Proveedores de notificaciones, diálogos y useResaltarAlVolver (T7)', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
@@ -70,7 +82,7 @@ describe('Proveedores de notificaciones y diálogos (T7)', () => {
     act(() => vi.advanceTimersByTime(2500));
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar deshacer' }));
     expect(screen.getByRole('status')).toHaveTextContent('Cancelada');
     act(() => vi.advanceTimersByTime(2600));
     expect(screen.getByRole('status')).toBeInTheDocument();
@@ -85,7 +97,21 @@ describe('Proveedores de notificaciones y diálogos (T7)', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 
-  it('ProveedorDialogos resuelve la promesa y devuelve el foco al botón que lo abrió', async () => {
+  it('al pulsar la acción de la notificación ejecuta alHacer y la cierra', () => {
+    const alDeshacer = vi.fn();
+    render(
+      <ProveedorNotificaciones>
+        <DemoNotificaciones alDeshacer={alDeshacer} />
+      </ProveedorNotificaciones>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: 'Lanzar deshacer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Deshacer' }));
+    expect(alDeshacer).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('ProveedorDialogos encola confirmaciones concurrentes sin colgar promesas', async () => {
     const alResponder = vi.fn();
     render(
       <ProveedorDialogos>
@@ -93,15 +119,36 @@ describe('Proveedores de notificaciones y diálogos (T7)', () => {
       </ProveedorDialogos>
     );
 
-    const botonAbrir = screen.getByRole('button', { name: 'Abrir' });
+    const botonAbrir = screen.getByRole('button', { name: 'Abrir cola' });
     botonAbrir.focus();
     fireEvent.click(botonAbrir);
 
-    expect(screen.getByRole('alertdialog', { name: '¿Confirmar envío?' })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole('button', { name: 'Sí, confirmar envío' }));
+    expect(screen.getByRole('alertdialog', { name: 'Diálogo 1' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sí, confirmar' }));
+
+    expect(screen.getByRole('alertdialog', { name: 'Diálogo 2' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
 
     await act(async () => {});
-    expect(alResponder).toHaveBeenCalledWith(true);
-    expect(botonAbrir).toHaveFocus();
+    expect(alResponder).toHaveBeenCalledWith([true, false]);
+  });
+
+  it('useResaltarAlVolver vuelve a resaltar si se regresa dos veces con el mismo id', () => {
+    vi.useFakeTimers();
+    render(
+      <MemoryRouter initialEntries={['/lista']}>
+        <DemoResaltar />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Normal')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Volver con row-1' }));
+    expect(screen.getByText('Resaltado')).toBeInTheDocument();
+
+    act(() => vi.advanceTimersByTime(1100));
+    expect(screen.getByText('Normal')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Volver con row-1' }));
+    expect(screen.getByText('Resaltado')).toBeInTheDocument();
   });
 });

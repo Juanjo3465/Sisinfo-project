@@ -4,8 +4,17 @@ import './assets/fuentes/fuentes.css';
 import './tokens/tokens.css';
 import { App } from './App.jsx';
 
-createRoot(document.getElementById('root')).render(
-  <StrictMode>
-    <App />
-  </StrictMode>
-);
+async function iniciar() {
+  if (import.meta.env.DEV && import.meta.env.VITE_USAR_MSW === 'true') {
+    const { trabajadorMsw } = await import('./pruebas/navegador.js');
+    await trabajadorMsw.start({ onUnhandledRequest: 'bypass' });
+  }
+
+  createRoot(document.getElementById('root')).render(
+    <StrictMode>
+      <App />
+    </StrictMode>
+  );
+}
+
+iniciar();

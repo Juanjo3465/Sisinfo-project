@@ -7,11 +7,32 @@ const ContextoNotificaciones = createContext(null);
 export function ProveedorNotificaciones({ children }) {
   const [actual, setActual] = useState(null);
   const temporizadorRef = useRef(null);
+  const duracionRef = useRef(null);
 
   const cerrar = useCallback(() => {
     clearTimeout(temporizadorRef.current);
+    duracionRef.current = null;
     setActual(null);
   }, []);
+
+  const iniciarTemporizador = useCallback((ms) => {
+    clearTimeout(temporizadorRef.current);
+    if (ms === null) return;
+    temporizadorRef.current = setTimeout(() => {
+      duracionRef.current = null;
+      setActual(null);
+    }, ms);
+  }, []);
+
+  const pausarTemporizador = useCallback(() => {
+    clearTimeout(temporizadorRef.current);
+  }, []);
+
+  const reanudarTemporizador = useCallback(() => {
+    if (duracionRef.current !== null) {
+      iniciarTemporizador(duracionRef.current);
+    }
+  }, [iniciarTemporizador]);
 
   const notificar = useCallback(
     ({ mensaje, accion, alHacer, esError = false, deshacer = false }) => {
@@ -20,22 +41,27 @@ export function ProveedorNotificaciones({ children }) {
       const textoAccion =
         accion ?? (deshacer ? 'Deshacer' : esError && alHacer ? 'Reintentar' : undefined);
       const duracion = esError ? null : textoAccion === 'Deshacer' ? 5000 : 2500;
+      duracionRef.current = duracion;
 
       setActual({
         id: Date.now(),
         mensaje,
         esError,
         accionObj:
-          textoAccion && alHacer ? { texto: textoAccion, alHacerClic: alHacer } : undefined,
+          textoAccion && alHacer
+            ? {
+                texto: textoAccion,
+                alHacerClic: () => {
+                  alHacer();
+                  cerrar();
+                },
+              }
+            : undefined,
       });
 
-      if (duracion !== null) {
-        temporizadorRef.current = setTimeout(() => {
-          setActual(null);
-        }, duracion);
-      }
+      iniciarTemporizador(duracion);
     },
-    []
+    [cerrar, iniciarTemporizador]
   );
 
   const notificarDescarga = useCallback(() => {
@@ -48,7 +74,13 @@ export function ProveedorNotificaciones({ children }) {
     <ContextoNotificaciones.Provider value={{ notificar, notificarDescarga, cerrar }}>
       {children}
       {actual ? (
-        <div className={estilos.contenedor}>
+        <div
+          className={estilos.contenedor}
+          onMouseEnter={pausarTemporizador}
+          onMouseLeave={reanudarTemporizador}
+          onFocus={pausarTemporizador}
+          onBlur={reanudarTemporizador}
+        >
           <Notificacion
             mensaje={actual.mensaje}
             esError={actual.esError}

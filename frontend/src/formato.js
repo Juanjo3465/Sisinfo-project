@@ -58,5 +58,8 @@ export function formatearFechaHora(valor) {
 }
 
 export function formatearPesos(valor) {
-  return fmtPesos.format(Number(valor) || 0);
+  if (valor === null || valor === undefined || valor === '') return '—';
+  const numero = Number(valor);
+  if (Number.isNaN(numero)) return '—';
+  return fmtPesos.format(numero);
 }
