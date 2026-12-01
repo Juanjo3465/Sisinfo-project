@@ -45,6 +45,9 @@ class Ajustes(BaseSettings):
     # La contraseña de la base de datos se monta como secreto con destino
     # `bd_clave` (cada servicio apunta su propio secreto a ese destino).
     bd_clave: str = ""
+    # Usuario de vigilancia de transacciones (D3, ADR-008): opcional en dev/pruebas.
+    bd_usuario_vigilancia: str = ""
+    bd_clave_vigilancia: str = ""
 
     @property
     def es_desarrollo(self) -> bool:
@@ -56,6 +59,17 @@ class Ajustes(BaseSettings):
         clave = quote_plus(self.bd_clave)
         return (
             f"mysql+pymysql://{self.bd_usuario}:{clave}"
+            f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
+        )
+
+    @property
+    def url_bd_vigilancia(self) -> str | None:
+        """URL para `sgda_vigilancia` (D3), o `None` si no está cableado."""
+        if not self.bd_usuario_vigilancia or not self.bd_clave_vigilancia:
+            return None
+        clave = quote_plus(self.bd_clave_vigilancia)
+        return (
+            f"mysql+pymysql://{self.bd_usuario_vigilancia}:{clave}"
             f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
         )
 

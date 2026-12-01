@@ -132,7 +132,7 @@ def test_cada_usuario_semilla_tiene_rol_y_pantalla_valida(entorno):
                 "JOIN rol r ON r.id = u.rol_id WHERE u.usuario <> 'sistema'"
             )
         ).all()
-    assert len(filas) == 7
+    assert len(filas) == 9
     for fila in filas:
         assert fila.codigo  # rol válido
         assert fila.pantalla_inicio.startswith("/")  # ruta de inicio válida

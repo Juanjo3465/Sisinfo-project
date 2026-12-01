@@ -47,7 +47,7 @@ services:
       - --max-connections=200
       # Permite revocar UPDATE en `bitacora` a sgda_app por tabla (T7, post-migración).
       - --partial-revokes=ON
-    secrets: [bd_raiz, bd_aplicacion, bd_migraciones, bd_lectura]
+    secrets: [bd_raiz, bd_aplicacion, bd_migraciones, bd_lectura, bd_vigilancia]
     volumes:
       - mysql-data:/var/lib/mysql
       - ./mysql/init:/docker-entrypoint-initdb.d:ro
@@ -105,6 +105,23 @@ services:
     restart: "no"
     networks: [interna]
 
+  post_migracion:
+    image: mysql:8.0
+    entrypoint:
+      - sh
+      - -c
+      - 'MYSQL_PWD=$$(cat /run/secrets/bd_raiz) mysql -h mysql -u root "$${BD_NOMBRE:-sgda}" < /permisos.sql'
+    environment:
+      BD_NOMBRE: ${BD_NOMBRE:-sgda}
+    volumes:
+      - ./mysql/post-migracion-permisos.sql:/permisos.sql:ro
+    secrets: [bd_raiz]
+    depends_on:
+      migraciones:
+        condition: service_completed_successfully
+    restart: "no"
+    networks: [interna]
+
   backend:
     image: sgda-backend
     build: ../backend
@@ -146,7 +163,7 @@ services:
         condition: service_healthy
       minio:
         condition: service_started
-      migraciones:
+      post_migracion:
         condition: service_completed_successfully
     networks: [interna]
 
@@ -157,14 +174,17 @@ services:
     environment:
       <<: *env-backend
       BD_USUARIO: sgda_app
+      BD_USUARIO_VIGILANCIA: sgda_vigilancia
     secrets:
       - source: bd_aplicacion
         target: bd_clave
+      - source: bd_vigilancia
+        target: bd_clave_vigilancia
       - correo_saliente
     depends_on:
       mysql:
         condition: service_healthy
-      migraciones:
+      post_migracion:
         condition: service_completed_successfully
     networks: [interna]
 
@@ -205,6 +225,8 @@ secrets:
     file: ./secretos/bd_migraciones
   bd_lectura:
     file: ./secretos/bd_lectura
+  bd_vigilancia:
+    file: ./secretos/bd_vigilancia
   clave_sesion:
     file: ./secretos/clave_sesion
   correo_saliente:

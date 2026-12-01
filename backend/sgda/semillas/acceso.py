@@ -132,9 +132,11 @@ _USUARIOS_PROTOTIPO = (
     ("lmartinez", "Luis Martínez", "hoteleria", "D-1001"),
     ("mortega", "María Ortega", "hoteleria_lider", "D-1002"),
     ("npardo", "Natalia Pardo", "nutricion", "D-1003"),
+    ("mlopez", "María López", "nutricion_lider", "D-1008"),
     ("dsuarez", "Diana Suárez", "enfermeria", "D-1004"),
     ("jrios.ext", "Julián Ríos", "contratista", "D-1005"),
     ("cmendez", "Carlos Méndez", "docencia", "D-1006"),
+    ("aramirez", "Andrea Ramírez", "docencia_lider", "D-1009"),
     ("rgomez", "Rafael Gómez", "admin_ti", "D-1007"),
 )
 
