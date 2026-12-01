@@ -1,5 +1,8 @@
 # <Nombre de la pantalla en Figma>
 
+> [!NOTE]
+> Por decisión de equipo (E8 en `f1-base-frontend.md`), no se versionan capturas PNG en el repositorio: la referencia visual vigente son los enlaces directos a los nodos de escritorio y móvil en Figma.
+
 - **Rol y paquete:**
 - **Figma:** escritorio <enlace al nodo> · móvil <enlace al nodo>
 - **Ruta:** `/<rol>/…`

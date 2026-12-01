@@ -131,6 +131,7 @@ Todos los paquetes necesitan desde el día 3 los componentes y la cabecera. Por 
 | E5 | Fechas y números | Solo `Intl.DateTimeFormat` y `Intl.NumberFormat` con `timeZone: 'America/Bogota'` y `es-CO`; sin librería de fechas | T6 |
 | E6 | Formato de los bloques del panel (`/panel`): el mapa dice que siguen la Tarjeta indicador, pero no da el JSON | El de la tarea T11; se agrega a [API 4] en el mismo pull request | T11 |
 | E7 | Qué hace el frontend tras un 401: el ejemplo de [LT 4.3] va a `/ingreso`; [CF heurística 9] pide «volver a la misma pantalla con los datos» | Ir a `/ingreso?volver=<ruta actual>` (la ruta solo lleva identificadores internos) y, al ingresar, regresar ahí. Lo escrito en un formulario se pierde salvo que el paquete lo guarde; se anota | T6 |
+| E8 | Exportación de imágenes PNG en el kit del prototipo (`docs/prototipo/`) | **Acordado:** no versionar binarios PNG en Git; cada ficha enlaza directamente los nodos de escritorio y móvil en Figma (fuente vigente consultable vía MCP o navegador) | T13 |
 
 ---
 
