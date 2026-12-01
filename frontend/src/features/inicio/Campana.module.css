@@ -1,0 +1,37 @@
+.boton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  background: none;
+  border: none;
+  color: var(--navegacion-texto);
+  cursor: pointer;
+  padding: var(--espacio-4) var(--espacio-8);
+  border-radius: var(--radio-4);
+}
+
+.boton:hover {
+  color: var(--navegacion-texto-activo);
+  background-color: var(--navegacion-hover);
+}
+
+.boton:focus-visible {
+  outline: var(--borde-2) solid var(--navegacion-foco);
+  outline-offset: var(--borde-2);
+}
+
+.insignia {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.25rem;
+  padding: 0 var(--espacio-4);
+  border-radius: var(--radio-capsula);
+  background-color: var(--estado-oro);
+  color: var(--texto-sobre-oro);
+}
+
+.lista {
+  display: flex;
+  flex-direction: column;
+}

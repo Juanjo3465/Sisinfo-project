@@ -10,6 +10,7 @@ Los mensajes son del glosario, sin códigos internos ni trazas.
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
@@ -69,9 +70,17 @@ _MYSQL_OCUPADO = frozenset({1205, 1213})  # lock wait timeout; deadlock (tras re
 _MYSQL_CONEXION = frozenset({2002, 2003, 2006, 2013, 2055})  # la base no responde
 
 
-def cuerpo_error(codigo: str, mensaje: str, campos: dict[str, str] | None = None) -> dict:
+def cuerpo_error(
+    codigo: str,
+    mensaje: str,
+    campos: dict[str, str] | None = None,
+    efectos: Any = None,
+) -> dict:
     """Arma el cuerpo único de error [API 1.9]."""
-    return {"error": {"codigo": codigo, "mensaje": mensaje, "campos": campos or {}}}
+    error: dict[str, Any] = {"codigo": codigo, "mensaje": mensaje, "campos": campos or {}}
+    if efectos is not None:
+        error["efectos"] = efectos
+    return {"error": error}
 
 
 def mensaje_seguro(exc: Exception) -> str:
@@ -96,9 +105,12 @@ class ErrorDominio(Exception):
     http: int = 400
     codigo: str = Codigos.DATOS_INVALIDOS
 
-    def __init__(self, mensaje: str, campos: dict[str, str] | None = None) -> None:
+    def __init__(
+        self, mensaje: str, campos: dict[str, str] | None = None, efectos: Any = None
+    ) -> None:
         self.mensaje = mensaje
         self.campos = campos or {}
+        self.efectos = efectos
         super().__init__(mensaje)
 
 
@@ -157,20 +169,32 @@ class NoEncontrado(ErrorDominio):
 class Conflicto(ErrorDominio):
     http = 409
 
-    def __init__(self, mensaje: str, codigo: str) -> None:
+    def __init__(
+        self,
+        mensaje: str,
+        codigo: str,
+        campos: dict[str, str] | None = None,
+        efectos: Any = None,
+    ) -> None:
         self.codigo = codigo
-        super().__init__(mensaje)
+        super().__init__(mensaje, campos=campos, efectos=efectos)
 
 
 # --- Manejadores ----------------------------------------------------------------
 
 
-def _respuesta(status: int, codigo: str, mensaje: str, campos: dict[str, str] | None = None):
-    return JSONResponse(status_code=status, content=cuerpo_error(codigo, mensaje, campos))
+def _respuesta(
+    status: int,
+    codigo: str,
+    mensaje: str,
+    campos: dict[str, str] | None = None,
+    efectos: Any = None,
+):
+    return JSONResponse(status_code=status, content=cuerpo_error(codigo, mensaje, campos, efectos))
 
 
 async def _manejar_dominio(_: Request, exc: ErrorDominio) -> JSONResponse:
-    return _respuesta(exc.http, exc.codigo, exc.mensaje, exc.campos)
+    return _respuesta(exc.http, exc.codigo, exc.mensaje, exc.campos, exc.efectos)
 
 
 async def _manejar_validacion(_: Request, exc: RequestValidationError) -> JSONResponse:

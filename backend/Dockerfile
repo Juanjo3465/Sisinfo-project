@@ -19,6 +19,7 @@ COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project
 
 # 2) Código del proyecto y su instalación.
+COPY alembic.ini ./
 COPY sgda ./sgda
 COPY migraciones ./migraciones
 COPY semillas ./semillas
@@ -48,5 +49,5 @@ EXPOSE 8000
 
 # El comando real lo define docker-compose (gunicorn para `backend`,
 # `python -m sgda.trabajador` para `trabajador`). Este es el valor por defecto.
-CMD ["gunicorn", "sgda.main:app", "-k", "uvicorn.workers.UvicornWorker", \
+CMD ["gunicorn", "sgda.main:crear_app()", "-k", "uvicorn.workers.UvicornWorker", \
      "-w", "4", "-b", "0.0.0.0:8000", "--timeout", "90"]

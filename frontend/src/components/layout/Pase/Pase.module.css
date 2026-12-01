@@ -1,0 +1,83 @@
+.cabecera {
+  background-color: var(--navegacion-fondo);
+  color: var(--navegacion-texto-activo);
+}
+
+.barra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-16);
+  padding: var(--espacio-12) var(--espacio-24);
+}
+
+.izquierda {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-12);
+  min-width: 0;
+  flex: 1;
+}
+
+.marcaEnlace {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  color: var(--navegacion-texto-activo);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.marcaEnlace:focus-visible {
+  outline: var(--borde-2) solid var(--navegacion-foco);
+  outline-offset: var(--borde-2);
+  border-radius: var(--radio-4);
+}
+
+.marca {
+  color: var(--navegacion-texto-activo);
+}
+
+.sesion {
+  color: var(--navegacion-texto);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.derecha {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-16);
+  flex-shrink: 0;
+}
+
+.enlace {
+  background: none;
+  border: none;
+  color: var(--navegacion-texto);
+  text-decoration: none;
+  cursor: pointer;
+  padding: var(--espacio-4) var(--espacio-8);
+  border-radius: var(--radio-4);
+}
+
+.enlace:hover {
+  color: var(--navegacion-texto-activo);
+  background-color: var(--navegacion-hover);
+}
+
+.enlace:focus-visible {
+  outline: var(--borde-2) solid var(--navegacion-foco);
+  outline-offset: var(--borde-2);
+}
+
+@media (max-width: 767px) {
+  .barra {
+    padding: var(--espacio-12) var(--espacio-16);
+  }
+
+  .soloEscritorio {
+    display: none;
+  }
+}

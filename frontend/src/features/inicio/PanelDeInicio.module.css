@@ -1,0 +1,12 @@
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--espacio-16);
+}
+
+@media (max-width: 767px) {
+  .rejilla {
+    grid-template-columns: repeat(2, 1fr);
+    gap: var(--espacio-12);
+  }
+}
