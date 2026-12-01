@@ -66,7 +66,7 @@ export function Pantalla({
           <Miga items={migas} alVolver={alVolver} destinoVolver={destinoVolver} />
         ) : null}
 
-        <header className={estilos.titular}>
+        <div className={estilos.titular}>
           <div className={estilos.titularTextos}>
             <div className={estilos.tituloFila}>
               <h1 className={`${estilos.titulo} texto-display-l`}>{titulo}</h1>
@@ -83,7 +83,7 @@ export function Pantalla({
               {accionesSecundarias}
             </div>
           ) : null}
-        </header>
+        </div>
 
         <div className={estilos.contenido}>{children}</div>
       </main>

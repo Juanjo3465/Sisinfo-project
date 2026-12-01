@@ -7,3 +7,4 @@ export { Pantalla } from './Pantalla/Pantalla.jsx';
 export { Pase } from './Pase/Pase.jsx';
 export { Pestana } from './Pestana/Pestana.jsx';
 export { SalirSinGuardar } from './SalirSinGuardar/SalirSinGuardar.jsx';
+export { useAtajosPantalla } from './useAtajosPantalla.js';
