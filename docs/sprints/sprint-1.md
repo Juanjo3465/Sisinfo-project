@@ -30,6 +30,8 @@ pruebas contra MySQL en Docker. Desbloquea a los demás paquetes.
 | T10 (endurecimiento) | Identidad = método+ruta+huella del cuerpo (columna `huella`); reintoma de clave huérfana (+5 min); solo 2xx se cachea; tope de tamaño; validación del encabezado | Implementado |
 | T11 | `core/eventos.py`: `publicar` en la tx del caso de uso (validado contra catálogo API 17 y por forma), despacho con SKIP LOCKED, por manejador (`manejadores_hechos`), evento sin manejadores→terminado, reintentos con backoff | Implementado |
 | T12 | `core/trabajos.py`: `encolar`, `@manejador`, `tomar`/`renovar` (SKIP LOCKED + préstamo), punto de control en la tx del lote, reintentos/fallido, `GET /trabajos/{id}` (404 por alcance), 202, `muestra_contar` solo en pruebas; índice `(estado, disponible_desde)` | Implementado |
+| T13 | `sgda/trabajador.py`: `registrar_manejadores` (tolera submódulos ausentes), `ciclo` resiliente (cada paso en su try/except; equidad por límites; espera 1 s si no hay nada), latido en hilo aparte, SIGTERM por bandera, identidad `host:PID`. Importarlo no arranca el ciclo | Implementado |
+| T14 | `core/tareas.py`: despachador (reclama + avanza `proxima_en` antes de ejecutar; recuperación sin ráfaga; tarea sin función se salta), `depurar_tecnicas` (borra por lotes solo tablas técnicas, nunca la bitácora; `DELETE` otorgado a `sgda_app` solo en esas tablas), `vigilar_transacciones` (avisa 10 s / corta 60 s inactiva o bloqueando; hash de la consulta, nunca el SQL) | Implementado |
 
 ## Pruebas
 
@@ -54,6 +56,8 @@ RNF-07 (nunca DELETE en datos del negocio; solo tablas técnicas), RNF de seguri
 
 ## Siguiente acción recomendada
 
-T13 (proceso trabajador `sgda/trabajador.py`: `registrar_manejadores` + `ciclo`
-latido → tareas → eventos → trabajos) y T14 (tareas programadas, incluida
-`depurar_tecnicas` que depura idempotencia/eventos/trabajos y las reservas huérfanas).
+T15 (`/configuracion` + PATCH con `version`), T16 (`GET /salud`: latido reciente,
+pendientes, más viejo, fallidos), T18 (`main.py`: arma la app, incluye el router de
+`/trabajos`, middleware del `Idempotency-Key`), y T20 (semillas, incl. las 5 filas de
+`tarea_programada`). Pendiente de infraestructura: TP-03 (usuario `sgda_vigilancia`,
+D3) y TP-04 (semillas de tareas y gancho de exportaciones).
