@@ -74,6 +74,19 @@ def cuerpo_error(codigo: str, mensaje: str, campos: dict[str, str] | None = None
     return {"error": {"codigo": codigo, "mensaje": mensaje, "campos": campos or {}}}
 
 
+def mensaje_seguro(exc: Exception) -> str:
+    """Mensaje de un fallo apto para guardar (`trabajo.ultimo_error`) o mostrar, sin
+    datos personales ni detalles internos [LT 11.5], [LT 11.6].
+
+    Un error de dominio ya trae un mensaje del glosario (sin datos sensibles). Para
+    cualquier otro se devuelve algo genérico: la traza completa va al log técnico,
+    no a la base ni al cliente. Nunca `str(exc)` directo (puede traer valores de una
+    consulta con nombres o documentos)."""
+    if isinstance(exc, ErrorDominio):
+        return exc.mensaje
+    return "Error interno al procesar; el equipo fue notificado."
+
+
 # --- Excepciones de dominio [LT 12] ---------------------------------------------
 
 
@@ -276,6 +289,7 @@ __all__ = [
     "SinPermiso",
     "SinSesion",
     "cuerpo_error",
+    "mensaje_seguro",
     "registrar_manejadores_error",
     "url_openapi_docs",
     "url_openapi_esquema",

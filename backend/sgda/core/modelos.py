@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from datetime import datetime, time
 
-from sqlalchemy import CheckConstraint, String, Text, UniqueConstraint
+from sqlalchemy import CheckConstraint, Index, String, Text, UniqueConstraint
 from sqlalchemy.dialects.mysql import JSON, SMALLINT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -41,6 +41,8 @@ class ClaveIdempotencia(Base):
     usuario_id: Mapped[int] = fk("usuario.id", nullable=False)
     clave: Mapped[str] = mapped_column(String(80), nullable=False)
     ruta: Mapped[str] = mapped_column(String(255), nullable=False)
+    # Huella SHA-256 (hex) del cuerpo: misma clave con otro cuerpo se trata como D7.
+    huella: Mapped[str | None] = mapped_column(String(64))
     estado_http: Mapped[int | None] = mapped_column(SMALLINT(unsigned=True))
     respuesta: Mapped[dict | None] = mapped_column(JSON)
     creada_en: Mapped[datetime] = mapped_column(InstanteUTC, nullable=False)
@@ -74,6 +76,9 @@ class Trabajo(Base):
             "estado in ('pendiente','en_proceso','terminado','fallido')",
             name="estado_valido",
         ),
+        # Índice de la consulta de «tomar» (estado + disponible_desde) para que
+        # SKIP LOCKED no recorra media tabla [guía B1 T12].
+        Index("estado_disponible", "estado", "disponible_desde"),
     )
 
 
@@ -85,6 +90,9 @@ class EventoPendiente(Base):
     datos: Mapped[dict | None] = mapped_column(JSON)
     estado: Mapped[str] = mapped_column(String(30), nullable=False, default="pendiente")
     intentos: Mapped[int] = mapped_column(IdNormal, nullable=False, default=0)
+    # Manejadores que ya terminaron este evento (un evento, varios manejadores): un
+    # reintento corre solo los que faltan, sin repetir los ya hechos [guía B1 T11].
+    manejadores_hechos: Mapped[list | None] = mapped_column(JSON)
     disponible_desde: Mapped[datetime] = mapped_column(InstanteUTC, nullable=False)
     tomado_por: Mapped[str | None] = mapped_column(String(100))
     vence_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
@@ -96,6 +104,8 @@ class EventoPendiente(Base):
             "estado in ('pendiente','en_proceso','terminado','fallido')",
             name="estado_valido",
         ),
+        # Índice de la consulta de «reclamar» (estado + disponible_desde) [T12].
+        Index("estado_disponible", "estado", "disponible_desde"),
     )
 
 

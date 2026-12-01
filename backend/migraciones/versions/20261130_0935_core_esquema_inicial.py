@@ -92,6 +92,7 @@ def upgrade() -> None:
     sa.Column('datos', mysql.JSON(), nullable=True),
     sa.Column('estado', sa.String(length=30), nullable=False),
     sa.Column('intentos', mysql.INTEGER(unsigned=True), nullable=False),
+    sa.Column('manejadores_hechos', mysql.JSON(), nullable=True),
     sa.Column('disponible_desde', mysql.DATETIME(fsp=6), nullable=False),
     sa.Column('tomado_por', sa.String(length=100), nullable=True),
     sa.Column('vence_en', mysql.DATETIME(fsp=6), nullable=True),
@@ -100,6 +101,7 @@ def upgrade() -> None:
     sa.CheckConstraint("estado in ('pendiente','en_proceso','terminado','fallido')", name=op.f('ck_evento_pendiente_estado_valido')),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_evento_pendiente'))
     )
+    op.create_index('estado_disponible', 'evento_pendiente', ['estado', 'disponible_desde'], unique=False)
     op.create_table('latido_trabajador',
     sa.Column('trabajador', sa.String(length=100), nullable=False),
     sa.Column('ultimo_latido_en', mysql.DATETIME(fsp=6), nullable=False),
@@ -310,6 +312,7 @@ def upgrade() -> None:
     sa.Column('usuario_id', mysql.INTEGER(unsigned=True), nullable=False),
     sa.Column('clave', sa.String(length=80), nullable=False),
     sa.Column('ruta', sa.String(length=255), nullable=False),
+    sa.Column('huella', sa.String(length=64), nullable=True),
     sa.Column('estado_http', mysql.SMALLINT(unsigned=True), nullable=True),
     sa.Column('respuesta', mysql.JSON(), nullable=True),
     sa.Column('creada_en', mysql.DATETIME(fsp=6), nullable=False),
@@ -501,6 +504,7 @@ def upgrade() -> None:
     sa.ForeignKeyConstraint(['creado_por'], ['usuario.id'], name=op.f('fk_trabajo_creado_por_usuario'), ondelete='RESTRICT'),
     sa.PrimaryKeyConstraint('id', name=op.f('pk_trabajo'))
     )
+    op.create_index('estado_disponible', 'trabajo', ['estado', 'disponible_desde'], unique=False)
     op.create_table('usuario_permiso',
     sa.Column('usuario_id', mysql.INTEGER(unsigned=True), nullable=False),
     sa.Column('permiso_id', mysql.INTEGER(unsigned=True), nullable=False),
@@ -1247,6 +1251,7 @@ def downgrade() -> None:
     op.drop_index('fecha_franja_estado', table_name='version_programacion')
     op.drop_table('version_programacion')
     op.drop_table('usuario_permiso')
+    op.drop_index('estado_disponible', table_name='trabajo')
     op.drop_table('trabajo')
     op.drop_table('sesion')
     op.drop_table('seccion')
@@ -1284,6 +1289,7 @@ def downgrade() -> None:
     op.drop_table('paciente')
     op.drop_table('medico')
     op.drop_table('latido_trabajador')
+    op.drop_index('estado_disponible', table_name='evento_pendiente')
     op.drop_table('evento_pendiente')
     op.drop_table('especialidad')
     op.drop_table('criterio_prioridad')

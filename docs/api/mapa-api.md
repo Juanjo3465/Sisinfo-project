@@ -262,9 +262,13 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
   "rol": "enfermeria_lider",
   "rol_base": "enfermeria",
   "es_lider": true,
-  "permisos": ["dietas.consultar", "peticiones.registrar", "peticiones.cancelar", "novedades.cerrar_muchas_peticiones", "usuarios.crear_de_su_rol"]
+  "permisos": ["dietas.consultar", "peticiones.registrar", "peticiones.cancelar", "novedades.cerrar_muchas_peticiones", "usuarios.crear_de_su_rol"],
+  "pantalla_inicio": "/inicio",
+  "debe_cambiar_contrasena": false
 }
 ```
+
+`debe_cambiar_contrasena` es **aditivo** (D1): también viene en la respuesta de `/auth/login`, y se repite en `/auth/me` para que el frontend sepa, en cualquier recarga, si debe llevar a Cambiar contraseña sin pedir otro endpoint. `pantalla_inicio` es la pantalla inicial del rol (menú de F1).
 
 ---
 

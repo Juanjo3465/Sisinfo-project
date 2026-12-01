@@ -48,6 +48,8 @@ Cuando el cliente responda, se marca la fila como confirmada o cambiada, se actu
 | S-35 | Listas | La columna **«Espacio Servicio de Alimentos»** es para que el servicio de alimentos anote a mano lo que entregó o cambió (en las fotos: «Kiwi + Paleta», «Sabele + Helado»). No se lee ni entra al MVP (deuda) | — | Si es el registro de lo entregado y sirve para cobrar, se agrega una nota por dieta al confirmar el envío |
 | S-36 | Listas | Si la dieta no tiene **onces** y una observación las pide («DAR ONCES», «ONCES: FRUTA»), se envían y cobran solo los adicionales pedidos, no una dieta de onces | Lector de listas, `dieta_programada.sin_dieta` | Si se cobran como onces de la dieta, se usa el precio de onces del ítem |
 | S-37 | Listas | Nutrición sube la lista **una vez por franja** (puede ser el mismo archivo para varias franjas); el sistema toma de las observaciones solo lo de esa franja | `carga.franja_id`, P3 | Si suben una sola lista al día, conviene que una carga arme el borrador de varias franjas |
+| S-38 | Acceso | **No hay bloqueo temporal por cuenta** tras N intentos fallidos: la protección contra fuerza bruta es solo el límite por IP de Nginx (10/min). La doc no pide bloqueo por cuenta | `acceso.autenticar`, Nginx | Si se pide bloqueo por cuenta, se agrega un contador de fallos con ventana y un desbloqueo (parámetro en `dominio.py`), con su prueba |
+| S-39 | Acceso | Se permiten **sesiones concurrentes**: cada ingreso crea una sesión nueva (token server-side, sin fijación) pero **no invalida** las anteriores. `logout` elimina solo la sesión actual (tabla técnica) | `acceso.crear_sesion`, `acceso.cerrar_sesion` | Si debe haber sesión única (un dispositivo), al ingresar se borran las demás sesiones del usuario |
 
 ## Fuera del MVP (Should)
 

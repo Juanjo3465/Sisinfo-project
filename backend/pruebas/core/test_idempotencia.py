@@ -3,9 +3,10 @@
 
 from __future__ import annotations
 
+import hashlib
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Annotated
 
 import pytest
@@ -17,9 +18,12 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
 from sgda.core.idempotencia import ENCABEZADO, con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
+from sgda.core.tiempo import ahora_utc
 from sgda.modulos.acceso.modelos import Rol, Usuario
 
 CLAVE = "11111111-2222-3333-4444-555555555555"
+# Huella que calcula el decorador para un POST sin cuerpo (SHA-256 de b"").
+_HUELLA_VACIA = hashlib.sha256(b"").hexdigest()
 
 
 def _usuario(nombre: str, rol_id: int, documento: str) -> Usuario:
@@ -79,7 +83,7 @@ def cliente(sembrado, fabrica_sesion_pruebas, monkeypatch):
     # pruebas (igual que el resolutor de sesión y el logger de seguridad).
     monkeypatch.setattr("sgda.core.idempotencia.FabricaSesion", fabrica_sesion_pruebas)
 
-    contador = {"accion": 0, "otra": 0, "falla": 0}
+    contador = {"accion": 0, "otra": 0, "falla": 0, "cuerpo": 0}
     actual: dict[str, UsuarioActual] = {"u": _actual(sembrado["a"])}
 
     app = FastAPI()
@@ -102,6 +106,12 @@ def cliente(sembrado, fabrica_sesion_pruebas, monkeypatch):
     def falla(usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
         contador["falla"] += 1
         raise RuntimeError("falla a mitad")
+
+    @app.post("/idem/concuerpo")
+    @con_idempotencia
+    def concuerpo(datos: dict, usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
+        contador["cuerpo"] += 1
+        return {"n": contador["cuerpo"], "datos": datos}
 
     app.dependency_overrides[usuario_actual] = lambda: actual["u"]
     app.dependency_overrides[sesion_bd] = _sesion_noop
@@ -159,22 +169,62 @@ def test_misma_clave_en_otra_ruta_da_400(cliente):
     assert r.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
 
 
-def test_clave_en_curso_da_409(cliente):
-    # D7: una reserva «en curso» (estado_http NULL) hace que la repetición espere.
-    cli, contador, _, sembrado, fabrica = cliente
+def _insertar_en_curso(fabrica, usuario_id: int, creada_en: datetime) -> None:
     with fabrica() as db:
         db.execute(
             text(
-                "INSERT INTO clave_idempotencia (usuario_id, clave, ruta, creada_en) "
-                "VALUES (:u, :c, '/idem/accion', :t)"
+                "INSERT INTO clave_idempotencia (usuario_id, clave, ruta, huella, creada_en) "
+                "VALUES (:u, :c, 'POST /idem/accion', :h, :t)"
             ),
-            {"u": sembrado["a"][0], "c": CLAVE, "t": datetime(2026, 1, 1)},
+            {"u": usuario_id, "c": CLAVE, "h": _HUELLA_VACIA, "t": creada_en},
         )
         db.commit()
+
+
+def test_clave_en_curso_reciente_da_409(cliente):
+    # Reserva «en curso» reciente (estado_http NULL) -> la repetición espera (409).
+    cli, contador, _, sembrado, fabrica = cliente
+    _insertar_en_curso(fabrica, sembrado["a"][0], ahora_utc().replace(tzinfo=None))
     r = cli.post("/idem/accion", headers={ENCABEZADO: CLAVE})
     assert r.status_code == 409
     assert r.json()["error"]["codigo"] == Codigos.TAREA_EN_CURSO
     assert contador["accion"] == 0  # no ejecutó
+
+
+def test_clave_en_curso_huerfana_se_retoma(cliente):
+    # Reserva «en curso» vieja (proceso caído): se retoma y se ejecuta.
+    cli, contador, _, sembrado, fabrica = cliente
+    vieja = (ahora_utc() - timedelta(minutes=10)).replace(tzinfo=None)
+    _insertar_en_curso(fabrica, sembrado["a"][0], vieja)
+    r = cli.post("/idem/accion", headers={ENCABEZADO: CLAVE})
+    assert r.status_code == 200
+    assert contador["accion"] == 1  # la retomó y ejecutó
+    with fabrica() as db:
+        estado = db.execute(
+            text("SELECT estado_http FROM clave_idempotencia WHERE clave=:c"), {"c": CLAVE}
+        ).scalar_one()
+    assert estado == 200  # quedó terminada
+
+
+def test_huella_distinto_cuerpo_misma_clave_da_400(cliente):
+    # D7 por cuerpo: misma clave con otros datos -> 400, no replay del primero.
+    cli, contador, *_ = cliente
+    h = {ENCABEZADO: CLAVE}
+    r1 = cli.post("/idem/concuerpo", json={"x": 1}, headers=h)
+    r2 = cli.post("/idem/concuerpo", json={"x": 2}, headers=h)
+    r3 = cli.post("/idem/concuerpo", json={"x": 1}, headers=h)  # mismo cuerpo -> replay
+    assert r1.status_code == 200
+    assert r2.status_code == 400
+    assert r2.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
+    assert r3.status_code == 200 and r3.json() == r1.json()
+    assert contador["cuerpo"] == 1  # solo ejecutó una vez
+
+
+def test_encabezado_con_formato_invalido_da_400(cliente):
+    cli, *_ = cliente
+    r = cli.post("/idem/accion", headers={ENCABEZADO: "corta"})  # < 8 caracteres
+    assert r.status_code == 400
+    assert r.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
 
 
 def test_si_el_caso_de_uso_falla_libera_la_clave(cliente):
