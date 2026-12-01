@@ -140,7 +140,20 @@ export default [
       ...reactHooks.configs.recommended.rules,
       'react/prop-types': 'off',
       'react/no-danger': 'error',
-      'react-refresh/only-export-components': ['warn', { allowConstantExport: true }],
+      'react-refresh/only-export-components': [
+        'warn',
+        {
+          allowConstantExport: true,
+          allowExportNames: [
+            'useTema',
+            'useSesion',
+            'CLAVE_SESION',
+            'useDialogos',
+            'useNotificaciones',
+            'useEstadoDeConsulta',
+          ],
+        },
+      ],
       'sgda/sin-import-interno-feature': 'error',
       'no-restricted-globals': ['error', SIN_FETCH, ...SIN_ALMACENAMIENTO],
       'no-restricted-syntax': [
