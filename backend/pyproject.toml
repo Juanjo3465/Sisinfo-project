@@ -71,3 +71,6 @@ known-first-party = ["sgda"]
 testpaths = ["pruebas"]
 python_files = ["test_*.py"]
 addopts = "-ra"
+markers = [
+    "concurrencia: pruebas de concurrencia contra MySQL real [T22]",
+]
