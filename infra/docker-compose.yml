@@ -107,8 +107,9 @@ services:
     image: sgda-backend
     build: ../backend
     command:
+      # Fábrica (no una app global): importar sgda.main no tiene efectos [guía B1 T18].
       - gunicorn
-      - sgda.main:app
+      - sgda.main:crear_app()
       - -k
       - uvicorn.workers.UvicornWorker
       - -w
@@ -123,6 +124,18 @@ services:
       <<: *env-backend
       BD_USUARIO: sgda_app
     secrets: [bd_aplicacion, clave_sesion]
+    healthcheck:
+      # Nivel SIMPLE (/salud/vivo): el proceso responde. Usa el nivel «listo»
+      # (/salud) agotaría el backend en bucle si MinIO o MySQL se caen [guía B1 T16].
+      test:
+        - CMD
+        - python
+        - -c
+        - import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/v1/salud/vivo').status==200 else 1)
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
     depends_on:
       mysql:
         condition: service_healthy

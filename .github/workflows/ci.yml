@@ -1,0 +1,164 @@
+name: CI · SGDA
+
+on:
+  pull_request:
+    branches: [main, 'paquete/*']
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (ruff, import-linter, alembic, pytest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: sgda_ci_root_no_usar_en_prod
+          MYSQL_DATABASE: sgda_test
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -u root -psgda_ci_root_no_usar_en_prod"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@0c5e2b8115b80b4c7c5ddf6ffdd634974642d182 # v5.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: Instalar dependencias Python
+        working-directory: backend
+        run: uv sync --frozen --dev
+
+      - name: Configurar MySQL 8 (parámetros Compose)
+        working-directory: backend
+        run: |
+          uv run python -c "import pymysql; c = pymysql.connect(host='127.0.0.1', port=3306, user='root', password='sgda_ci_root_no_usar_en_prod'); cur = c.cursor(); [cur.execute(s) for s in ['SET GLOBAL innodb_lock_wait_timeout = 5', \"SET GLOBAL time_zone = '+00:00'\", \"SET GLOBAL sql_mode = 'STRICT_ALL_TABLES,NO_ENGINE_SUBSTITUTION,ERROR_FOR_DIVISION_BY_ZERO,NO_ZERO_DATE,NO_ZERO_IN_DATE'\", \"SET GLOBAL character_set_server = 'utf8mb4'\", \"SET GLOBAL collation_server = 'utf8mb4_0900_ai_ci'\"]]; c.close()"
+
+      - name: ruff check
+        working-directory: backend
+        run: uv run ruff check .
+
+      - name: ruff format --check
+        working-directory: backend
+        run: uv run ruff format --check .
+
+      - name: lint-imports
+        working-directory: backend
+        run: uv run lint-imports
+
+      - name: alembic heads
+        working-directory: backend
+        env:
+          BD_HOST: 127.0.0.1
+          BD_PUERTO: 3306
+          BD_NOMBRE: sgda_test
+          BD_USUARIO: root
+          BD_CLAVE: sgda_ci_root_no_usar_en_prod
+        run: |
+          cabezas=$(uv run alembic heads | wc -l)
+          if [ "$cabezas" -ne 1 ]; then
+            echo "Se esperaba exactamente 1 cabeza de Alembic, encontradas: $cabezas"
+            uv run alembic heads
+            exit 1
+          fi
+          uv run alembic upgrade head
+
+      - name: pytest
+        working-directory: backend
+        env:
+          SGDA_TEST_BD_URL: mysql+pymysql://root:sgda_ci_root_no_usar_en_prod@127.0.0.1:3306/sgda_test
+        run: uv run pytest
+
+  frontend:
+    name: Frontend (lint, test, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Verificar si existe frontend/
+        id: existe
+        run: |
+          if [ -f frontend/package-lock.json ]; then
+            echo "presente=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "presente=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configurar Node.js
+        if: steps.existe.outputs.presente == 'true'
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: npm ci
+        if: steps.existe.outputs.presente == 'true'
+        working-directory: frontend
+        run: npm ci
+
+      - name: npm run lint
+        if: steps.existe.outputs.presente == 'true'
+        working-directory: frontend
+        run: npm run lint
+
+      - name: npm test
+        if: steps.existe.outputs.presente == 'true'
+        working-directory: frontend
+        run: npm test
+
+      - name: npm run build
+        if: steps.existe.outputs.presente == 'true'
+        working-directory: frontend
+        run: npm run build
+
+  seguridad:
+    name: Seguridad (gitleaks, pip-audit, npm audit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - name: Checkout historial completo
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+
+      - name: gitleaks
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2.3.9
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Instalar uv
+        uses: astral-sh/setup-uv@0c5e2b8115b80b4c7c5ddf6ffdd634974642d182 # v5.4.1
+        with:
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
+      - name: pip-audit
+        working-directory: backend
+        run: |
+          uv export --frozen --no-hashes --no-emit-project --format requirements-txt -o /tmp/requirements-sgda.txt
+          uv run pip-audit -r /tmp/requirements-sgda.txt
+
+      - name: npm audit
+        if: hashFiles('frontend/package-lock.json') != ''
+        working-directory: frontend
+        run: npm audit --audit-level=high
