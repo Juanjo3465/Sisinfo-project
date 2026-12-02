@@ -31,7 +31,7 @@ from sgda.core.seguridad import (
     registrar_resolutor_sesion,
     verificar,
 )
-from sgda.core.tiempo import ahora_utc, fecha_local
+from sgda.core.tiempo import ahora_utc, fecha_local, inicio_del_dia_local
 from sgda.modulos.acceso import dominio, repositorio
 from sgda.modulos.acceso.dominio import (
     MAX_CONTRASENAS_ANTERIORES,
@@ -43,6 +43,7 @@ from sgda.modulos.acceso.dominio import (
     EnlaceVencido,
 )
 from sgda.modulos.acceso.esquemas import (
+    FiltrosCambiosUsuarios,
     FiltrosUsuarios,
     UsuarioCrearEntrada,
     UsuarioEditarEntrada,
@@ -70,7 +71,10 @@ __all__ = [
     "desactivar_usuario",
     "editar_usuario",
     "listar_usuarios",
+    "listar_cambios_usuarios",
+    "listar_roles",
     "obtener_cuenta",
+    "obtener_rol_detalle",
     "obtener_usuario_detalle",
     "reactivar_usuario",
     "resolver_sesion",
@@ -903,6 +907,109 @@ def admin_restablecer_contrasena(
         momento=momento,
     )
     return {"ok": True, "modo": modo}
+
+
+def listar_cambios_usuarios(
+    db: Session, actor: UsuarioActual, filtros: FiltrosCambiosUsuarios
+) -> dict:
+    """Historial paginado de cambios sobre cuentas de usuario [API 15]."""
+    exigir_permiso(actor, "usuarios.administrar")
+    inicio_utc = inicio_del_dia_local(filtros.desde).replace(tzinfo=None)
+    fin_utc = inicio_del_dia_local(filtros.hasta + timedelta(days=1)).replace(tzinfo=None)
+    consulta = repositorio.consulta_cambios_usuarios(
+        inicio_utc=inicio_utc,
+        fin_utc=fin_utc,
+        accion=filtros.accion,
+        q=filtros.q,
+    )
+    pagina = paginar(db, consulta, filtros)
+    ids_usuarios = {c.usuario_id for c in pagina.elementos} | {
+        c.realizado_por for c in pagina.elementos
+    }
+    usuarios_por_id = {
+        uid: u for uid in ids_usuarios if (u := repositorio.obtener_usuario_por_id(db, uid))
+    }
+
+    def _ref_usuario(uid: int) -> dict | None:
+        u = usuarios_por_id.get(uid)
+        return (
+            {"id": u.id, "usuario": u.usuario, "nombre_completo": u.nombre_completo} if u else None
+        )
+
+    return {
+        "elementos": [
+            {
+                "id": c.id,
+                "en": c.en.isoformat(),
+                "accion": c.accion,
+                "detalle": c.detalle,
+                "motivo": c.motivo,
+                "usuario": _ref_usuario(c.usuario_id),
+                "realizado_por": _ref_usuario(c.realizado_por),
+            }
+            for c in pagina.elementos
+        ],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+def listar_roles(db: Session, actor: UsuarioActual) -> list[dict]:
+    """Lista los roles del sistema con permisos y conteo de usuarios activos [API 15]."""
+    exigir_permiso(actor, "roles.consultar")
+    roles = repositorio.listar_roles(db)
+    conteos = repositorio.conteo_usuarios_activos_por_rol(db)
+    resultado = []
+    for rol in roles:
+        permisos = repositorio.permisos_detallados_de_rol(db, rol.id)
+        resultado.append(
+            {
+                "id": rol.id,
+                "codigo": rol.codigo,
+                "nombre": rol.nombre,
+                "es_lider": rol.es_lider,
+                "rol_base_id": rol.rol_base_id,
+                "descripcion": rol.descripcion,
+                "alcance": rol.alcance,
+                "pantalla_inicio": rol.pantalla_inicio,
+                "usuarios_activos": conteos.get(rol.id, 0),
+                "permisos": permisos,
+                "permisos_reservados_lider": [p for p in permisos if p["reservado_lider"]],
+            }
+        )
+    return resultado
+
+
+def obtener_rol_detalle(db: Session, actor: UsuarioActual, rol_id: int) -> dict:
+    """Detalle de un rol con permisos y usuarios activos [API 15]."""
+    exigir_permiso(actor, "roles.consultar")
+    rol = repositorio.obtener_rol_por_id(db, rol_id)
+    if rol is None:
+        raise NoEncontrado("Rol no encontrado.")
+    permisos = repositorio.permisos_detallados_de_rol(db, rol.id)
+    activos = repositorio.usuarios_activos_de_rol(db, rol.id)
+    return {
+        "id": rol.id,
+        "codigo": rol.codigo,
+        "nombre": rol.nombre,
+        "es_lider": rol.es_lider,
+        "rol_base_id": rol.rol_base_id,
+        "descripcion": rol.descripcion,
+        "alcance": rol.alcance,
+        "pantalla_inicio": rol.pantalla_inicio,
+        "permisos": permisos,
+        "usuarios_activos": [
+            {
+                "id": u.id,
+                "usuario": u.usuario,
+                "nombre_completo": u.nombre_completo,
+                "dependencia": u.dependencia,
+                "ultimo_ingreso": (u.ultimo_ingreso.isoformat() if u.ultimo_ingreso else None),
+            }
+            for u in activos
+        ],
+    }
 
 
 def datos_me(usuario: UsuarioActual) -> dict:

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Select, delete, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy.orm import Session, aliased
 
 from sgda.modulos.acceso.modelos import (
     CambioUsuario,
@@ -279,6 +279,76 @@ def ultimos_cambios_usuario(db: Session, usuario_id: int, limite: int = 10) -> l
             .where(CambioUsuario.usuario_id == usuario_id)
             .order_by(CambioUsuario.en.desc(), CambioUsuario.id.desc())
             .limit(limite)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def consulta_cambios_usuarios(
+    *,
+    inicio_utc: datetime,
+    fin_utc: datetime,
+    accion: str | None = None,
+    q: str | None = None,
+) -> Select:
+    afectado = aliased(Usuario)
+    sentencia = (
+        select(CambioUsuario)
+        .join(afectado, afectado.id == CambioUsuario.usuario_id)
+        .where(CambioUsuario.en >= inicio_utc, CambioUsuario.en < fin_utc)
+    )
+    if accion is not None:
+        sentencia = sentencia.where(CambioUsuario.accion == accion)
+    if q:
+        patron = f"%{q.strip()}%"
+        sentencia = sentencia.where(
+            or_(
+                afectado.usuario.ilike(patron),
+                afectado.nombre_completo.ilike(patron),
+                CambioUsuario.motivo.ilike(patron),
+            )
+        )
+    return sentencia.order_by(CambioUsuario.en.desc(), CambioUsuario.id.desc())
+
+
+def listar_roles(db: Session) -> list[Rol]:
+    return list(db.execute(select(Rol).order_by(Rol.id.asc())).scalars().all())
+
+
+def conteo_usuarios_activos_por_rol(db: Session) -> dict[int, int]:
+    filas = db.execute(
+        select(Usuario.rol_id, func.count(Usuario.id))
+        .where(Usuario.estado == "activo")
+        .group_by(Usuario.rol_id)
+    ).all()
+    return {rol_id: int(total) for rol_id, total in filas}
+
+
+def permisos_detallados_de_rol(db: Session, rol_id: int) -> list[dict]:
+    filas = db.execute(
+        select(Permiso, RolPermiso.alcance)
+        .join(RolPermiso, RolPermiso.permiso_id == Permiso.id)
+        .where(RolPermiso.rol_id == rol_id)
+        .order_by(Permiso.codigo.asc())
+    ).all()
+    return [
+        {
+            "codigo": permiso.codigo,
+            "accion": permiso.accion,
+            "reservado_lider": permiso.reservado_lider,
+            "alcance": alcance,
+        }
+        for permiso, alcance in filas
+    ]
+
+
+def usuarios_activos_de_rol(db: Session, rol_id: int) -> list[Usuario]:
+    return list(
+        db.execute(
+            select(Usuario)
+            .where(Usuario.rol_id == rol_id, Usuario.estado == "activo")
+            .order_by(Usuario.nombre_completo.asc(), Usuario.id.asc())
         )
         .scalars()
         .all()
