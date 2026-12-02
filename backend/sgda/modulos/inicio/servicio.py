@@ -49,10 +49,16 @@ def limpiar_registros() -> None:
     _proveedores_avisos.clear()
 
 
+def _rol_efectivo(usuario: Any) -> str | None:
+    """Rol base si el usuario es líder; si no, su código de rol directo."""
+    return getattr(usuario, "rol_base", None) or getattr(usuario, "rol", None)
+
+
 def construir_panel(db: Session, usuario: Any) -> RespuestaPanel:
     """Ejecuta los proveedores del rol en orden y arma la lista de bloques."""
+    rol = _rol_efectivo(usuario)
     bloques: list[BloquePanel] = []
-    proveedores = _proveedores_resumen.get(usuario.rol_base, [])
+    proveedores = _proveedores_resumen.get(rol or "", [])
 
     for indice, proveedor in enumerate(proveedores):
         try:
@@ -61,7 +67,7 @@ def construir_panel(db: Session, usuario: Any) -> RespuestaPanel:
                 bloque = item if isinstance(item, BloquePanel) else BloquePanel.model_validate(item)
                 bloques.append(bloque)
         except Exception:
-            _log.exception("Fallo en proveedor de resumen %s para rol %s", indice, usuario.rol_base)
+            _log.exception("Fallo en proveedor de resumen %s para rol %s", indice, rol)
             bloques.append(
                 BloquePanel(
                     id=f"inicio.error_bloque_{indice}",
@@ -77,9 +83,12 @@ def construir_panel(db: Session, usuario: Any) -> RespuestaPanel:
 
 def _calcular_etag(marca: datetime, elementos: list[ElementoAviso]) -> str:
     huella = hashlib.sha256()
-    huella.update(marca.isoformat().encode())
-    for el in elementos:
-        huella.update(f"|{el.tipo}:{el.id}".encode())
+    if elementos:
+        huella.update(marca.isoformat().encode())
+        for el in elementos:
+            huella.update(f"|{el.tipo}:{el.id}".encode())
+    else:
+        huella.update(b"sin-avisos")
     return f'W/"{huella.hexdigest()[:16]}"'
 
 
@@ -89,13 +98,14 @@ def obtener_notificaciones(
     desde: datetime | None = None,
 ) -> tuple[RespuestaNotificaciones, str]:
     """Obtiene los avisos recientes para el rol y su ETag correspondiente."""
-    if usuario.rol_base == "admin_ti":
+    rol = _rol_efectivo(usuario)
+    if rol == "admin_ti":
         raise SinPermiso("Administración TI no recibe notificaciones operativas.")
 
     desde_efectivo = desde if desde is not None else ahora_utc() - timedelta(hours=24)
     elementos: list[ElementoAviso] = []
 
-    for proveedor in _proveedores_avisos.get(usuario.rol_base, []):
+    for proveedor in _proveedores_avisos.get(rol or "", []):
         for item in proveedor(db, usuario, desde_efectivo):
             aviso = item if isinstance(item, ElementoAviso) else ElementoAviso.model_validate(item)
             elementos.append(aviso)

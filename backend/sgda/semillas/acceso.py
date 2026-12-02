@@ -1,0 +1,298 @@
+"""Semillas de `acceso`: roles, catálogo de permisos (sección 5 de la guía),
+`rol_permiso`, el usuario de sistema (D8) y los usuarios del prototipo [guía B1 T20].
+
+Los usuarios del prototipo son **datos de demostración**: no se crean con
+`ENTORNO=produccion` (solo los catálogos obligatorios y el usuario de sistema).
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import select
+
+from sgda.core.tiempo import ahora_utc
+from sgda.modulos.acceso.modelos import Permiso, Rol, RolPermiso, Usuario, UsuarioPermiso
+from sgda.semillas import (
+    ID_SISTEMA,
+    Contexto,
+    corregir_catalogo,
+    crear_si_falta,
+    registrar_grupo,
+)
+
+# codigo, nombre, rol_base (código del rol general) o None, es_lider [MD 4 `rol`].
+_ROLES = (
+    ("nutricion", "Nutrición", None, False),
+    ("nutricion_lider", "Nutrición · líder", "nutricion", True),
+    ("enfermeria", "Enfermería", None, False),
+    ("enfermeria_lider", "Enfermería · líder", "enfermeria", True),
+    ("contratista", "Contratista", None, False),
+    ("contratista_lider", "Contratista · líder", "contratista", True),
+    ("docencia", "Docencia", None, False),
+    ("docencia_lider", "Docencia · líder", "docencia", True),
+    ("hoteleria", "Hotelería", None, False),
+    ("hoteleria_lider", "Hotelería · líder", "hoteleria", True),
+    ("admin_ti", "Administración TI", None, False),
+)
+_PANTALLA_INICIO_POR_ROL = {
+    "nutricion": "/nutricion/programacion",
+    "nutricion_lider": "/nutricion/programacion",
+    "enfermeria": "/enfermeria/dietas",
+    "enfermeria_lider": "/enfermeria/dietas",
+    "contratista": "/contratista/despacho",
+    "contratista_lider": "/contratista/despacho",
+    "docencia": "/docencia/convenios",
+    "docencia_lider": "/docencia/convenios",
+    "hoteleria": "/hoteleria/periodo",
+    "hoteleria_lider": "/hoteleria/periodo",
+    "admin_ti": "/admin/inicio",
+}
+
+# codigo, reservado_lider, otorgable, rol_base_permitido [guía B1 §5].
+_PERMISOS = (
+    ("configuracion.consultar", False, False, None),
+    ("configuracion.editar_sesion", False, False, None),
+    ("configuracion.editar_nutricion", True, False, None),
+    ("configuracion.editar_hoteleria", True, False, None),
+    ("usuarios.crear_de_su_rol", True, False, None),
+    ("usuarios.administrar", False, False, None),
+    ("roles.consultar", False, False, None),
+    ("dietas.consultar", False, False, None),
+    ("dietas.cancelar", False, True, "nutricion"),
+    ("programacion.cargar", False, False, None),
+    ("programacion.publicar", False, False, None),
+    ("prioridad.configurar", True, False, None),
+    ("equivalencias.editar", True, False, None),
+    ("franjas.reglas_editar", True, False, None),
+    ("peticiones.registrar", False, False, None),
+    ("peticiones.cancelar", False, False, None),
+    ("peticiones.consultar", False, False, None),
+    ("novedades.cerrar_muchas_peticiones", False, False, None),
+    ("envios.confirmar", False, False, None),
+    ("entregas.marcar", False, False, None),
+    ("cargas.contingencia_envios", False, False, None),
+    ("convenios.cargar", False, False, None),
+    ("convenios.editar", True, False, None),
+    ("festivos.editar", True, False, None),
+    ("comidas_medicos.registrar", False, False, None),
+    ("cargas.biometrico", False, False, None),
+    ("cargas.contingencia_hoteleria", False, False, None),
+    ("parametros.editar", True, False, None),
+    ("periodos.cerrar", True, False, None),
+    ("novedades.resolver", True, False, None),
+    ("ajustes.registrar", True, False, None),
+    ("periodos.aprobar", True, False, None),
+)
+
+# Asignación directa permiso -> roles (los líderes heredan además los de su base).
+_ASIGNACIONES: dict[str, tuple[str, ...]] = {
+    "configuracion.consultar": ("nutricion", "hoteleria", "admin_ti"),
+    "configuracion.editar_sesion": ("admin_ti",),
+    "configuracion.editar_nutricion": ("nutricion_lider",),
+    "configuracion.editar_hoteleria": ("hoteleria_lider",),
+    "usuarios.crear_de_su_rol": (
+        "nutricion_lider",
+        "enfermeria_lider",
+        "contratista_lider",
+        "docencia_lider",
+        "hoteleria_lider",
+    ),
+    "usuarios.administrar": ("admin_ti",),
+    "roles.consultar": ("admin_ti",),
+    "dietas.consultar": ("nutricion", "enfermeria", "contratista", "hoteleria"),
+    "dietas.cancelar": (),  # ninguno por rol (se otorga por usuario)
+    "programacion.cargar": ("nutricion",),
+    "programacion.publicar": ("nutricion",),
+    "prioridad.configurar": ("nutricion_lider",),
+    "equivalencias.editar": ("nutricion_lider",),
+    "franjas.reglas_editar": ("nutricion_lider",),
+    "peticiones.registrar": ("nutricion", "enfermeria"),
+    "peticiones.cancelar": ("nutricion", "enfermeria"),
+    "peticiones.consultar": ("nutricion", "enfermeria", "contratista", "hoteleria"),
+    "novedades.cerrar_muchas_peticiones": ("nutricion", "enfermeria"),
+    "envios.confirmar": ("contratista",),
+    "entregas.marcar": ("contratista",),
+    "cargas.contingencia_envios": ("contratista",),
+    "convenios.cargar": ("docencia",),
+    "convenios.editar": ("docencia_lider",),
+    "festivos.editar": ("docencia_lider",),
+    "comidas_medicos.registrar": ("hoteleria",),
+    "cargas.biometrico": ("hoteleria",),
+    "cargas.contingencia_hoteleria": ("hoteleria",),
+    "parametros.editar": ("hoteleria_lider",),
+    "periodos.cerrar": ("hoteleria_lider",),
+    "novedades.resolver": ("hoteleria_lider",),
+    "ajustes.registrar": ("hoteleria_lider",),
+    "periodos.aprobar": ("hoteleria_lider",),
+}
+
+# usuario, nombre, rol (demo, solo fuera de producción); documento sintético.
+_USUARIOS_PROTOTIPO = (
+    ("lmartinez", "Luis Martínez", "hoteleria", "D-1001"),
+    ("mortega", "María Ortega", "hoteleria_lider", "D-1002"),
+    ("npardo", "Natalia Pardo", "nutricion", "D-1003"),
+    ("mlopez", "María López", "nutricion_lider", "D-1008"),
+    ("dsuarez", "Diana Suárez", "enfermeria", "D-1004"),
+    ("jrios.ext", "Julián Ríos", "contratista", "D-1005"),
+    ("cmendez", "Carlos Méndez", "docencia", "D-1006"),
+    ("aramirez", "Andrea Ramírez", "docencia_lider", "D-1009"),
+    ("rgomez", "Rafael Gómez", "admin_ti", "D-1007"),
+)
+
+
+def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
+    por_codigo: dict[str, Rol] = {}
+    # Primero los generales y admin_ti (los líderes referencian su base).
+    for codigo, nombre, base, es_lider in _ROLES:
+        if base is None:
+            por_codigo[codigo] = corregir_catalogo(
+                ctx,
+                Rol,
+                {"codigo": codigo},
+                {
+                    "nombre": nombre,
+                    "rol_base_id": None,
+                    "es_lider": es_lider,
+                    "descripcion": nombre,
+                    "alcance": "-",
+                    "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
+                },
+            )
+    for codigo, nombre, base, es_lider in _ROLES:
+        if base is not None:
+            por_codigo[codigo] = corregir_catalogo(
+                ctx,
+                Rol,
+                {"codigo": codigo},
+                {
+                    "nombre": nombre,
+                    "rol_base_id": por_codigo[base].id,
+                    "es_lider": es_lider,
+                    "descripcion": nombre,
+                    "alcance": "-",
+                    "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
+                },
+            )
+    return por_codigo
+
+
+def _sembrar_permisos(ctx: Contexto) -> dict[str, Permiso]:
+    por_codigo: dict[str, Permiso] = {}
+    for codigo, reservado, otorgable, base_permitido in _PERMISOS:
+        por_codigo[codigo] = corregir_catalogo(
+            ctx,
+            Permiso,
+            {"codigo": codigo},
+            {
+                "accion": codigo,
+                "reservado_lider": reservado,
+                "otorgable": otorgable,
+                "rol_base_permitido": base_permitido,
+            },
+        )
+    return por_codigo
+
+
+def _pares_rol_permiso() -> set[tuple[str, str]]:
+    """(rol, permiso) directos + los que cada líder hereda de su rol base."""
+    pares: set[tuple[str, str]] = set()
+    for permiso, roles in _ASIGNACIONES.items():
+        for rol in roles:
+            pares.add((rol, permiso))
+    base_de = {codigo: base for codigo, _, base, _ in _ROLES}
+    es_lider = {codigo: lider for codigo, _, _, lider in _ROLES}
+    for rol, lider in es_lider.items():
+        base = base_de[rol]
+        if lider and base:
+            for r, p in list(pares):
+                if r == base:
+                    pares.add((rol, p))
+    return pares
+
+
+def _usuario_sistema(ctx: Contexto, roles: dict[str, Rol]) -> int:
+    # D8: id = 1, desactivado (no ingresa), solo para `creado_por`/`otorgado_por`.
+    ahora = ahora_utc().replace(tzinfo=None)
+    usuario, _ = crear_si_falta(
+        ctx,
+        Usuario,
+        {"usuario": "sistema"},
+        {
+            "id": ID_SISTEMA,
+            "nombre_completo": "Sistema",
+            "documento": "SISTEMA",
+            "correo": "sistema@local",
+            "rol_id": roles["admin_ti"].id,
+            "estado": "desactivado",
+            "acceso_desde": date(2020, 1, 1),
+            "contrasena_hash": "sin-acceso",
+            "contrasena_cambiada_en": ahora,
+            "debe_cambiar_contrasena": False,
+            "creado_en": ahora,
+            "creado_por": None,
+            "version": 1,
+        },
+    )
+    return usuario.id
+
+
+def _sembrar_usuarios_prototipo(
+    ctx: Contexto, roles: dict[str, Rol], permisos: dict[str, Permiso]
+) -> None:
+    ahora = ahora_utc().replace(tzinfo=None)
+    usuarios: dict[str, Usuario] = {}
+    for usuario, nombre, rol, documento in _USUARIOS_PROTOTIPO:
+        obj, _ = crear_si_falta(
+            ctx,
+            Usuario,
+            {"usuario": usuario},
+            {
+                "nombre_completo": nombre,
+                "documento": documento,
+                "correo": f"{usuario}@demo.local",
+                "rol_id": roles[rol].id,
+                "estado": "activo",
+                "acceso_desde": date(2020, 1, 1),
+                "contrasena_hash": ctx.clave_hash,
+                "contrasena_cambiada_en": ahora,
+                "debe_cambiar_contrasena": False,  # dev: no se fuerza el cambio
+                "creado_en": ahora,
+                "creado_por": ID_SISTEMA,
+                "version": 1,
+            },
+        )
+        usuarios[usuario] = obj
+    # Demo del camino usuario_permiso: npardo (Nutrición) con dietas.cancelar.
+    crear_si_falta(
+        ctx,
+        UsuarioPermiso,
+        {"usuario_id": usuarios["npardo"].id, "permiso_id": permisos["dietas.cancelar"].id},
+        {"otorgado_por": ID_SISTEMA, "otorgado_en": ahora},
+    )
+
+
+def sembrar(ctx: Contexto) -> None:
+    roles = _sembrar_roles(ctx)
+    permisos = _sembrar_permisos(ctx)
+    for rol, permiso in _pares_rol_permiso():
+        crear_si_falta(
+            ctx, RolPermiso, {"rol_id": roles[rol].id, "permiso_id": permisos[permiso].id}, {}
+        )
+    _usuario_sistema(ctx, roles)
+    if ctx.entorno == "produccion":
+        # Datos de demostración NUNCA en producción: solo catálogos y usuario sistema.
+        import logging
+
+        logging.getLogger("sgda.semillas").warning(
+            "produccion: no se crean los usuarios del prototipo (solo catálogos)"
+        )
+        return
+    _sembrar_usuarios_prototipo(ctx, roles, permisos)
+
+
+def _ya_aplicado(db) -> bool:
+    return db.execute(select(Rol).filter_by(codigo="admin_ti")).first() is not None
+
+
+registrar_grupo("acceso", sembrar, depende_de=("core",), ya_aplicado=_ya_aplicado)

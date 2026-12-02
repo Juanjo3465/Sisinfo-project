@@ -134,11 +134,16 @@ class MiddlewareRegistro:
             await self.app(scope, receive, enviar)
         finally:
             ms = round((time.perf_counter() - inicio) * 1000, 1)
-            _log_acceso.info(
+            ruta = scope.get("path") or ""
+            # /salud es un sondeo cada pocos segundos: a DEBUG para no inundar el log
+            # (ni la bitácora: esto es registro técnico, no auditoría).
+            nivel = logging.DEBUG if ruta.endswith(("/salud", "/salud/vivo")) else logging.INFO
+            _log_acceso.log(
+                nivel,
                 "acceso",
                 extra={
                     "metodo": scope.get("method"),
-                    "ruta": scope.get("path"),
+                    "ruta": ruta,
                     "estado": estado["codigo"],
                     "ms": ms,
                 },

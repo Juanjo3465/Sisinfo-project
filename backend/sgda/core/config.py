@@ -34,6 +34,9 @@ class Ajustes(BaseSettings):
     bd_usuario: str = "sgda_app"
     zona_horaria: str = "America/Bogota"
     origen_publico: str = "https://localhost"
+    # Umbrales de /salud (en el entorno, no en parametro_sistema ni en el código) [T16].
+    salud_latido_max_s: int = 60  # latido más viejo que esto -> no listo
+    salud_pendientes_max: int = 100  # trabajos pendientes acumulados -> no listo
     # La configuración de almacenamiento de objetos (S3: endpoint, bucket,
     # credenciales) la añade su dueño, el módulo `archivos` (B2); el endpoint y las
     # credenciales de dev viven en infra/.env (ver docs/adr/007-...).
@@ -42,6 +45,9 @@ class Ajustes(BaseSettings):
     # La contraseña de la base de datos se monta como secreto con destino
     # `bd_clave` (cada servicio apunta su propio secreto a ese destino).
     bd_clave: str = ""
+    # Usuario de vigilancia de transacciones (D3, ADR-008): opcional en dev/pruebas.
+    bd_usuario_vigilancia: str = ""
+    bd_clave_vigilancia: str = ""
 
     @property
     def es_desarrollo(self) -> bool:
@@ -53,6 +59,17 @@ class Ajustes(BaseSettings):
         clave = quote_plus(self.bd_clave)
         return (
             f"mysql+pymysql://{self.bd_usuario}:{clave}"
+            f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
+        )
+
+    @property
+    def url_bd_vigilancia(self) -> str | None:
+        """URL para `sgda_vigilancia` (D3), o `None` si no está cableado."""
+        if not self.bd_usuario_vigilancia or not self.bd_clave_vigilancia:
+            return None
+        clave = quote_plus(self.bd_clave_vigilancia)
+        return (
+            f"mysql+pymysql://{self.bd_usuario_vigilancia}:{clave}"
             f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
         )
 

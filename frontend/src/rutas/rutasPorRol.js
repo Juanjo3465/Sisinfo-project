@@ -12,7 +12,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Configuración',
       paquete: 'P2',
       horario: 'NoAplica',
-      permiso: 'programacion.configurar',
+      permiso: 'configuracion.editar_nutricion',
     },
     {
       ruta: '/nutricion/historiales/dietas',
@@ -157,7 +157,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Festivos',
       paquete: 'P6',
       horario: 'NoAplica',
-      permiso: 'convenios.festivos',
+      permiso: 'festivos.editar',
     },
     {
       ruta: '/docencia/historiales/convenios',

@@ -209,10 +209,10 @@ Toda escritura queda en la bitácora con usuario, rol, fecha, IP, acción, tabla
 
 | Método | Ruta | Roles | Qué hace | Vista |
 |---|---|---|---|---|
-| GET | `/salud` | Solo red interna (Nginx lo restringe) | Estado del sistema: base de datos, MinIO, último latido del trabajador, trabajos pendientes, antigüedad del más viejo y trabajos fallidos. 200 si todo está bien, 503 si algo falla | — |
+| GET | `/salud` | Solo red interna (Nginx lo restringe) | Estado «listo»: base de datos, MinIO, último latido del trabajador, trabajos pendientes, antigüedad del más viejo y trabajos fallidos. 200 si todo está bien, 503 si algo falla. Solo códigos y conteos (sin texto de excepciones ni versiones). `GET /salud/vivo` es el nivel simple (el proceso responde) que usa el healthcheck de Docker | — |
 | GET | `/trabajos/{id}` | Quien lanzó el trabajo | Estado de una tarea: `pendiente`, `en_proceso`, `terminado`, `fallido`; `avance` (`{"hechas": 600, "total": 1486}`), `resultado` (por ejemplo `archivo_id`) y mensaje si falló | Indicador de avance |
-| GET | `/configuracion` | `hoteleria`, `nutricion`, `admin_ti` | Parámetros del sistema que el usuario puede ver, con valor, quién y cuándo se cambió | Parámetros (hotelería), Configuración (Administración TI) |
-| PATCH | `/configuracion/{clave}` | Líder de hotelería, líder de Nutrición o `admin_ti`, según la clave | Cambia un parámetro, con `motivo` | Ídem |
+| GET | `/configuracion` | `hoteleria`, `nutricion`, `admin_ti` | Parámetros del sistema que el usuario puede ver (solo los de su familia de rol; un rol sin permiso no ve ni su existencia), con valor, `version`, quién y cuándo se cambió, y `puede_editar` | Parámetros (hotelería), Configuración (Administración TI) |
+| PATCH | `/configuracion/{clave}` | Líder de hotelería, líder de Nutrición o `admin_ti`, según la clave | Cambia un parámetro sembrado (clave desconocida → 404): `valor`, `motivo` (obligatorio, va a la bitácora) y `version` (D2; vieja → 409 `cambio_concurrente`). Valida por clave (rango/opciones) | Ídem |
 
 Claves:
 

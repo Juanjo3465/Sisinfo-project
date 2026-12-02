@@ -11,7 +11,8 @@ from fastapi.testclient import TestClient
 
 from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
-from sgda.modulos.inicio.api import enrutador, usuario_autenticado
+from sgda.core.seguridad import usuario_actual
+from sgda.modulos.inicio.api import router
 from sgda.modulos.inicio.servicio import (
     limpiar_registros,
     registrar_avisos,
@@ -26,13 +27,13 @@ def _limpiar():
     limpiar_registros()
 
 
-def _crear_cliente(rol_base: str) -> TestClient:
+def _crear_cliente(rol_base: str | None, rol: str | None = None) -> TestClient:
     app = FastAPI()
     registrar_manejadores_error(app)
-    app.include_router(enrutador, prefix="/api/v1")
+    app.include_router(router, prefix="/api/v1")
 
-    usuario = SimpleNamespace(id=1, rol_base=rol_base, nombre="Prueba")
-    app.dependency_overrides[usuario_autenticado] = lambda: usuario
+    usuario = SimpleNamespace(id=1, rol=rol or rol_base, rol_base=rol_base, nombre="Prueba")
+    app.dependency_overrides[usuario_actual] = lambda: usuario
     app.dependency_overrides[sesion_bd] = lambda: None
     return TestClient(app)
 
@@ -102,3 +103,33 @@ def test_notificaciones_etag_304_y_admin_ti_403() -> None:
     cliente_admin = _crear_cliente("admin_ti")
     res_403 = cliente_admin.get("/api/v1/notificaciones")
     assert res_403.status_code == 403
+
+    cliente_admin_sin_base = _crear_cliente(None, rol="admin_ti")
+    res_403_sin_base = cliente_admin_sin_base.get("/api/v1/notificaciones")
+    assert res_403_sin_base.status_code == 403
+
+
+def test_crear_app_monta_rutas_inicio_y_acepta_sin_rol_base() -> None:
+    from sgda.main import crear_app
+
+    registrar_resumen(
+        "nutricion",
+        lambda _db, _u: [
+            {
+                "id": "programacion.hoy",
+                "titulo": "Hoy",
+                "valor": "1",
+                "detalle": "ok",
+                "tono": "neutro",
+            }
+        ],
+    )
+    app = crear_app()
+    usuario = SimpleNamespace(id=2, rol="nutricion", rol_base=None, nombre="Natalia")
+    app.dependency_overrides[usuario_actual] = lambda: usuario
+    app.dependency_overrides[sesion_bd] = lambda: None
+
+    cliente = TestClient(app)
+    res = cliente.get("/api/v1/panel")
+    assert res.status_code == 200
+    assert res.json()["bloques"][0]["id"] == "programacion.hoy"

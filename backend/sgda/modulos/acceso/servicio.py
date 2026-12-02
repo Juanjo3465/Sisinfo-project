@@ -13,7 +13,7 @@ from datetime import timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
-from sgda.core.configuracion import valor
+from sgda.core.configuracion import Parametros, valor
 from sgda.core.errores import Codigos, ErrorDominio
 from sgda.core.seguridad import INGRESO_FALLIDO as _INGRESO_FALLIDO
 from sgda.core.seguridad import (
@@ -96,7 +96,7 @@ def resolver_sesion(db: Session, token_hash: bytes, ahora) -> UsuarioActual | No
     sesion = db.execute(select(Sesion).where(Sesion.token_hash == token_hash)).scalar_one_or_none()
     if sesion is None or sesion.vence_en <= momento:
         return None
-    inactividad = valor(db, "sesion_inactividad_min", 10)
+    inactividad = valor(db, Parametros.SESION_INACTIVIDAD_MIN)
     if sesion.ultima_actividad_en + timedelta(minutes=inactividad) <= momento:
         return None
     usuario = db.get(Usuario, sesion.usuario_id)
