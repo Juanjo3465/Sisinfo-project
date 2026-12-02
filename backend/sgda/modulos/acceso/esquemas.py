@@ -2,12 +2,22 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from sgda.core.paginacion import FiltrosBase, RangoFechas
+
+_PATRON_CORREO = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _validar_correo(valor: str) -> str:
+    limpio = valor.strip()
+    if not _PATRON_CORREO.match(limpio):
+        raise ValueError("Ingresa un correo electrónico válido.")
+    return limpio
 
 
 class LoginEntrada(BaseModel):
@@ -21,6 +31,14 @@ class RecuperarContrasenaEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     correo_o_usuario: str = Field(min_length=1, max_length=120)
+
+    @field_validator("correo_o_usuario")
+    @classmethod
+    def _limpiar_identificador(cls, v: str) -> str:
+        limpio = v.strip()
+        if not limpio:
+            raise ValueError("Ingresa tu usuario o correo electrónico.")
+        return limpio
 
 
 class RestablecerContrasenaEntrada(BaseModel):
@@ -37,6 +55,11 @@ class CuentaActualizarEntrada(BaseModel):
     telefono: str | None = Field(default=None, max_length=20)
     cargo: str | None = Field(default=None, max_length=80)
     version: int = Field(ge=1)
+
+    @field_validator("correo")
+    @classmethod
+    def _validar_correo_cuenta(cls, v: str) -> str:
+        return _validar_correo(v)
 
 
 class CuentaContrasenaEntrada(BaseModel):
@@ -68,6 +91,11 @@ class UsuarioCrearEntrada(BaseModel):
     permisos_extra: list[str] = Field(default_factory=list)
     motivo: str = Field(min_length=3, max_length=255)
 
+    @field_validator("correo")
+    @classmethod
+    def _validar_correo_crear(cls, v: str) -> str:
+        return _validar_correo(v)
+
 
 class UsuarioEditarEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -84,6 +112,13 @@ class UsuarioEditarEntrada(BaseModel):
     permisos_extra: list[str] | None = None
     version: int = Field(ge=1)
     motivo: str = Field(min_length=3, max_length=255)
+
+    @field_validator("correo")
+    @classmethod
+    def _validar_correo_editar(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return _validar_correo(v)
 
 
 class MotivoEntrada(BaseModel):

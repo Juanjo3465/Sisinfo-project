@@ -9,11 +9,12 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from sgda.core import eventos
 from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
+from sgda.core.eventos import Evento
 from sgda.core.modelos import ParametroSistema
 from sgda.core.seguridad import hash_contrasena
-from sgda.modulos.acceso import manejadores, servicio
 from sgda.modulos.acceso.api import router
 from sgda.modulos.acceso.correo import correo_servicio
 from sgda.modulos.acceso.modelos import Rol, Usuario
@@ -23,10 +24,11 @@ from sgda.modulos.auditoria.modelos import Bitacora
 @pytest.fixture
 def app_cuenta(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
+    monkeypatch.setattr("sgda.core.eventos.FabricaSesion", fabrica_sesion_pruebas)
+    import sgda.modulos.acceso.manejadores  # noqa: F401 - registra manejadores de correo
     import sgda.modulos.auditoria.manejadores  # noqa: F401 - registra gancho de bitacora
 
     correo_servicio.limpiar_buzon()
-    servicio._tokens_enlace_pendientes.clear()
     clave = hash_contrasena("ClaveInicial123")
     with fabrica_sesion_pruebas() as db:
         rol = Rol(
@@ -98,7 +100,24 @@ def test_obtener_y_editar_cuenta_con_version(app_cuenta, fabrica_sesion_pruebas)
     assert datos["documento"] == "5001"
     assert datos["dependencia"] == "Nutrición clínica"
     assert datos["rol"] == {"codigo": "nutricion", "nombre": "Nutrición"}
+    assert datos["acceso_desde"] == "2020-01-01"
+    assert datos["acceso_hasta"] is None
     v_actual = datos["version"]
+
+    # Correo inválido o solo espacios -> 400
+    for correo_malo in ("   ", "sin-arroba", "usuario@sindominio"):
+        r_mal = c.patch(
+            "/cuenta",
+            headers={"X-CSRF-Token": csrf},
+            json={
+                "correo": correo_malo,
+                "telefono": "3009998877",
+                "cargo": "Nutricionista clínica",
+                "version": v_actual,
+            },
+        )
+        assert r_mal.status_code == 400
+        assert r_mal.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
 
     # Intentar editar campo no permitido (nombre_completo) -> 400
     r_extra = c.patch(
@@ -207,13 +226,17 @@ def test_manejadores_correo_recuperacion_y_bienvenida(app_cuenta, fabrica_sesion
     r_rec = c.post("/auth/recuperar-contrasena", json={"correo_o_usuario": "npardo"})
     assert r_rec.status_code == 202
 
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
+
     with fabrica_sesion_pruebas() as db:
         u = db.execute(select(Usuario).where(Usuario.usuario == "npardo")).scalar_one()
-        enlace_id = next(iter(servicio._tokens_enlace_pendientes))
-        manejadores.enviar_correo_recuperacion(db, {"usuario_id": u.id, "enlace_id": enlace_id})
-        manejadores.enviar_correo_bienvenida(db, {"usuario_id": u.id})
+        eventos.publicar(db, Evento.USUARIO_CREADO, {"usuario_id": u.id})
+        db.commit()
+
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
 
     assert len(correo_servicio.buzon_pruebas) == 2
     assert correo_servicio.buzon_pruebas[0].destinatario == "npardo@example.test"
     assert "/restablecer-contrasena?token=" in correo_servicio.buzon_pruebas[0].cuerpo
     assert correo_servicio.buzon_pruebas[1].asunto == "SGDA · Creación de usuario"
+    assert "/restablecer-contrasena?token=" in correo_servicio.buzon_pruebas[1].cuerpo

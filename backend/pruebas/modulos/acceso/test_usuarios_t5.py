@@ -9,11 +9,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from sgda.core import eventos
 from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
 from sgda.core.modelos import EventoPendiente, ParametroSistema
 from sgda.core.seguridad import hash_contrasena
-from sgda.modulos.acceso import manejadores, servicio
 from sgda.modulos.acceso.api import router
 from sgda.modulos.acceso.correo import correo_servicio
 from sgda.modulos.acceso.modelos import (
@@ -30,11 +30,11 @@ from sgda.modulos.acceso.modelos import (
 def app_admin_usuarios(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
     monkeypatch.setattr("sgda.core.idempotencia.FabricaSesion", fabrica_sesion_pruebas)
+    monkeypatch.setattr("sgda.core.eventos.FabricaSesion", fabrica_sesion_pruebas)
+    import sgda.modulos.acceso.manejadores  # noqa: F401 - registra manejadores de correo
     import sgda.modulos.auditoria.manejadores  # noqa: F401 - registra gancho de bitacora
 
     correo_servicio.limpiar_buzon()
-    servicio._tokens_enlace_pendientes.clear()
-    servicio._claves_temporales_pendientes.clear()
     clave = hash_contrasena("ClaveInicial123")
     with fabrica_sesion_pruebas() as db:
         r_admin = Rol(
@@ -317,6 +317,7 @@ def test_admin_restablecer_enlace_y_temporal_d2(app_admin_usuarios, fabrica_sesi
     assert r_enlace.json() == {"ok": True, "modo": "enlace"}
     assert c_npardo.get("/auth/me").status_code == 401
 
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
     with fabrica_sesion_pruebas() as db:
         assert len(db.execute(select(EnlaceRecuperacion)).scalars().all()) == 1
 
@@ -330,12 +331,15 @@ def test_admin_restablecer_enlace_y_temporal_d2(app_admin_usuarios, fabrica_sesi
     assert r_temp.json() == {"ok": True, "modo": "temporal"}
     assert "contrasena" not in r_temp.json()
 
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
+    assert len(correo_servicio.buzon_pruebas) == 2
+    assert correo_servicio.buzon_pruebas[1].asunto == "SGDA · Contraseña temporal"
+
     with fabrica_sesion_pruebas() as db:
         evs = db.execute(select(EventoPendiente)).scalars().all()
         assert len(evs) == 2
         ev_temp = evs[1]
         assert ev_temp.datos["es_temporal"] is True
-        manejadores.enviar_correo_recuperacion(db, ev_temp.datos)
         cambios = (
             db.execute(select(CambioUsuario).where(CambioUsuario.accion == "restablecimiento"))
             .scalars()
@@ -343,8 +347,7 @@ def test_admin_restablecer_enlace_y_temporal_d2(app_admin_usuarios, fabrica_sesi
         )
         assert len(cambios) == 2
 
-    assert len(correo_servicio.buzon_pruebas) == 1
-    cuerpo = correo_servicio.buzon_pruebas[0].cuerpo
+    cuerpo = correo_servicio.buzon_pruebas[1].cuerpo
     clave_temp = cuerpo.split(": ")[-1].strip()
     r_login_temp = c_npardo.post("/auth/login", json={"usuario": "npardo", "clave": clave_temp})
     assert r_login_temp.status_code == 200

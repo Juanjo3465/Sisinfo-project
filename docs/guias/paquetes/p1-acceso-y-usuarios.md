@@ -293,6 +293,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | 7.1 | B1 escribió `/auth/login`, `/auth/logout` y `/auth/me` aunque `acceso` pertenece a P1 | Acordado en B1 D1 y sección 7.4: P1 hereda esos archivos y los extiende sin romper su contrato |
 | 7.2 | [CF «Mi cuenta»] no aclara si el usuario tiene sesiones concurrentes o sesión única | Aplicar [SUP S-39]: se permiten sesiones concurrentes; cambiar contraseña cierra las demás sesiones |
 | 7.3 | [API 3] menciona 10 intentos fallidos por minuto → 429, sin aclarar si hay bloqueo temporal por cuenta | Aplicar [SUP S-38]: no hay bloqueo por cuenta en el MVP; el límite por IP lo aplica Nginx |
+| 7.4 | `PATCH /cuenta` vs `cambio_usuario` y envío de enlaces/claves en trabajador separado | La autoedición en `PATCH /cuenta` (sin `motivo`) se registra solo en `bitacora` (`cambio_usuario` queda para gestión administrativa con `motivo`). La generación de `token_plano`/enlace (invalidando enlaces previos activos) y de contraseña temporal se ejecuta en el manejador del `trabajador` al despachar `contrasena_solicitada` / `usuario_creado`, evitando estado en RAM entre contenedores |
 
 ---
 
