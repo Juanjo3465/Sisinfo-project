@@ -238,6 +238,17 @@ def asignar_permisos_extra(
         )
 
 
+def reemplazar_permisos_extra(
+    db: Session,
+    usuario_id: int,
+    permiso_ids: list[int],
+    otorgado_por: int,
+    otorgado_en: datetime,
+) -> None:
+    db.execute(delete(UsuarioPermiso).where(UsuarioPermiso.usuario_id == usuario_id))
+    asignar_permisos_extra(db, usuario_id, permiso_ids, otorgado_por, otorgado_en)
+
+
 def registrar_cambio_usuario(
     db: Session,
     *,

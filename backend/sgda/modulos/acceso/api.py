@@ -19,13 +19,17 @@ from sgda.core.seguridad import (
 )
 from sgda.modulos.acceso import servicio
 from sgda.modulos.acceso.esquemas import (
+    AdminRestablecerEntrada,
     CuentaActualizarEntrada,
     CuentaContrasenaEntrada,
     FiltrosUsuarios,
     LoginEntrada,
+    MotivoEntrada,
+    MotivoOpcionalEntrada,
     RecuperarContrasenaEntrada,
     RestablecerContrasenaEntrada,
     UsuarioCrearEntrada,
+    UsuarioEditarEntrada,
 )
 
 router_auth = APIRouter(prefix="/auth", tags=["acceso"])
@@ -182,6 +186,69 @@ def crear_usuario(
     @caso_de_uso
     def _hacer(db: Session):
         return servicio.crear_usuario(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router_usuarios.patch("/{usuario_id}")
+def editar_usuario(
+    usuario_id: int,
+    entrada: UsuarioEditarEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.editar_usuario(db, usuario, usuario_id, entrada)
+
+    return _hacer(db)
+
+
+@router_usuarios.post("/{usuario_id}/desactivar")
+@con_idempotencia
+def desactivar_usuario(
+    usuario_id: int,
+    entrada: MotivoEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.desactivar_usuario(db, usuario, usuario_id, entrada.motivo)
+
+    return _hacer(db)
+
+
+@router_usuarios.post("/{usuario_id}/reactivar")
+@con_idempotencia
+def reactivar_usuario(
+    usuario_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+    entrada: MotivoOpcionalEntrada | None = None,
+) -> dict:
+    motivo = entrada.motivo if entrada is not None else "Reactivación de cuenta"
+
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.reactivar_usuario(db, usuario, usuario_id, motivo)
+
+    return _hacer(db)
+
+
+@router_usuarios.post("/{usuario_id}/restablecer-contrasena")
+@con_idempotencia
+def admin_restablecer_contrasena(
+    usuario_id: int,
+    entrada: AdminRestablecerEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.admin_restablecer_contrasena(
+            db, usuario, usuario_id, modo=entrada.modo, motivo=entrada.motivo
+        )
 
     return _hacer(db)
 

@@ -23,6 +23,7 @@ from sgda.core.seguridad import (
 )
 from sgda.core.seguridad import (
     UsuarioActual,
+    exigir_permiso,
     hash_contrasena,
     hash_token,
     necesita_rehash,
@@ -41,7 +42,11 @@ from sgda.modulos.acceso.dominio import (
     CuentaDesactivada,
     EnlaceVencido,
 )
-from sgda.modulos.acceso.esquemas import FiltrosUsuarios, UsuarioCrearEntrada
+from sgda.modulos.acceso.esquemas import (
+    FiltrosUsuarios,
+    UsuarioCrearEntrada,
+    UsuarioEditarEntrada,
+)
 from sgda.modulos.acceso.modelos import Rol, Sesion, Usuario
 
 # Hash de referencia para igualar el tiempo cuando el usuario no existe (evita
@@ -55,15 +60,19 @@ __all__ = [
     "CuentaDesactivada",
     "VENCIMIENTO_MAX",
     "actualizar_cuenta",
+    "admin_restablecer_contrasena",
     "autenticar",
     "cambiar_contrasena_propia",
     "cerrar_sesion",
     "crear_sesion",
     "crear_usuario",
     "datos_me",
+    "desactivar_usuario",
+    "editar_usuario",
     "listar_usuarios",
     "obtener_cuenta",
     "obtener_usuario_detalle",
+    "reactivar_usuario",
     "resolver_sesion",
     "restablecer_contrasena",
     "solicitar_recuperacion",
@@ -72,10 +81,15 @@ __all__ = [
 # Buffer en memoria (enlace_id -> token en claro) para que el manejador de correo
 # en desarrollo/CI (D1) arme el enlace sin guardar el token en evento_pendiente ni logs.
 _tokens_enlace_pendientes: dict[int, str] = {}
+_claves_temporales_pendientes: dict[int, str] = {}
 
 
 def consumir_token_enlace_pendiente(enlace_id: int) -> str | None:
     return _tokens_enlace_pendientes.pop(enlace_id, None)
+
+
+def consumir_clave_temporal_pendiente(usuario_id: int) -> str | None:
+    return _claves_temporales_pendientes.pop(usuario_id, None)
 
 
 def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> UsuarioActual:
@@ -608,6 +622,287 @@ def crear_usuario(db: Session, actor: UsuarioActual, entrada: UsuarioCrearEntrad
     )
     db.flush()
     return _serializar_usuario_detalle(db, nuevo)
+
+
+def _registrar_cambio_y_bitacora(
+    db: Session,
+    actor: UsuarioActual,
+    usuario_id: int,
+    *,
+    accion_cambio: str,
+    accion_bitacora: str,
+    antes: dict | None,
+    despues: dict | None,
+    motivo: str,
+    momento,
+) -> None:
+    repositorio.registrar_cambio_usuario(
+        db,
+        usuario_id=usuario_id,
+        en=momento,
+        accion=accion_cambio,
+        detalle={"antes": antes, "despues": despues},
+        motivo=motivo,
+        realizado_por=actor.id,
+    )
+    bitacora.registrar(
+        db,
+        actor,
+        accion_bitacora,
+        tabla="usuario",
+        registro_id=usuario_id,
+        antes=antes,
+        despues=despues,
+    )
+
+
+def editar_usuario(
+    db: Session, actor: UsuarioActual, usuario_id: int, entrada: UsuarioEditarEntrada
+) -> dict:
+    """Edita datos, rol, vigencia o permisos extra (solo `admin_ti`) [API 15]."""
+    exigir_permiso(actor, "usuarios.administrar")
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    if usuario.version != entrada.version:
+        raise Conflicto(
+            "Otra persona cambió este registro; recarga para ver sus cambios.",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+
+    nuevo_desde = entrada.acceso_desde or usuario.acceso_desde
+    if entrada.limpiar_acceso_hasta:
+        nuevo_hasta = None
+    elif entrada.acceso_hasta is not None:
+        nuevo_hasta = entrada.acceso_hasta
+    else:
+        nuevo_hasta = usuario.acceso_hasta
+
+    if nuevo_hasta is not None and nuevo_hasta < nuevo_desde:
+        raise DatosInvalidos(
+            {
+                "acceso_hasta": (
+                    "La fecha 'acceso_hasta' debe ser posterior o igual a 'acceso_desde'."
+                )
+            },
+            mensaje="La vigencia de acceso no es válida.",
+        )
+
+    rol_actual = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    rol_nuevo = (
+        repositorio.obtener_rol_por_codigo(db, entrada.rol.strip())
+        if entrada.rol is not None
+        else rol_actual
+    )
+    if rol_nuevo is None:
+        raise DatosInvalidos(
+            {"rol": "El rol indicado no existe."},
+            mensaje="El rol indicado no existe.",
+        )
+
+    permisos_actuales = repositorio.obtener_permisos_extra_usuario(db, usuario.id)
+    permisos_solicitados = (
+        entrada.permisos_extra if entrada.permisos_extra is not None else permisos_actuales
+    )
+    rol_base = (
+        repositorio.obtener_rol_por_id(db, rol_nuevo.rol_base_id) if rol_nuevo.rol_base_id else None
+    )
+    codigo_base = rol_base.codigo if rol_base else rol_nuevo.codigo
+    catalogo = repositorio.catalogo_permisos(db)
+    permisos_objs = dominio.validar_permisos_extra(
+        rol_nuevo, permisos_solicitados, catalogo, codigo_base=codigo_base
+    )
+    permisos_nuevos = sorted(p.codigo for p in permisos_objs)
+
+    antes = {
+        "nombre_completo": usuario.nombre_completo,
+        "correo": usuario.correo,
+        "telefono": usuario.telefono,
+        "cargo": usuario.cargo,
+        "dependencia": usuario.dependencia,
+        "rol": rol_actual.codigo if rol_actual else None,
+        "acceso_desde": usuario.acceso_desde.isoformat(),
+        "acceso_hasta": usuario.acceso_hasta.isoformat() if usuario.acceso_hasta else None,
+        "permisos_extra": permisos_actuales,
+    }
+
+    if entrada.nombre_completo is not None:
+        usuario.nombre_completo = entrada.nombre_completo.strip()
+    if entrada.correo is not None:
+        usuario.correo = entrada.correo.strip()
+    if entrada.telefono is not None:
+        usuario.telefono = entrada.telefono.strip() or None
+    if entrada.cargo is not None:
+        usuario.cargo = entrada.cargo.strip() or None
+    if entrada.dependencia is not None:
+        usuario.dependencia = entrada.dependencia.strip() or None
+    usuario.rol_id = rol_nuevo.id
+    usuario.acceso_desde = nuevo_desde
+    usuario.acceso_hasta = nuevo_hasta
+
+    despues = {
+        "nombre_completo": usuario.nombre_completo,
+        "correo": usuario.correo,
+        "telefono": usuario.telefono,
+        "cargo": usuario.cargo,
+        "dependencia": usuario.dependencia,
+        "rol": rol_nuevo.codigo,
+        "acceso_desde": usuario.acceso_desde.isoformat(),
+        "acceso_hasta": usuario.acceso_hasta.isoformat() if usuario.acceso_hasta else None,
+        "permisos_extra": permisos_nuevos,
+    }
+    cambios_antes = {k: v for k, v in antes.items() if despues[k] != v}
+    cambios_despues = {k: despues[k] for k in cambios_antes}
+
+    momento = ahora_utc().replace(tzinfo=None)
+    if permisos_nuevos != permisos_actuales:
+        repositorio.reemplazar_permisos_extra(
+            db,
+            usuario.id,
+            [p.id for p in permisos_objs],
+            otorgado_por=actor.id,
+            otorgado_en=momento,
+        )
+        # Si solo cambiaron permisos_extra, forzar incremento de version en Usuario.
+        if len(cambios_antes) == 1 and "permisos_extra" in cambios_antes:
+            usuario.version += 1
+
+    db.flush()
+    if cambios_despues:
+        if "rol" in cambios_despues:
+            accion = "cambio_de_rol"
+        elif "permisos_extra" in cambios_despues:
+            accion = "cambio_de_permisos"
+        else:
+            accion = "edicion"
+        _registrar_cambio_y_bitacora(
+            db,
+            actor,
+            usuario.id,
+            accion_cambio=accion,
+            accion_bitacora="modificar",
+            antes=cambios_antes,
+            despues=cambios_despues,
+            motivo=entrada.motivo.strip(),
+            momento=momento,
+        )
+    return _serializar_usuario_detalle(db, usuario)
+
+
+def desactivar_usuario(db: Session, actor: UsuarioActual, usuario_id: int, motivo: str) -> dict:
+    """Desactiva una cuenta y cierra todas sus sesiones en la misma transacción [API 15]."""
+    exigir_permiso(actor, "usuarios.administrar")
+    if usuario_id == actor.id:
+        raise Conflicto(
+            "No puedes desactivar tu propia cuenta.",
+            "operacion_no_permitida",
+        )
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    estado_anterior = usuario.estado
+    usuario.estado = "desactivado"
+    repositorio.eliminar_sesiones_usuario(db, usuario.id)
+    db.flush()
+    momento = ahora_utc().replace(tzinfo=None)
+    _registrar_cambio_y_bitacora(
+        db,
+        actor,
+        usuario.id,
+        accion_cambio="desactivacion",
+        accion_bitacora="anular",
+        antes={"estado": estado_anterior},
+        despues={"estado": "desactivado"},
+        motivo=motivo.strip(),
+        momento=momento,
+    )
+    return _serializar_usuario_detalle(db, usuario)
+
+
+def reactivar_usuario(db: Session, actor: UsuarioActual, usuario_id: int, motivo: str) -> dict:
+    """Reactiva una cuenta desactivada [API 15]."""
+    exigir_permiso(actor, "usuarios.administrar")
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    estado_anterior = usuario.estado
+    usuario.estado = "activo"
+    db.flush()
+    momento = ahora_utc().replace(tzinfo=None)
+    _registrar_cambio_y_bitacora(
+        db,
+        actor,
+        usuario.id,
+        accion_cambio="reactivacion",
+        accion_bitacora="modificar",
+        antes={"estado": estado_anterior},
+        despues={"estado": "activo"},
+        motivo=motivo.strip(),
+        momento=momento,
+    )
+    return _serializar_usuario_detalle(db, usuario)
+
+
+def admin_restablecer_contrasena(
+    db: Session, actor: UsuarioActual, usuario_id: int, *, modo: str, motivo: str
+) -> dict:
+    """Restablece la contraseña de un usuario por enlace o temporal (envío por correo) [D2]."""
+    exigir_permiso(actor, "usuarios.administrar")
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+
+    ahora = ahora_utc()
+    momento = ahora.replace(tzinfo=None)
+    repositorio.eliminar_sesiones_usuario(db, usuario.id)
+
+    if modo == "enlace":
+        token_plano = secrets.token_urlsafe(32)
+        enlace = repositorio.crear_enlace_recuperacion(
+            db,
+            usuario_id=usuario.id,
+            token_hash=hash_token(token_plano),
+            creado_en=momento,
+            vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
+        )
+        _tokens_enlace_pendientes[enlace.id] = token_plano
+        eventos.publicar(
+            db,
+            Evento.CONTRASENA_SOLICITADA,
+            {"usuario_id": usuario.id, "enlace_id": enlace.id, "es_temporal": False},
+        )
+    else:
+        clave_temp = dominio.generar_contrasena_temporal()
+        repositorio.registrar_contrasena_anterior(
+            db,
+            usuario.id,
+            usuario.contrasena_hash,
+            momento,
+            mantener=MAX_CONTRASENAS_ANTERIORES,
+        )
+        usuario.contrasena_hash = hash_contrasena(clave_temp)
+        usuario.contrasena_cambiada_en = momento
+        usuario.debe_cambiar_contrasena = True
+        _claves_temporales_pendientes[usuario.id] = clave_temp
+        eventos.publicar(
+            db,
+            Evento.CONTRASENA_SOLICITADA,
+            {"usuario_id": usuario.id, "es_temporal": True},
+        )
+
+    db.flush()
+    _registrar_cambio_y_bitacora(
+        db,
+        actor,
+        usuario.id,
+        accion_cambio="restablecimiento",
+        accion_bitacora="modificar",
+        antes=None,
+        despues={"modo": modo},
+        motivo=motivo.strip(),
+        momento=momento,
+    )
+    return {"ok": True, "modo": modo}
 
 
 def datos_me(usuario: UsuarioActual) -> dict:
