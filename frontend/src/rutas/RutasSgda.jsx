@@ -2,14 +2,19 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, EVENTO_NO_AUTORIZADO } from '../api/cliente.js';
-import { CLAVE_SESION, useSesion } from '../api/sesion.jsx';
+import { CLAVE_SESION, ConPermiso, useSesion } from '../api/sesion.jsx';
 import { Cargando, ErrorDeCarga } from '../components/ui/EstadosComunes/EstadosComunes.jsx';
 import { useTema } from '../ContextoTema.jsx';
 import {
+  DetalleEditarUsuarioPage,
+  HistorialUsuariosPage,
   IngresoPage,
+  InicioAdminPage,
   MiCuentaPage,
   RecuperarContrasenaPage,
   RestablecerContrasenaPage,
+  RolesPermisosPage,
+  UsuariosPage,
 } from '../features/acceso/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
@@ -132,7 +137,141 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
               />
             }
           />
-          {rutasRol.map((r) => (
+          <Route
+            path="/admin/inicio"
+            element={
+              rolBase === 'admin_ti' ? (
+                <InicioAdminPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/inicio"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <NoEncontrado rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/admin/usuarios"
+            element={
+              puede('usuarios.administrar') || puede('usuarios.crear_de_su_rol') ? (
+                <UsuariosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/usuarios"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/admin/usuarios/nuevo"
+            element={
+              puede('usuarios.administrar') || puede('usuarios.crear_de_su_rol') ? (
+                <DetalleEditarUsuarioPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/usuarios"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                  usuarioSesion={usuario}
+                  esNuevo
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/admin/usuarios/:id"
+            element={
+              puede('usuarios.administrar') || puede('usuarios.crear_de_su_rol') ? (
+                <DetalleEditarUsuarioPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/usuarios"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                  usuarioSesion={usuario}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/admin/roles"
+            element={
+              <ConPermiso
+                codigo="roles.consultar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <RolesPermisosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/roles"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/admin/roles/:id"
+            element={
+              <ConPermiso
+                codigo="roles.consultar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <RolesPermisosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/roles"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/admin/historiales/usuarios"
+            element={
+              <ConPermiso
+                codigo="usuarios.administrar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <HistorialUsuariosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/admin/historiales/usuarios"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          {rutasRol
+            .filter((r) => r.paquete !== 'P1')
+            .map((r) => (
             <Route
               key={r.ruta}
               path={r.ruta}

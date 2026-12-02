@@ -1,4 +1,9 @@
+export { DetalleEditarUsuarioPage } from './DetalleEditarUsuarioPage.jsx';
+export { HistorialUsuariosPage } from './HistorialUsuariosPage.jsx';
 export { IngresoPage } from './IngresoPage.jsx';
+export { InicioAdminPage } from './InicioAdminPage.jsx';
+export { MiCuentaPage } from './MiCuentaPage.jsx';
 export { RecuperarContrasenaPage } from './RecuperarContrasenaPage.jsx';
 export { RestablecerContrasenaPage } from './RestablecerContrasenaPage.jsx';
-export { MiCuentaPage } from './MiCuentaPage.jsx';
+export { RolesPermisosPage } from './RolesPermisosPage.jsx';
+export { UsuariosPage } from './UsuariosPage.jsx';
