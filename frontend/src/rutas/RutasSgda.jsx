@@ -5,21 +5,18 @@ import { api, EVENTO_NO_AUTORIZADO } from '../api/cliente.js';
 import { CLAVE_SESION, useSesion } from '../api/sesion.jsx';
 import { Cargando, ErrorDeCarga } from '../components/ui/EstadosComunes/EstadosComunes.jsx';
 import { useTema } from '../ContextoTema.jsx';
+import {
+  IngresoPage,
+  MiCuentaPage,
+  RecuperarContrasenaPage,
+  RestablecerContrasenaPage,
+} from '../features/acceso/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
 import { NoEncontrado, SinPermiso } from './PaginasEstadoRuta.jsx';
 import { RUTAS_POR_ROL } from './rutasPorRol.js';
 import estilos from './Rutas.module.css';
-
-function PantallaAccesoProvisional({ titulo }) {
-  return (
-    <main className={estilos.contenedor}>
-      <h1 className="texto-display-l">{titulo}</h1>
-      <p className="texto-cuerpo">Esta pantalla la construye P1.</p>
-    </main>
-  );
-}
 
 export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } = {}) {
   const { tema: temaCtx, alternarTema } = useTema();
@@ -88,22 +85,17 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
     usuario?.debe_cambiar_contrasena &&
     !esRutaPublica &&
     ubicacion.pathname !== '/cuenta' &&
+    ubicacion.pathname !== '/cuenta/cambiar-contrasena' &&
     ubicacion.pathname !== '/_componentes'
   ) {
-    return <Navigate to="/cuenta" replace />;
+    return <Navigate to="/cuenta/cambiar-contrasena" replace />;
   }
 
   return (
     <Routes>
-      <Route path="/ingreso" element={<PantallaAccesoProvisional titulo="Ingreso al SGDA" />} />
-      <Route
-        path="/recuperar-contrasena"
-        element={<PantallaAccesoProvisional titulo="Recuperar contraseña" />}
-      />
-      <Route
-        path="/restablecer-contrasena"
-        element={<PantallaAccesoProvisional titulo="Restablecer contraseña" />}
-      />
+      <Route path="/ingreso" element={<IngresoPage />} />
+      <Route path="/recuperar-contrasena" element={<RecuperarContrasenaPage />} />
+      <Route path="/restablecer-contrasena" element={<RestablecerContrasenaPage />} />
 
       {import.meta.env.DEV ? <Route path="/_componentes" element={<PaginaComponentes />} /> : null}
 
@@ -113,16 +105,30 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
           <Route
             path="/cuenta"
             element={
-              <PaginaProvisional
+              <MiCuentaPage
                 sesion={sesionTexto}
-                rolBase={usuario.rol_base}
+                rolBase={rolBase}
                 menu={menu}
                 rutaActual="/cuenta"
-                titulo="Mi cuenta"
-                paquete="P1"
                 alSalir={alSalir}
                 tema={tema}
                 alCambiarTema={alCambiarTema}
+                usuarioSesion={usuario}
+              />
+            }
+          />
+          <Route
+            path="/cuenta/cambiar-contrasena"
+            element={
+              <MiCuentaPage
+                sesion={sesionTexto}
+                rolBase={rolBase}
+                menu={menu}
+                rutaActual="/cuenta/cambiar-contrasena"
+                alSalir={alSalir}
+                tema={tema}
+                alCambiarTema={alCambiarTema}
+                usuarioSesion={usuario}
               />
             }
           />
