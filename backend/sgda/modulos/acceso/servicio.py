@@ -8,10 +8,13 @@ from __future__ import annotations
 
 import secrets
 from datetime import timedelta
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 
+from sgda.core import bitacora, eventos
 from sgda.core.configuracion import Parametros, valor
+from sgda.core.eventos import Evento
 from sgda.core.seguridad import INGRESO_FALLIDO as _INGRESO_FALLIDO
 from sgda.core.seguridad import (
     UsuarioActual,
@@ -25,10 +28,13 @@ from sgda.core.seguridad import (
 from sgda.core.tiempo import ahora_utc, fecha_local
 from sgda.modulos.acceso import dominio, repositorio
 from sgda.modulos.acceso.dominio import (
+    MAX_CONTRASENAS_ANTERIORES,
+    MINUTOS_VIGENCIA_ENLACE,
     SESIONES_CONCURRENTES,
     VENCIMIENTO_MAX_SESION,
     CredencialesInvalidas,
     CuentaDesactivada,
+    EnlaceVencido,
 )
 from sgda.modulos.acceso.modelos import Sesion, Usuario
 
@@ -47,7 +53,17 @@ __all__ = [
     "crear_sesion",
     "datos_me",
     "resolver_sesion",
+    "restablecer_contrasena",
+    "solicitar_recuperacion",
 ]
+
+# Buffer en memoria (enlace_id -> token en claro) para que el manejador de correo
+# en desarrollo/CI (D1) arme el enlace sin guardar el token en evento_pendiente ni logs.
+_tokens_enlace_pendientes: dict[int, str] = {}
+
+
+def consumir_token_enlace_pendiente(enlace_id: int) -> str | None:
+    return _tokens_enlace_pendientes.pop(enlace_id, None)
 
 
 def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> UsuarioActual:
@@ -134,6 +150,73 @@ def autenticar(db: Session, nombre: str, clave: str, ip: str) -> tuple[Usuario, 
 def cerrar_sesion(db: Session, sesion_id: int) -> None:
     # `sesion` es tabla técnica: se puede borrar (salir la elimina de inmediato).
     repositorio.eliminar_sesion(db, sesion_id)
+
+
+def solicitar_recuperacion(db: Session, correo_o_usuario: str) -> None:
+    """Crea un enlace de recuperación de 30 min si la cuenta existe y está vigente [API 3].
+    No revela si la cuenta existe (sin enumeración)."""
+    identificador = correo_o_usuario.strip()
+    usuario = repositorio.obtener_usuario_por_nombre_o_correo(db, identificador)
+    ahora = ahora_utc()
+    if usuario is None or not dominio.esta_en_vigencia(usuario, fecha_local(ahora)):
+        return
+    token_plano = secrets.token_urlsafe(32)
+    momento = ahora.replace(tzinfo=None)
+    enlace = repositorio.crear_enlace_recuperacion(
+        db,
+        usuario_id=usuario.id,
+        token_hash=hash_token(token_plano),
+        creado_en=momento,
+        vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
+    )
+    _tokens_enlace_pendientes[enlace.id] = token_plano
+    eventos.publicar(
+        db,
+        Evento.CONTRASENA_SOLICITADA,
+        {"usuario_id": usuario.id, "enlace_id": enlace.id},
+    )
+
+
+def restablecer_contrasena(
+    db: Session, token_plano: str, contrasena_nueva: str, ip: str = ""
+) -> None:
+    """Valida el enlace con bloqueo FOR UPDATE, actualiza la contraseña y cierra sesiones."""
+    ahora = ahora_utc()
+    momento = ahora.replace(tzinfo=None)
+    enlace = repositorio.obtener_enlace_por_hash_bloqueado(db, hash_token(token_plano))
+    if enlace is None or enlace.usado_en is not None or enlace.vence_en <= momento:
+        raise EnlaceVencido()
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, enlace.usuario_id)
+    if usuario is None:
+        raise EnlaceVencido()
+    dominio.exigir_vigencia(usuario, fecha_local(ahora))
+    dominio.validar_politica_contrasena(contrasena_nueva, campo="contrasena_nueva")
+    anteriores = repositorio.ultimas_contrasenas(db, usuario.id, MAX_CONTRASENAS_ANTERIORES)
+    dominio.verificar_no_reutilizada(contrasena_nueva, [usuario.contrasena_hash, *anteriores])
+    repositorio.registrar_contrasena_anterior(
+        db,
+        usuario.id,
+        usuario.contrasena_hash,
+        momento,
+        mantener=MAX_CONTRASENAS_ANTERIORES,
+    )
+    estaba_forzado = usuario.debe_cambiar_contrasena
+    usuario.contrasena_hash = hash_contrasena(contrasena_nueva)
+    usuario.contrasena_cambiada_en = momento
+    usuario.debe_cambiar_contrasena = False
+    enlace.usado_en = momento
+    repositorio.eliminar_sesiones_usuario(db, usuario.id)
+    rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    actor = SimpleNamespace(id=usuario.id, rol=rol.codigo if rol else None, ip=ip)
+    bitacora.registrar(
+        db,
+        actor,
+        "modificar",
+        tabla="usuario",
+        registro_id=usuario.id,
+        antes={"debe_cambiar_contrasena": estaba_forzado},
+        despues={"debe_cambiar_contrasena": False, "restablecimiento": True},
+    )
 
 
 def datos_me(usuario: UsuarioActual) -> dict:
