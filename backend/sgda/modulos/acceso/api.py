@@ -1,4 +1,4 @@
-"""Rutas de `acceso`: autenticación, recuperación y Mi cuenta [API 3], [guía P1]."""
+"""Rutas de `acceso`: autenticación, recuperación, Mi cuenta, usuarios y roles [API 3/15]."""
 
 from __future__ import annotations
 
@@ -33,13 +33,10 @@ from sgda.modulos.acceso.esquemas import (
     UsuarioEditarEntrada,
 )
 
-router_auth = APIRouter(prefix="/auth", tags=["acceso"])
-router_cuenta = APIRouter(prefix="/cuenta", tags=["cuenta"])
-router_usuarios = APIRouter(prefix="/usuarios", tags=["usuarios"])
-router_roles = APIRouter(prefix="/roles", tags=["roles"])
+router = APIRouter(tags=["acceso"])
 
 
-@router_auth.post("/login")
+@router.post("/auth/login")
 def login(
     entrada: LoginEntrada,
     request: Request,
@@ -61,7 +58,7 @@ def login(
     }
 
 
-@router_auth.post("/logout")
+@router.post("/auth/logout")
 def logout(
     respuesta: Response,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -79,12 +76,12 @@ def logout(
     return {"ok": True}
 
 
-@router_auth.get("/me")
+@router.get("/auth/me")
 def me(usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
     return servicio.datos_me(usuario)
 
 
-@router_auth.post("/recuperar-contrasena", status_code=202)
+@router.post("/auth/recuperar-contrasena", status_code=202)
 def recuperar_contrasena(
     entrada: RecuperarContrasenaEntrada,
     db: Annotated[Session, Depends(sesion_bd)],
@@ -97,7 +94,7 @@ def recuperar_contrasena(
     return {"mensaje": "Si la cuenta existe, enviamos un enlace al correo registrado."}
 
 
-@router_auth.post("/restablecer-contrasena")
+@router.post("/auth/restablecer-contrasena")
 def restablecer_contrasena(
     entrada: RestablecerContrasenaEntrada,
     request: Request,
@@ -113,7 +110,7 @@ def restablecer_contrasena(
     return {"ok": True}
 
 
-@router_cuenta.get("")
+@router.get("/cuenta")
 def obtener_cuenta(
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
@@ -121,7 +118,7 @@ def obtener_cuenta(
     return servicio.obtener_cuenta(db, usuario)
 
 
-@router_cuenta.patch("")
+@router.patch("/cuenta")
 def actualizar_cuenta(
     entrada: CuentaActualizarEntrada,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -141,7 +138,7 @@ def actualizar_cuenta(
     return _hacer(db)
 
 
-@router_cuenta.patch("/contrasena")
+@router.patch("/cuenta/contrasena")
 def cambiar_contrasena(
     entrada: CuentaContrasenaEntrada,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -160,7 +157,7 @@ def cambiar_contrasena(
     return {"ok": True}
 
 
-@router_usuarios.get("")
+@router.get("/usuarios")
 def listar_usuarios(
     filtros: Annotated[FiltrosUsuarios, Query()],
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -169,7 +166,7 @@ def listar_usuarios(
     return servicio.listar_usuarios(db, usuario, filtros)
 
 
-@router_usuarios.get("/cambios")
+@router.get("/usuarios/cambios")
 def listar_cambios_usuarios(
     filtros: Annotated[FiltrosCambiosUsuarios, Query()],
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -178,7 +175,7 @@ def listar_cambios_usuarios(
     return servicio.listar_cambios_usuarios(db, usuario, filtros)
 
 
-@router_usuarios.get("/{usuario_id}")
+@router.get("/usuarios/{usuario_id}")
 def obtener_usuario(
     usuario_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -187,7 +184,7 @@ def obtener_usuario(
     return servicio.obtener_usuario_detalle(db, usuario, usuario_id)
 
 
-@router_usuarios.post("", status_code=201)
+@router.post("/usuarios", status_code=201)
 @con_idempotencia
 def crear_usuario(
     entrada: UsuarioCrearEntrada,
@@ -201,7 +198,7 @@ def crear_usuario(
     return _hacer(db)
 
 
-@router_usuarios.patch("/{usuario_id}")
+@router.patch("/usuarios/{usuario_id}")
 def editar_usuario(
     usuario_id: int,
     entrada: UsuarioEditarEntrada,
@@ -215,7 +212,7 @@ def editar_usuario(
     return _hacer(db)
 
 
-@router_usuarios.post("/{usuario_id}/desactivar")
+@router.post("/usuarios/{usuario_id}/desactivar")
 @con_idempotencia
 def desactivar_usuario(
     usuario_id: int,
@@ -230,7 +227,7 @@ def desactivar_usuario(
     return _hacer(db)
 
 
-@router_usuarios.post("/{usuario_id}/reactivar")
+@router.post("/usuarios/{usuario_id}/reactivar")
 @con_idempotencia
 def reactivar_usuario(
     usuario_id: int,
@@ -247,7 +244,7 @@ def reactivar_usuario(
     return _hacer(db)
 
 
-@router_usuarios.post("/{usuario_id}/restablecer-contrasena")
+@router.post("/usuarios/{usuario_id}/restablecer-contrasena")
 @con_idempotencia
 def admin_restablecer_contrasena(
     usuario_id: int,
@@ -264,7 +261,7 @@ def admin_restablecer_contrasena(
     return _hacer(db)
 
 
-@router_roles.get("")
+@router.get("/roles")
 def listar_roles(
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
@@ -272,17 +269,10 @@ def listar_roles(
     return servicio.listar_roles(db, usuario)
 
 
-@router_roles.get("/{rol_id}")
+@router.get("/roles/{rol_id}")
 def obtener_rol(
     rol_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> dict:
     return servicio.obtener_rol_detalle(db, usuario, rol_id)
-
-
-router = APIRouter()
-router.include_router(router_auth)
-router.include_router(router_cuenta)
-router.include_router(router_usuarios)
-router.include_router(router_roles)

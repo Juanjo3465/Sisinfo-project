@@ -58,7 +58,8 @@ layers =
     sgda.modulos.peticiones | sgda.modulos.consumos_medicos
     sgda.modulos.programacion | sgda.modulos.convenios
     sgda.modulos.cargas | sgda.modulos.parametros
-    sgda.modulos.auditoria | sgda.modulos.acceso | sgda.modulos.archivos | sgda.modulos.inicio
+    sgda.modulos.auditoria | sgda.modulos.acceso | sgda.modulos.archivos
+    sgda.modulos.inicio
     sgda.core
 
 [importlinter:contract:internos-auditoria]
@@ -125,6 +126,9 @@ unmatched_ignore_imports_alerting = none
 name = Nadie fuera de inicio usa sus partes internas
 type = forbidden
 source_modules =
+    sgda.modulos.auditoria
+    sgda.modulos.acceso
+    sgda.modulos.archivos
     sgda.modulos.cargas
     sgda.modulos.parametros
     sgda.modulos.programacion
