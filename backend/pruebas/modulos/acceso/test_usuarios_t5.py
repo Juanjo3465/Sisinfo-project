@@ -352,3 +352,113 @@ def test_admin_restablecer_enlace_y_temporal_d2(app_admin_usuarios, fabrica_sesi
     r_login_temp = c_npardo.post("/auth/login", json={"usuario": "npardo", "clave": clave_temp})
     assert r_login_temp.status_code == 200
     assert r_login_temp.json()["debe_cambiar_contrasena"] is True
+
+
+def test_proteccion_sistema_autocambio_rol_y_limpieza_permisos(
+    app_admin_usuarios, fabrica_sesion_pruebas
+):
+    c_admin = TestClient(app_admin_usuarios)
+    csrf_admin = _login(c_admin, "rgomez")
+
+    with fabrica_sesion_pruebas() as db:
+        r_admin = db.execute(select(Rol).where(Rol.codigo == "admin_ti")).scalar_one()
+        u_rgomez = db.execute(select(Usuario).where(Usuario.usuario == "rgomez")).scalar_one()
+        u_npardo = db.execute(select(Usuario).where(Usuario.usuario == "npardo")).scalar_one()
+        u_sys = Usuario(
+            usuario="sistema",
+            nombre_completo="Sistema SGDA",
+            documento="000",
+            correo="sistema@example.test",
+            rol_id=r_admin.id,
+            estado="activo",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=hash_contrasena("ClaveSistema123"),
+            contrasena_cambiada_en=datetime(2026, 1, 1),
+            debe_cambiar_contrasena=False,
+            creado_en=datetime(2026, 1, 1),
+            version=1,
+        )
+        db.add(u_sys)
+        db.commit()
+        sys_id = u_sys.id
+        rgomez_id, rgomez_v = u_rgomez.id, u_rgomez.version
+        npardo_id, npardo_v = u_npardo.id, u_npardo.version
+
+    # 1. Usuario sistema excluido de GET /usuarios y protegido contra escritura (409)
+    r_list = c_admin.get("/usuarios")
+    assert r_list.status_code == 200
+    assert all(u["usuario"] != "sistema" for u in r_list.json()["elementos"])
+
+    for idx, (metodo, ruta, payload) in enumerate(
+        (
+            ("patch", f"/usuarios/{sys_id}", {"cargo": "Otro", "version": 1, "motivo": "Intento"}),
+            ("post", f"/usuarios/{sys_id}/desactivar", {"motivo": "Intento desactivar"}),
+            ("post", f"/usuarios/{sys_id}/reactivar", {"motivo": "Intento reactivar"}),
+            (
+                "post",
+                f"/usuarios/{sys_id}/restablecer-contrasena",
+                {"modo": "enlace", "motivo": "Intento restablecer"},
+            ),
+        )
+    ):
+        resp = getattr(c_admin, metodo)(
+            ruta,
+            headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": f"prueba-sys-{idx}"},
+            json=payload,
+        )
+        assert resp.status_code == 409
+        assert resp.json()["error"]["codigo"] == Codigos.OPERACION_NO_PERMITIDA
+
+    # 2. Admin TI no puede cambiar su propio rol -> 409 operacion_no_permitida
+    r_self_rol = c_admin.patch(
+        f"/usuarios/{rgomez_id}",
+        headers={"X-CSRF-Token": csrf_admin},
+        json={"rol": "nutricion", "version": rgomez_v, "motivo": "Auto cambio de rol"},
+    )
+    assert r_self_rol.status_code == 409
+    assert r_self_rol.json()["error"]["codigo"] == Codigos.OPERACION_NO_PERMITIDA
+
+    # 3. Cambio de rol sin permisos_extra limpia los incompatibles automáticamente
+    r_dar_perm = c_admin.patch(
+        f"/usuarios/{npardo_id}",
+        headers={"X-CSRF-Token": csrf_admin},
+        json={
+            "permisos_extra": ["dietas.cancelar"],
+            "version": npardo_v,
+            "motivo": "Otorga permiso en nutricion",
+        },
+    )
+    assert r_dar_perm.status_code == 200
+    assert r_dar_perm.json()["permisos_extra"] == ["dietas.cancelar"]
+
+    r_cambio_rol = c_admin.patch(
+        f"/usuarios/{npardo_id}",
+        headers={"X-CSRF-Token": csrf_admin},
+        json={
+            "rol": "enfermeria",
+            "version": r_dar_perm.json()["version"],
+            "motivo": "Traslado a enfermeria",
+        },
+    )
+    assert r_cambio_rol.status_code == 200
+    assert r_cambio_rol.json()["rol"]["codigo"] == "enfermeria"
+    assert r_cambio_rol.json()["permisos_extra"] == []
+
+    # 4. Desactivar/reactivar idempotentes no duplican historial
+    c_admin.post(
+        f"/usuarios/{npardo_id}/desactivar",
+        headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": "prueba-desact-1"},
+        json={"motivo": "Salida temporal"},
+    )
+    c_admin.post(
+        f"/usuarios/{npardo_id}/desactivar",
+        headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": "prueba-desact-2"},
+        json={"motivo": "Repetida"},
+    )
+    with fabrica_sesion_pruebas() as db:
+        desact = (
+            db.execute(select(CambioUsuario).where(CambioUsuario.accion == "desactivacion"))
+            .scalars()
+            .all()
+        )
+        assert len(desact) == 1

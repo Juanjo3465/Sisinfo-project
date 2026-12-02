@@ -57,6 +57,7 @@ class Codigos:
     NOVEDADES_ABIERTAS = "novedades_abiertas"
     CONTRASENA_REUTILIZADA = "contrasena_reutilizada"
     ENLACE_VENCIDO = "enlace_vencido"
+    OPERACION_NO_PERMITIDA = "operacion_no_permitida"
     # 503 (infraestructura: no es un bug, el usuario reintenta)
     SISTEMA_OCUPADO = "sistema_ocupado"
     SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
