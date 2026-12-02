@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Select, delete, func, or_, select
+from sqlalchemy import Select, delete, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from sgda.modulos.acceso.modelos import (
@@ -146,6 +146,17 @@ def crear_enlace_recuperacion(
     db.add(enlace)
     db.flush()
     return enlace
+
+
+def invalidar_enlaces_activos_usuario(db: Session, usuario_id: int, momento: datetime) -> None:
+    db.execute(
+        update(EnlaceRecuperacion)
+        .where(
+            EnlaceRecuperacion.usuario_id == usuario_id,
+            EnlaceRecuperacion.usado_en.is_(None),
+        )
+        .values(usado_en=momento)
+    )
 
 
 def obtener_enlace_por_hash_bloqueado(db: Session, token_hash: bytes) -> EnlaceRecuperacion | None:

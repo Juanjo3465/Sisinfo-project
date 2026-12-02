@@ -21,5 +21,5 @@ Incluir el campo booleano **`debe_cambiar_contrasena`** en la respuesta JSON de 
 ## Consecuencias
 
 - Cambio aditivo compatible hacia atrás para clientes que ignoren campos extra.
-- El backend sigue validando el estado en los endpoints protegidos para no depender solo de la redirección del frontend.
+- En el MVP el bloqueo de navegación por `debe_cambiar_contrasena == true` se aplica en el frontend (redirigiendo a cambio obligatorio de contraseña), manteniendo `GET /api/v1/auth/me`, `POST /api/v1/auth/logout` y `PATCH /api/v1/cuenta/contrasena` disponibles; el bloqueo estricto por middleware en backend para el resto de rutas queda evaluado como endurecimiento posterior si el despliegue lo exige.
 - Requiere aprobación formal como actualización del contrato público de API.

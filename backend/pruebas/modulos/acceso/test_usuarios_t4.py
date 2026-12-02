@@ -9,6 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
+from sgda.core import eventos
 from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
 from sgda.core.modelos import EventoPendiente, ParametroSistema
@@ -31,6 +32,8 @@ from sgda.modulos.auditoria.modelos import Bitacora
 def app_usuarios(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
     monkeypatch.setattr("sgda.core.idempotencia.FabricaSesion", fabrica_sesion_pruebas)
+    monkeypatch.setattr("sgda.core.eventos.FabricaSesion", fabrica_sesion_pruebas)
+    import sgda.modulos.acceso.manejadores  # noqa: F401 - registra manejadores de correo
     import sgda.modulos.auditoria.manejadores  # noqa: F401 - registra gancho de bitacora
 
     clave = hash_contrasena("ClaveInicial123")
@@ -301,6 +304,7 @@ def test_crear_usuario_admin_y_lider_con_idempotencia(app_usuarios, fabrica_sesi
     assert r_perm_bad.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
 
     # Líder no puede ver detalle de dsuarez (enfermeria) -> 404
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
     with fabrica_sesion_pruebas() as db:
         enf = db.execute(select(Usuario).where(Usuario.usuario == "dsuarez")).scalar_one()
         assert c_lider.get(f"/usuarios/{enf.id}").status_code == 404

@@ -35,7 +35,6 @@ from sgda.core.tiempo import ahora_utc, fecha_local, inicio_del_dia_local
 from sgda.modulos.acceso import dominio, repositorio
 from sgda.modulos.acceso.dominio import (
     MAX_CONTRASENAS_ANTERIORES,
-    MINUTOS_VIGENCIA_ENLACE,
     SESIONES_CONCURRENTES,
     VENCIMIENTO_MAX_SESION,
     CredencialesInvalidas,
@@ -81,19 +80,6 @@ __all__ = [
     "restablecer_contrasena",
     "solicitar_recuperacion",
 ]
-
-# Buffer en memoria (enlace_id -> token en claro) para que el manejador de correo
-# en desarrollo/CI (D1) arme el enlace sin guardar el token en evento_pendiente ni logs.
-_tokens_enlace_pendientes: dict[int, str] = {}
-_claves_temporales_pendientes: dict[int, str] = {}
-
-
-def consumir_token_enlace_pendiente(enlace_id: int) -> str | None:
-    return _tokens_enlace_pendientes.pop(enlace_id, None)
-
-
-def consumir_clave_temporal_pendiente(usuario_id: int) -> str | None:
-    return _claves_temporales_pendientes.pop(usuario_id, None)
 
 
 def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> UsuarioActual:
@@ -184,27 +170,17 @@ def cerrar_sesion(db: Session, sesion_id: int) -> None:
 
 
 def solicitar_recuperacion(db: Session, correo_o_usuario: str) -> None:
-    """Crea un enlace de recuperación de 30 min si la cuenta existe y está vigente [API 3].
-    No revela si la cuenta existe (sin enumeración)."""
+    """Publica el evento de recuperación si la cuenta existe y está vigente [API 3].
+    El trabajador genera el enlace de 30 min y envía el correo sin revelar existencia."""
     identificador = correo_o_usuario.strip()
     usuario = repositorio.obtener_usuario_por_nombre_o_correo(db, identificador)
     ahora = ahora_utc()
     if usuario is None or not dominio.esta_en_vigencia(usuario, fecha_local(ahora)):
         return
-    token_plano = secrets.token_urlsafe(32)
-    momento = ahora.replace(tzinfo=None)
-    enlace = repositorio.crear_enlace_recuperacion(
-        db,
-        usuario_id=usuario.id,
-        token_hash=hash_token(token_plano),
-        creado_en=momento,
-        vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
-    )
-    _tokens_enlace_pendientes[enlace.id] = token_plano
     eventos.publicar(
         db,
         Evento.CONTRASENA_SOLICITADA,
-        {"usuario_id": usuario.id, "enlace_id": enlace.id},
+        {"usuario_id": usuario.id, "es_temporal": False},
     )
 
 
@@ -232,6 +208,7 @@ def restablecer_contrasena(
     usuario.contrasena_cambiada_en = momento
     usuario.debe_cambiar_contrasena = False
     enlace.usado_en = momento
+    repositorio.invalidar_enlaces_activos_usuario(db, usuario.id, momento)
     repositorio.eliminar_sesiones_usuario(db, usuario.id)
     rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
     actor = SimpleNamespace(id=usuario.id, rol=rol.codigo if rol else None, ip=ip)
@@ -262,6 +239,8 @@ def _serializar_cuenta(db: Session, usuario: Usuario, permisos: set[str]) -> dic
         "ultimo_ingreso": (usuario.ultimo_ingreso.isoformat() if usuario.ultimo_ingreso else None),
         "contrasena_cambiada_en": usuario.contrasena_cambiada_en.isoformat(),
         "debe_cambiar_contrasena": usuario.debe_cambiar_contrasena,
+        "acceso_desde": usuario.acceso_desde.isoformat(),
+        "acceso_hasta": (usuario.acceso_hasta.isoformat() if usuario.acceso_hasta else None),
         "version": usuario.version,
     }
 
@@ -352,6 +331,7 @@ def cambiar_contrasena_propia(
     usuario.contrasena_hash = hash_contrasena(contrasena_nueva)
     usuario.contrasena_cambiada_en = momento
     usuario.debe_cambiar_contrasena = False
+    repositorio.invalidar_enlaces_activos_usuario(db, usuario.id, momento)
     repositorio.eliminar_sesiones_usuario(db, usuario.id, excepto_sesion_id=actor.sesion_id)
     bitacora.registrar(
         db,
@@ -570,16 +550,6 @@ def crear_usuario(db: Session, actor: UsuarioActual, entrada: UsuarioCrearEntrad
             otorgado_en=momento,
         )
 
-    token_plano = secrets.token_urlsafe(32)
-    enlace = repositorio.crear_enlace_recuperacion(
-        db,
-        usuario_id=nuevo.id,
-        token_hash=hash_token(token_plano),
-        creado_en=momento,
-        vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
-    )
-    _tokens_enlace_pendientes[enlace.id] = token_plano
-
     motivo_limpio = entrada.motivo.strip()
     detalle_despues = {
         "usuario": nuevo.usuario,
@@ -607,7 +577,7 @@ def crear_usuario(db: Session, actor: UsuarioActual, entrada: UsuarioCrearEntrad
     eventos.publicar(
         db,
         Evento.USUARIO_CREADO,
-        {"usuario_id": nuevo.id, "enlace_id": enlace.id},
+        {"usuario_id": nuevo.id},
     )
     db.flush()
     return _serializar_usuario_detalle(db, nuevo)
@@ -836,29 +806,19 @@ def admin_restablecer_contrasena(
     ahora = ahora_utc()
     momento = ahora.replace(tzinfo=None)
     repositorio.eliminar_sesiones_usuario(db, usuario.id)
+    repositorio.invalidar_enlaces_activos_usuario(db, usuario.id, momento)
 
     if modo == "enlace":
-        token_plano = secrets.token_urlsafe(32)
-        enlace = repositorio.crear_enlace_recuperacion(
-            db,
-            usuario_id=usuario.id,
-            token_hash=hash_token(token_plano),
-            creado_en=momento,
-            vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
-        )
-        _tokens_enlace_pendientes[enlace.id] = token_plano
         eventos.publicar(
             db,
             Evento.CONTRASENA_SOLICITADA,
-            {"usuario_id": usuario.id, "enlace_id": enlace.id, "es_temporal": False},
+            {"usuario_id": usuario.id, "es_temporal": False},
         )
     else:
-        clave_temp = dominio.generar_contrasena_temporal()
         repositorio.registrar_contrasena_anterior(db, usuario.id, usuario.contrasena_hash, momento)
-        usuario.contrasena_hash = hash_contrasena(clave_temp)
+        usuario.contrasena_hash = hash_contrasena(secrets.token_urlsafe(32))
         usuario.contrasena_cambiada_en = momento
         usuario.debe_cambiar_contrasena = True
-        _claves_temporales_pendientes[usuario.id] = clave_temp
         eventos.publicar(
             db,
             Evento.CONTRASENA_SOLICITADA,

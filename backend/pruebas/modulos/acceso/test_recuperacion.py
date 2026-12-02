@@ -9,12 +9,14 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from sgda.core import eventos
 from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
 from sgda.core.modelos import EventoPendiente, ParametroSistema
 from sgda.core.seguridad import hash_contrasena, hash_token
-from sgda.modulos.acceso import servicio
+from sgda.core.tiempo import ahora_utc
 from sgda.modulos.acceso.api import router
+from sgda.modulos.acceso.correo import correo_servicio
 from sgda.modulos.acceso.modelos import (
     ContrasenaAnterior,
     EnlaceRecuperacion,
@@ -28,9 +30,11 @@ from sgda.modulos.auditoria.modelos import Bitacora
 @pytest.fixture
 def app_recuperacion(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
+    monkeypatch.setattr("sgda.core.eventos.FabricaSesion", fabrica_sesion_pruebas)
+    import sgda.modulos.acceso.manejadores  # noqa: F401 - registra manejadores de correo
     import sgda.modulos.auditoria.manejadores  # noqa: F401 - registra gancho de bitacora
 
-    servicio._tokens_enlace_pendientes.clear()
+    correo_servicio.limpiar_buzon()
     clave = hash_contrasena("ClaveInicial123")
     with fabrica_sesion_pruebas() as db:
         rol = Rol(
@@ -131,19 +135,23 @@ def test_recuperar_y_restablecer_flujo_completo(app_recuperacion, fabrica_sesion
     assert r_rec.status_code == 202
 
     with fabrica_sesion_pruebas() as db:
+        assert db.execute(select(EnlaceRecuperacion)).scalars().all() == []
+        eventos_bd = db.execute(select(EventoPendiente)).scalars().all()
+        assert len(eventos_bd) == 1
+        assert eventos_bd[0].nombre == "contrasena_solicitada"
+        assert eventos_bd[0].datos["es_temporal"] is False
+
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
+    assert len(correo_servicio.buzon_pruebas) == 1
+    cuerpo = correo_servicio.buzon_pruebas[0].cuerpo
+    token_plano = cuerpo.split("/restablecer-contrasena?token=")[1].splitlines()[0].strip()
+
+    with fabrica_sesion_pruebas() as db:
         enlaces = db.execute(select(EnlaceRecuperacion)).scalars().all()
         assert len(enlaces) == 1
         enlace = enlaces[0]
         assert enlace.usado_en is None
         assert enlace.vence_en - enlace.creado_en == timedelta(minutes=30)
-
-        eventos_bd = db.execute(select(EventoPendiente)).scalars().all()
-        assert len(eventos_bd) == 1
-        assert eventos_bd[0].nombre == "contrasena_solicitada"
-        assert set(eventos_bd[0].datos.keys()) == {"usuario_id", "enlace_id"}
-
-    token_plano = servicio.consumir_token_enlace_pendiente(enlace.id)
-    assert token_plano is not None
 
     # Contraseña débil -> 400
     r_debil = c_pub.post(
@@ -243,12 +251,13 @@ def test_restablecer_rechaza_ultimas_5_contrasenas(app_recuperacion, fabrica_ses
                     usada_hasta=base + timedelta(days=i),
                 )
             )
+        ahora = ahora_utc().replace(tzinfo=None)
         db.add(
             EnlaceRecuperacion(
                 usuario_id=u.id,
                 token_hash=hash_token("token-valido-5"),
-                creado_en=datetime.utcnow(),
-                vence_en=datetime.utcnow() + timedelta(minutes=30),
+                creado_en=ahora,
+                vence_en=ahora + timedelta(minutes=30),
                 usado_en=None,
             )
         )
@@ -261,3 +270,56 @@ def test_restablecer_rechaza_ultimas_5_contrasenas(app_recuperacion, fabrica_ses
     )
     assert r.status_code == 409
     assert r.json()["error"]["codigo"] == Codigos.CONTRASENA_REUTILIZADA
+
+
+def _extraer_token(indice_correo: int) -> str:
+    cuerpo = correo_servicio.buzon_pruebas[indice_correo].cuerpo
+    return cuerpo.split("/restablecer-contrasena?token=")[1].splitlines()[0].strip()
+
+
+def test_invalidacion_enlaces_previos_y_cambio_propio(app_recuperacion, fabrica_sesion_pruebas):
+    c = TestClient(app_recuperacion)
+
+    # Cadena vacía / solo espacios -> 400
+    r_vacio = c.post("/auth/recuperar-contrasena", json={"correo_o_usuario": "   "})
+    assert r_vacio.status_code == 400
+
+    # 1. Primera solicitud -> token_1
+    r1 = c.post("/auth/recuperar-contrasena", json={"correo_o_usuario": "npardo"})
+    assert r1.status_code == 202
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
+    token_1 = _extraer_token(0)
+
+    # 2. Segunda solicitud -> invalida token_1 y emite token_2
+    r2 = c.post("/auth/recuperar-contrasena", json={"correo_o_usuario": "npardo"})
+    assert r2.status_code == 202
+    assert eventos.procesar_pendientes("prueba", limite=1) == 1
+    token_2 = _extraer_token(1)
+    assert token_1 != token_2
+
+    r_viejo = c.post(
+        "/auth/restablecer-contrasena",
+        json={"token": token_1, "contrasena_nueva": "ClaveNuevaSegura1"},
+    )
+    assert r_viejo.status_code == 409
+    assert r_viejo.json()["error"]["codigo"] == Codigos.ENLACE_VENCIDO
+
+    # 3. Cambiar contraseña propia también invalida token_2
+    assert (
+        c.post("/auth/login", json={"usuario": "npardo", "clave": "ClaveInicial123"}).status_code
+        == 200
+    )
+    csrf = c.cookies.get("sgda_csrf")
+    r_cambio = c.patch(
+        "/cuenta/contrasena",
+        headers={"X-CSRF-Token": csrf},
+        json={"contrasena_actual": "ClaveInicial123", "contrasena_nueva": "ClavePropiaSegura1"},
+    )
+    assert r_cambio.status_code == 200
+
+    r_token_2 = c.post(
+        "/auth/restablecer-contrasena",
+        json={"token": token_2, "contrasena_nueva": "ClaveOtraSegura2"},
+    )
+    assert r_token_2.status_code == 409
+    assert r_token_2.json()["error"]["codigo"] == Codigos.ENLACE_VENCIDO
