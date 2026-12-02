@@ -8,9 +8,9 @@ Completar el módulo `acceso` en el backend (nivel 1, extendiendo la base de B1 
 
 ## Decisiones acordadas (D1–D4)
 
-- **D1 (`CorreoServicio`):** Adaptador por entorno; con `SMTP_HOST` vacío usa buzón en memoria para desarrollo/CI sin loguear tokens; en producción usa SMTP con `/run/secrets/correo_saliente`. **Implementado**.
+- **D1 (`CorreoServicio`):** Adaptador por entorno; con `SMTP_HOST` vacío usa buzón en memoria para pruebas unitarias/CI (para pruebas manuales en Docker Compose, donde API y trabajador son contenedores distintos, se recomienda Mailpit o buzón en archivo compartido en `/tmp` sin tokens en logs); en producción usa SMTP con `/run/secrets/correo_saliente`. **Implementado**.
 - **D2 (contraseña temporal vs. enlace):** En `POST /usuarios` se envía enlace de activación por correo (`usuario_creado`). En `POST /usuarios/{id}/restablecer-contrasena` con `modo = "temporal"`, la contraseña temporal aleatoria se envía **únicamente por correo** (no se expone en la respuesta HTTP 200 ni en logs/bitácora) y marca `debe_cambiar_contrasena = true`. **Implementado**.
-- **D3 (métricas de `GET /panel` para `admin_ti`):** Conteos en tiempo real de usuarios activos, desactivados, sin actividad > 30 días y últimos 5 cambios en `acceso/resumen.py`. **Implementado**.
+- **D3 (métricas de `GET /panel` para `admin_ti`):** Conteos en tiempo real de usuarios activos, desactivados, usuarios activos sin actividad > 30 días (incluye `ultimo_ingreso IS NULL` o `< ahora_utc() - 30 días`) y últimos 5 cambios en `acceso/resumen.py`. **Implementado**.
 - **D4 (semillas de líderes faltantes):** Se agregaron `lrojas` (Laura Rojas, `enfermeria_lider`) y `pvega.ext` (Pedro Vega, `contratista_lider`) con datos sintéticos; los 11 roles tienen usuario semilla. **Implementado**.
 
 ## Entregables por tarea
@@ -31,3 +31,4 @@ Completar el módulo `acceso` en el backend (nivel 1, extendiendo la base de B1 
 
 - **`backend/.importlinter`:** `sgda.modulos.inicio` se ubicó en su propia capa por debajo de `auditoria | acceso | archivos` y por encima de `core` para permitir que `acceso/resumen.py` importe `sgda.modulos.inicio.servicio` manteniendo el aislamiento entre módulos. **Implementado**.
 - **`acceso/api.py`:** las rutas se registran directamente en `router` (en vez de `include_router` anidado) para que `sgda.main.rutas_declaradas` inspeccione cada `APIRoute` y `test_main.py` valide las rutas públicas explícitas. **Implementado**.
+- **Endurecimiento T0–T1:** `contrasena_anterior` es de solo inserción (sin `DELETE`; `ultimas_contrasenas(..., limite=5)` acota la consulta); `obtener_usuario_por_nombre_o_correo` evita `MultipleResultsFound` cuando el correo no es único; índice no único `usuario.correo` con migración Alembic `20261202_1058_acceso_indice_correo.py`; prueba de humo con `sgda_app` anotada en `TP-05`. **Implementado**.

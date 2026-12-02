@@ -86,6 +86,7 @@ class Usuario(Base):
         CheckConstraint("estado in ('activo','desactivado')", name="estado_valido"),
         Index("rol_estado", "rol_id", "estado"),
         Index("ultimo_ingreso", "ultimo_ingreso"),
+        Index("correo", "correo"),
     )
 
 

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import secrets
 import string
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Protocol
 
@@ -17,6 +17,7 @@ from sgda.core.seguridad import verificar
 
 # Parámetros de reglas y supuestos (fáciles de ajustar si cambian) [CLAUDE.md], [SUP].
 LONGITUD_MIN_CONTRASENA = 12
+LONGITUD_MAX_CONTRASENA = 128
 MAX_CONTRASENAS_ANTERIORES = 5
 MINUTOS_VIGENCIA_ENLACE = 30
 VENCIMIENTO_MAX_SESION = timedelta(hours=12)
@@ -80,11 +81,13 @@ def errores_politica_contrasena(clave: str) -> list[str]:
     errores: list[str] = []
     if len(clave) < LONGITUD_MIN_CONTRASENA:
         errores.append(f"al menos {LONGITUD_MIN_CONTRASENA} caracteres")
+    if len(clave) > LONGITUD_MAX_CONTRASENA:
+        errores.append(f"como máximo {LONGITUD_MAX_CONTRASENA} caracteres")
     if not any(c.isupper() for c in clave):
         errores.append("al menos una letra mayúscula")
     if not any(c.islower() for c in clave):
         errores.append("al menos una letra minúscula")
-    if not any(c.isdigit() for c in clave):
+    if not any(c.isascii() and c.isdigit() for c in clave):
         errores.append("al menos un número")
     return errores
 
@@ -97,11 +100,30 @@ def validar_politica_contrasena(clave: str, campo: str = "contrasena_nueva") -> 
         raise DatosInvalidos({campo: detalle}, mensaje=detalle)
 
 
-def verificar_no_reutilizada(clave: str, hashes_anteriores: Iterable[str]) -> None:
+def verificar_no_reutilizada(
+    clave: str,
+    hashes_anteriores: Sequence[str],
+    *,
+    hash_actual: str | None = None,
+) -> None:
     """Rechaza con 409 `contrasena_reutilizada` si coincide con las últimas 5 [MD 4], [LT 11.2]."""
-    for hash_guardado in list(hashes_anteriores)[:MAX_CONTRASENAS_ANTERIORES]:
+    candidatos = ([hash_actual] if hash_actual else []) + list(hashes_anteriores)
+    for hash_guardado in candidatos[:MAX_CONTRASENAS_ANTERIORES]:
         if verificar(hash_guardado, clave):
             raise ContrasenaReutilizada()
+
+
+def validar_rango_vigencia(acceso_desde: date, acceso_hasta: date | None) -> None:
+    """Valida que `acceso_hasta` no sea anterior a `acceso_desde`."""
+    if acceso_hasta is not None and acceso_hasta < acceso_desde:
+        raise DatosInvalidos(
+            {
+                "acceso_hasta": (
+                    "La fecha 'acceso_hasta' debe ser posterior o igual a 'acceso_desde'."
+                )
+            },
+            mensaje="La vigencia de acceso no es válida.",
+        )
 
 
 def esta_en_vigencia(usuario: _UsuarioVigencia, hoy_local: date) -> bool:
@@ -126,9 +148,11 @@ def validar_permisos_extra(
 ) -> list[_PermisoBasico]:
     """Valida que `permisos_solicitados` sean otorgables y permitidos para el rol base [MD 4].
 
-    `codigo_base` es el código del rol general cuando `rol_objetivo` es un rol líder;
-    si se omite, se usa `rol_objetivo.codigo`.
+    Si `rol_objetivo` es un rol líder (`es_lider=True`), exige `codigo_base` explícito
+    para evitar respaldos silenciosos.
     """
+    if getattr(rol_objetivo, "es_lider", False) and not codigo_base:
+        raise ValueError("Un rol líder requiere `codigo_base` explícito.")
     por_codigo = catalogo if isinstance(catalogo, Mapping) else {p.codigo: p for p in catalogo}
     base = codigo_base or rol_objetivo.codigo
     resultado: list[_PermisoBasico] = []
@@ -142,8 +166,8 @@ def validar_permisos_extra(
             raise DatosInvalidos(
                 {"permisos_extra": "Contiene permisos no otorgables para el rol indicado."},
                 mensaje=(
-                    f"El permiso extra '{codigo}' no es otorgable para el rol "
-                    f"'{rol_objetivo.codigo}'."
+                    "Alguno de los permisos adicionales seleccionados no está disponible "
+                    "para este rol."
                 ),
             )
         resultado.append(permiso)
