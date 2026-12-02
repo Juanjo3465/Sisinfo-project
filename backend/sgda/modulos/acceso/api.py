@@ -22,6 +22,7 @@ from sgda.modulos.acceso.esquemas import (
     AdminRestablecerEntrada,
     CuentaActualizarEntrada,
     CuentaContrasenaEntrada,
+    FiltrosCambiosUsuarios,
     FiltrosUsuarios,
     LoginEntrada,
     MotivoEntrada,
@@ -35,6 +36,7 @@ from sgda.modulos.acceso.esquemas import (
 router_auth = APIRouter(prefix="/auth", tags=["acceso"])
 router_cuenta = APIRouter(prefix="/cuenta", tags=["cuenta"])
 router_usuarios = APIRouter(prefix="/usuarios", tags=["usuarios"])
+router_roles = APIRouter(prefix="/roles", tags=["roles"])
 
 
 @router_auth.post("/login")
@@ -167,6 +169,15 @@ def listar_usuarios(
     return servicio.listar_usuarios(db, usuario, filtros)
 
 
+@router_usuarios.get("/cambios")
+def listar_cambios_usuarios(
+    filtros: Annotated[FiltrosCambiosUsuarios, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_cambios_usuarios(db, usuario, filtros)
+
+
 @router_usuarios.get("/{usuario_id}")
 def obtener_usuario(
     usuario_id: int,
@@ -253,7 +264,25 @@ def admin_restablecer_contrasena(
     return _hacer(db)
 
 
+@router_roles.get("")
+def listar_roles(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> list[dict]:
+    return servicio.listar_roles(db, usuario)
+
+
+@router_roles.get("/{rol_id}")
+def obtener_rol(
+    rol_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_rol_detalle(db, usuario, rol_id)
+
+
 router = APIRouter()
 router.include_router(router_auth)
 router.include_router(router_cuenta)
 router.include_router(router_usuarios)
+router.include_router(router_roles)

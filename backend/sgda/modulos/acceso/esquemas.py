@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sgda.core.paginacion import FiltrosBase
+from sgda.core.paginacion import FiltrosBase, RangoFechas
 
 
 class LoginEntrada(BaseModel):
@@ -103,3 +103,18 @@ class AdminRestablecerEntrada(BaseModel):
 
     modo: Literal["enlace", "temporal"]
     motivo: str = Field(min_length=3, max_length=255)
+
+
+class FiltrosCambiosUsuarios(FiltrosBase, RangoFechas):
+    accion: (
+        Literal[
+            "creacion",
+            "edicion",
+            "cambio_de_rol",
+            "cambio_de_permisos",
+            "desactivacion",
+            "reactivacion",
+            "restablecimiento",
+        ]
+        | None
+    ) = None
