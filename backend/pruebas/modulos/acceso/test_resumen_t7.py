@@ -1,0 +1,139 @@
+"""Pruebas del proveedor de resumen de Inicio para Admin TI [API 4], [guía P1 T7]."""
+
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from sgda.core.db import sesion_bd
+from sgda.core.errores import registrar_manejadores_error
+from sgda.core.modelos import ParametroSistema
+from sgda.core.seguridad import hash_contrasena
+from sgda.modulos.acceso.api import router as router_acceso
+from sgda.modulos.acceso.modelos import CambioUsuario, Rol, Usuario
+from sgda.modulos.inicio import servicio as inicio_servicio
+from sgda.modulos.inicio.api import router as router_inicio
+
+
+@pytest.fixture
+def app_panel_admin(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
+    monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
+    inicio_servicio.limpiar_registros()
+    from sgda.modulos.acceso import resumen
+
+    inicio_servicio.registrar_resumen("admin_ti", resumen.resumen_admin_ti)
+    clave = hash_contrasena("ClaveInicial123")
+    with fabrica_sesion_pruebas() as db:
+        r_admin = Rol(
+            codigo="admin_ti",
+            nombre="Administración TI",
+            es_lider=False,
+            descripcion="-",
+            alcance="-",
+            pantalla_inicio="/admin/inicio",
+        )
+        r_nut = Rol(
+            codigo="nutricion",
+            nombre="Nutrición",
+            es_lider=False,
+            descripcion="-",
+            alcance="-",
+            pantalla_inicio="/nutricion/programacion",
+        )
+        db.add_all([r_admin, r_nut])
+        db.flush()
+        db.add(
+            ParametroSistema(
+                clave="sesion_inactividad_min",
+                valor="10",
+                tipo="entero",
+                permiso_edicion="configuracion.editar_sesion",
+            )
+        )
+        ahora = datetime(2026, 6, 1)
+        u_admin = Usuario(
+            usuario="rgomez",
+            nombre_completo="Rafael Gómez",
+            documento="9101",
+            correo="rgomez@example.test",
+            rol_id=r_admin.id,
+            estado="activo",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=clave,
+            contrasena_cambiada_en=ahora,
+            debe_cambiar_contrasena=False,
+            creado_en=ahora,
+            version=1,
+        )
+        u_inactivo = Usuario(
+            usuario="mcastro",
+            nombre_completo="Mateo Castro",
+            documento="9102",
+            correo="mcastro@example.test",
+            rol_id=r_nut.id,
+            estado="activo",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=clave,
+            contrasena_cambiada_en=ahora,
+            debe_cambiar_contrasena=False,
+            ultimo_ingreso=ahora - timedelta(days=90),
+            creado_en=ahora,
+            version=1,
+        )
+        u_des = Usuario(
+            usuario="baja",
+            nombre_completo="Cuenta Desactivada",
+            documento="9103",
+            correo="baja@example.test",
+            rol_id=r_nut.id,
+            estado="desactivado",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=clave,
+            contrasena_cambiada_en=ahora,
+            debe_cambiar_contrasena=False,
+            creado_en=ahora,
+            version=1,
+        )
+        db.add_all([u_admin, u_inactivo, u_des])
+        db.flush()
+        db.add(
+            CambioUsuario(
+                usuario_id=u_des.id,
+                en=ahora,
+                accion="desactivacion",
+                detalle={"estado": "desactivado"},
+                motivo="Fin de contrato",
+                realizado_por=u_admin.id,
+            )
+        )
+        db.commit()
+
+    app = FastAPI()
+    registrar_manejadores_error(app)
+    app.include_router(router_acceso)
+    app.include_router(router_inicio)
+
+    def _db():
+        with fabrica_sesion_pruebas() as s:
+            yield s
+
+    app.dependency_overrides[sesion_bd] = _db
+    return app
+
+
+def test_panel_admin_ti_devuelve_bloques(app_panel_admin):
+    c = TestClient(app_panel_admin)
+    assert (
+        c.post("/auth/login", json={"usuario": "rgomez", "clave": "ClaveInicial123"}).status_code
+        == 200
+    )
+    r = c.get("/panel")
+    assert r.status_code == 200
+    bloques = {b["id"]: b for b in r.json()["bloques"]}
+    assert bloques["usuarios_activos"]["valor"] == "2"
+    assert bloques["usuarios_activos"]["detalle"] == "1 desactivados"
+    assert bloques["sin_actividad_30d"]["valor"] == "1"
+    assert bloques["ultimos_cambios"]["valor"] == "1"
