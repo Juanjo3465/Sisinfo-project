@@ -1,0 +1,99 @@
+.fondoPublico {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--espacio-24) var(--espacio-16);
+  background: var(--fondo-pagina);
+}
+
+.tarjetaPublica {
+  width: 100%;
+  max-width: 28rem;
+  background: var(--fondo-superficie);
+  border: var(--borde-1) solid var(--borde-linea);
+  border-radius: var(--radio-m, var(--espacio-12));
+  padding: var(--espacio-32) var(--espacio-24);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.cabeceraMarca {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+}
+
+.marca {
+  color: var(--texto-tinta-2);
+  margin: 0;
+}
+
+.tituloPublico {
+  margin: 0;
+  color: var(--texto-tinta);
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.accionesFormulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+  margin-top: var(--espacio-4);
+}
+
+.enlaceSecundario {
+  color: var(--borde-foco);
+  text-decoration: underline;
+  align-self: flex-start;
+}
+
+.requisitosLista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+}
+
+.requisitoItem {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  color: var(--texto-tinta-2);
+}
+
+.requisitoCumplido {
+  color: var(--estado-exito);
+}
+
+.rejillaFormulario {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espacio-16);
+}
+
+.filaAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-12);
+  align-items: center;
+  margin-top: var(--espacio-12);
+}
+
+@media (max-width: 768px) {
+  .tarjetaPublica {
+    padding: var(--espacio-24) var(--espacio-16);
+  }
+
+  .rejillaFormulario {
+    grid-template-columns: 1fr;
+  }
+}

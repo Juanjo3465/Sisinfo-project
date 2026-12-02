@@ -72,6 +72,47 @@ export const USUARIOS_SEMILLA = {
 export const manejadoresBase = [
   http.get('/api/v1/auth/me', () => HttpResponse.json(USUARIOS_SEMILLA.nutricion)),
 
+  http.get('/api/v1/cuenta', () =>
+    HttpResponse.json({
+      id: 1,
+      usuario: 'npardo',
+      nombre_completo: 'Natalia Pardo',
+      documento: 'D-1003',
+      correo: 'npardo@demo.local',
+      telefono: '310 555 0142',
+      cargo: 'Nutricionista clínica',
+      dependencia: 'Nutrición clínica',
+      rol: { codigo: 'nutricion_lider', nombre: 'Nutrición · líder' },
+      permisos: USUARIOS_SEMILLA.nutricion.permisos,
+      ultimo_ingreso: '2026-11-30T14:00:00',
+      contrasena_cambiada_en: '2026-11-01T10:00:00',
+      debe_cambiar_contrasena: false,
+      version: 1,
+    })
+  ),
+
+  http.patch('/api/v1/cuenta', async ({ request }) => {
+    const cuerpo = await request.json();
+    return HttpResponse.json({
+      id: 1,
+      usuario: 'npardo',
+      nombre_completo: 'Natalia Pardo',
+      documento: 'D-1003',
+      correo: cuerpo.correo,
+      telefono: cuerpo.telefono,
+      cargo: cuerpo.cargo,
+      dependencia: 'Nutrición clínica',
+      rol: { codigo: 'nutricion_lider', nombre: 'Nutrición · líder' },
+      permisos: USUARIOS_SEMILLA.nutricion.permisos,
+      ultimo_ingreso: '2026-11-30T14:00:00',
+      contrasena_cambiada_en: '2026-11-01T10:00:00',
+      debe_cambiar_contrasena: false,
+      version: (cuerpo.version ?? 1) + 1,
+    });
+  }),
+
+  http.patch('/api/v1/cuenta/contrasena', () => HttpResponse.json({ ok: true })),
+
   http.get('/api/v1/panel', () =>
     HttpResponse.json({
       bloques: [
