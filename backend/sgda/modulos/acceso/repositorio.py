@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 
-from sqlalchemy import Select, delete, func, or_, select, update
+from sqlalchemy import Select, and_, delete, func, or_, select, update
 from sqlalchemy.orm import Session, aliased
 
 from sgda.modulos.acceso.modelos import (
@@ -54,6 +55,14 @@ def obtener_usuario_por_nombre_o_correo(db: Session, identificador: str) -> Usua
 
 def obtener_rol_por_id(db: Session, rol_id: int) -> Rol | None:
     return db.get(Rol, rol_id)
+
+
+def obtener_roles_por_ids(db: Session, rol_ids: Iterable[int]) -> dict[int, Rol]:
+    ids = list(set(rol_ids))
+    if not ids:
+        return {}
+    roles = db.execute(select(Rol).where(Rol.id.in_(ids))).scalars().all()
+    return {r.id: r for r in roles}
 
 
 def obtener_rol_por_codigo(db: Session, codigo: str) -> Rol | None:
@@ -190,7 +199,7 @@ def consulta_usuarios(
     q: str | None = None,
     corte_inactividad: datetime | None = None,
 ) -> Select:
-    sentencia = select(Usuario)
+    sentencia = select(Usuario).where(Usuario.usuario != "sistema")
     if rol_ids_permitidos is not None:
         sentencia = sentencia.where(Usuario.rol_id.in_(rol_ids_permitidos))
     if rol_id_filtro is not None:
@@ -204,7 +213,13 @@ def consulta_usuarios(
         )
     if corte_inactividad is not None:
         sentencia = sentencia.where(
-            or_(Usuario.ultimo_ingreso.is_(None), Usuario.ultimo_ingreso < corte_inactividad)
+            or_(
+                and_(
+                    Usuario.ultimo_ingreso.is_(None),
+                    Usuario.creado_en < corte_inactividad,
+                ),
+                Usuario.ultimo_ingreso < corte_inactividad,
+            )
         )
     return sentencia.order_by(Usuario.nombre_completo.asc(), Usuario.id.asc())
 

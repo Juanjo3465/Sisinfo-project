@@ -183,6 +183,7 @@ Formato único:
 | `novedades_abiertas` | Aprobar con novedades abiertas |
 | `cambio_concurrente` | Otra persona guardó antes (PATCH) |
 | `contrasena_reutilizada`, `enlace_vencido` | Contraseñas |
+| `operacion_no_permitida` | Autodesactivación, autocambio de rol o intento de editar/desactivar/restablecer al usuario técnico `sistema` |
 
 Regla de los mensajes: dicen qué pasó, quién y cuándo si aplica, y qué puede hacer el usuario, con las palabras del glosario. Nunca códigos internos ni trazas.
 
@@ -959,7 +960,8 @@ Ejemplo de `GET /periodos/{id}` (extracto):
 - `creado_por` guarda quién creó la cuenta.
 - Todo cambio sobre una cuenta exige `motivo`, que queda en el historial (por ejemplo, "jrios.ext, caso 4521 de la mesa de ayuda").
 - Vocabulario: "creación de usuario" y "desactivación", nunca "alta" ni "baja".
-- Un usuario no se puede desactivar a sí mismo (409). Editar exige `version`.
+- Un usuario no se puede desactivar a sí mismo ni cambiar su propio rol (409 `operacion_no_permitida`). El usuario técnico `sistema` está protegido contra edición, desactivación y restablecimiento (409 `operacion_no_permitida`) y excluido de `GET /usuarios`. Editar exige `version`.
+- En `usuario_permiso` (`sgda_app` tiene `DELETE` explícito por ser tabla pivote sin borrado lógico), el historial de cambios queda registrado en `cambio_usuario` y `bitacora`.
 - Los roles y sus permisos se cargan con las semillas; no se editan en el MVP.
 
 ---

@@ -454,8 +454,7 @@ def listar_usuarios(db: Session, actor: UsuarioActual, filtros: FiltrosUsuarios)
         corte_inactividad=corte,
     )
     pagina = paginar(db, consulta, filtros)
-    roles_ids = {u.rol_id for u in pagina.elementos}
-    roles_por_id = {rid: r for rid in roles_ids if (r := repositorio.obtener_rol_por_id(db, rid))}
+    roles_por_id = repositorio.obtener_roles_por_ids(db, (u.rol_id for u in pagina.elementos))
     return {
         "elementos": [_serializar_usuario_resumen(u, roles_por_id) for u in pagina.elementos],
         "total": pagina.total,
@@ -615,6 +614,14 @@ def _registrar_cambio_y_bitacora(
     )
 
 
+def _exigir_usuario_gestionable(usuario: Usuario) -> None:
+    if usuario.usuario == "sistema":
+        raise Conflicto(
+            "No se puede modificar el usuario técnico del sistema.",
+            Codigos.OPERACION_NO_PERMITIDA,
+        )
+
+
 def editar_usuario(
     db: Session, actor: UsuarioActual, usuario_id: int, entrada: UsuarioEditarEntrada
 ) -> dict:
@@ -623,6 +630,7 @@ def editar_usuario(
     usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
     if usuario is None:
         raise NoEncontrado("Usuario no encontrado.")
+    _exigir_usuario_gestionable(usuario)
     if usuario.version != entrada.version:
         raise Conflicto(
             "Otra persona cambió este registro; recarga para ver sus cambios.",
@@ -650,16 +658,30 @@ def editar_usuario(
             {"rol": "El rol indicado no existe."},
             mensaje="El rol indicado no existe.",
         )
+    if actor.id == usuario.id and rol_nuevo.id != usuario.rol_id:
+        raise Conflicto(
+            "No puedes cambiar tu propio rol.",
+            Codigos.OPERACION_NO_PERMITIDA,
+        )
 
     permisos_actuales = repositorio.obtener_permisos_extra_usuario(db, usuario.id)
-    permisos_solicitados = (
-        entrada.permisos_extra if entrada.permisos_extra is not None else permisos_actuales
-    )
     rol_base = (
         repositorio.obtener_rol_por_id(db, rol_nuevo.rol_base_id) if rol_nuevo.rol_base_id else None
     )
     codigo_base = rol_base.codigo if rol_base else rol_nuevo.codigo
     catalogo = repositorio.catalogo_permisos(db)
+    if rol_nuevo.id != usuario.rol_id and entrada.permisos_extra is None:
+        permisos_solicitados = [
+            codigo
+            for codigo in permisos_actuales
+            if (perm := catalogo.get(codigo)) is not None
+            and perm.otorgable
+            and perm.rol_base_permitido == codigo_base
+        ]
+    else:
+        permisos_solicitados = (
+            entrada.permisos_extra if entrada.permisos_extra is not None else permisos_actuales
+        )
     permisos_objs = dominio.validar_permisos_extra(
         rol_nuevo, permisos_solicitados, catalogo, codigo_base=codigo_base
     )
@@ -746,16 +768,20 @@ def desactivar_usuario(db: Session, actor: UsuarioActual, usuario_id: int, motiv
     if usuario_id == actor.id:
         raise Conflicto(
             "No puedes desactivar tu propia cuenta.",
-            "operacion_no_permitida",
+            Codigos.OPERACION_NO_PERMITIDA,
         )
     usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
     if usuario is None:
         raise NoEncontrado("Usuario no encontrado.")
+    _exigir_usuario_gestionable(usuario)
+    if usuario.estado == "desactivado":
+        return _serializar_usuario_detalle(db, usuario)
     estado_anterior = usuario.estado
     usuario.estado = "desactivado"
-    repositorio.eliminar_sesiones_usuario(db, usuario.id)
-    db.flush()
     momento = ahora_utc().replace(tzinfo=None)
+    repositorio.eliminar_sesiones_usuario(db, usuario.id)
+    repositorio.invalidar_enlaces_activos_usuario(db, usuario.id, momento)
+    db.flush()
     _registrar_cambio_y_bitacora(
         db,
         actor,
@@ -776,6 +802,9 @@ def reactivar_usuario(db: Session, actor: UsuarioActual, usuario_id: int, motivo
     usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
     if usuario is None:
         raise NoEncontrado("Usuario no encontrado.")
+    _exigir_usuario_gestionable(usuario)
+    if usuario.estado == "activo":
+        return _serializar_usuario_detalle(db, usuario)
     estado_anterior = usuario.estado
     usuario.estado = "activo"
     db.flush()
@@ -802,6 +831,7 @@ def admin_restablecer_contrasena(
     usuario = repositorio.obtener_usuario_por_id_bloqueado(db, usuario_id)
     if usuario is None:
         raise NoEncontrado("Usuario no encontrado.")
+    _exigir_usuario_gestionable(usuario)
 
     ahora = ahora_utc()
     momento = ahora.replace(tzinfo=None)

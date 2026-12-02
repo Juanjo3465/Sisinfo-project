@@ -20,6 +20,10 @@ def _validar_correo(valor: str) -> str:
     return limpio
 
 
+def _strip_si_str(valor: object) -> object:
+    return valor.strip() if isinstance(valor, str) else valor
+
+
 class LoginEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -91,6 +95,18 @@ class UsuarioCrearEntrada(BaseModel):
     permisos_extra: list[str] = Field(default_factory=list)
     motivo: str = Field(min_length=3, max_length=255)
 
+    @field_validator("usuario", "nombre_completo", "documento", "rol", "motivo", mode="before")
+    @classmethod
+    def _limpiar_campos_crear(cls, v: object) -> object:
+        return _strip_si_str(v)
+
+    @field_validator("documento")
+    @classmethod
+    def _validar_documento(cls, v: str) -> str:
+        if "." in v or any(c.isspace() for c in v):
+            raise ValueError("El documento no puede contener espacios ni puntos.")
+        return v
+
     @field_validator("correo")
     @classmethod
     def _validar_correo_crear(cls, v: str) -> str:
@@ -113,6 +129,11 @@ class UsuarioEditarEntrada(BaseModel):
     version: int = Field(ge=1)
     motivo: str = Field(min_length=3, max_length=255)
 
+    @field_validator("nombre_completo", "rol", "motivo", mode="before")
+    @classmethod
+    def _limpiar_campos_editar(cls, v: object) -> object:
+        return _strip_si_str(v)
+
     @field_validator("correo")
     @classmethod
     def _validar_correo_editar(cls, v: str | None) -> str | None:
@@ -126,11 +147,21 @@ class MotivoEntrada(BaseModel):
 
     motivo: str = Field(min_length=3, max_length=255)
 
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar_motivo(cls, v: object) -> object:
+        return _strip_si_str(v)
+
 
 class MotivoOpcionalEntrada(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     motivo: str = Field(default="Reactivación de cuenta", min_length=3, max_length=255)
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar_motivo_opc(cls, v: object) -> object:
+        return _strip_si_str(v)
 
 
 class AdminRestablecerEntrada(BaseModel):
@@ -138,6 +169,11 @@ class AdminRestablecerEntrada(BaseModel):
 
     modo: Literal["enlace", "temporal"]
     motivo: str = Field(min_length=3, max_length=255)
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar_motivo_res(cls, v: object) -> object:
+        return _strip_si_str(v)
 
 
 class FiltrosCambiosUsuarios(FiltrosBase, RangoFechas):

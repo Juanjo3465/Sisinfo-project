@@ -62,5 +62,8 @@ GRANT DELETE ON `sgda`.`sesion` TO 'sgda_app'@'%';
 GRANT DELETE ON `sgda`.`clave_idempotencia` TO 'sgda_app'@'%';
 GRANT DELETE ON `sgda`.`trabajo` TO 'sgda_app'@'%';
 GRANT DELETE ON `sgda`.`evento_pendiente` TO 'sgda_app'@'%';
+-- Excepción P1: `usuario_permiso` es tabla pivote de permisos otorgables sin
+-- borrado lógico; el historial completo queda en `cambio_usuario` y `bitacora`.
+GRANT DELETE ON `sgda`.`usuario_permiso` TO 'sgda_app'@'%';
 
 FLUSH PRIVILEGES;

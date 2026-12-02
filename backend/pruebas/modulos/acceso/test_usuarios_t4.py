@@ -338,3 +338,51 @@ def test_explain_indices_consulta_usuarios(app_usuarios, fabrica_sesion_pruebas)
         nombres = {idx["Key_name"] for idx in indices}
         assert "rol_estado" in nombres
         assert "ultimo_ingreso" in nombres
+
+
+def test_validaciones_creacion_y_sin_actividad_excluye_recientes(
+    app_usuarios, fabrica_sesion_pruebas
+):
+    c_admin = TestClient(app_usuarios)
+    csrf_admin = _login(c_admin, "rgomez")
+
+    base = {
+        "usuario": "nuevo1",
+        "nombre_completo": "Usuario Nuevo",
+        "documento": "8001",
+        "correo": "nuevo1@example.test",
+        "rol": "nutricion",
+        "acceso_desde": "2026-01-01",
+        "motivo": "Ingreso válido",
+    }
+
+    # Motivo solo espacios -> 400
+    r_mot = c_admin.post(
+        "/usuarios",
+        headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": "prueba-val-motivo"},
+        json={**base, "motivo": "   "},
+    )
+    assert r_mot.status_code == 400
+    assert r_mot.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
+
+    # Documento con puntos -> 400
+    r_doc = c_admin.post(
+        "/usuarios",
+        headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": "prueba-val-doc"},
+        json={**base, "documento": "123.456.789"},
+    )
+    assert r_doc.status_code == 400
+    assert r_doc.json()["error"]["codigo"] == Codigos.DATOS_INVALIDOS
+
+    # Usuario recién creado (ultimo_ingreso=None, creado_en=hoy) NO sale en sin_actividad=30
+    r_ok = c_admin.post(
+        "/usuarios",
+        headers={"X-CSRF-Token": csrf_admin, "Idempotency-Key": "prueba-val-ok"},
+        json=base,
+    )
+    assert r_ok.status_code == 201
+
+    r_inact = c_admin.get("/usuarios", params={"sin_actividad": 30})
+    assert r_inact.status_code == 200
+    usuarios_inact = {u["usuario"] for u in r_inact.json()["elementos"]}
+    assert "nuevo1" not in usuarios_inact
