@@ -113,6 +113,12 @@ export const manejadoresBase = [
 
   http.patch('/api/v1/cuenta/contrasena', () => HttpResponse.json({ ok: true })),
 
+  http.get('/api/v1/configuracion', () =>
+    HttpResponse.json([
+      { clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 },
+    ])
+  ),
+
   http.get('/api/v1/panel', () =>
     HttpResponse.json({
       bloques: [
