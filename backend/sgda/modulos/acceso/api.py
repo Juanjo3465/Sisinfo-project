@@ -1,4 +1,4 @@
-"""Rutas de `acceso`: ingreso mínimo, salida y /auth/me [API 3], [D1]."""
+"""Rutas de `acceso`: autenticación, recuperación y Mi cuenta [API 3], [guía P1]."""
 
 from __future__ import annotations
 
@@ -18,15 +18,18 @@ from sgda.core.seguridad import (
 )
 from sgda.modulos.acceso import servicio
 from sgda.modulos.acceso.esquemas import (
+    CuentaActualizarEntrada,
+    CuentaContrasenaEntrada,
     LoginEntrada,
     RecuperarContrasenaEntrada,
     RestablecerContrasenaEntrada,
 )
 
-router = APIRouter(prefix="/auth", tags=["acceso"])
+router_auth = APIRouter(prefix="/auth", tags=["acceso"])
+router_cuenta = APIRouter(prefix="/cuenta", tags=["cuenta"])
 
 
-@router.post("/login")
+@router_auth.post("/login")
 def login(
     entrada: LoginEntrada,
     request: Request,
@@ -48,7 +51,7 @@ def login(
     }
 
 
-@router.post("/logout")
+@router_auth.post("/logout")
 def logout(
     respuesta: Response,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -66,12 +69,12 @@ def logout(
     return {"ok": True}
 
 
-@router.get("/me")
+@router_auth.get("/me")
 def me(usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
     return servicio.datos_me(usuario)
 
 
-@router.post("/recuperar-contrasena", status_code=202)
+@router_auth.post("/recuperar-contrasena", status_code=202)
 def recuperar_contrasena(
     entrada: RecuperarContrasenaEntrada,
     db: Annotated[Session, Depends(sesion_bd)],
@@ -84,7 +87,7 @@ def recuperar_contrasena(
     return {"mensaje": "Si la cuenta existe, enviamos un enlace al correo registrado."}
 
 
-@router.post("/restablecer-contrasena")
+@router_auth.post("/restablecer-contrasena")
 def restablecer_contrasena(
     entrada: RestablecerContrasenaEntrada,
     request: Request,
@@ -98,3 +101,55 @@ def restablecer_contrasena(
 
     _hacer(db)
     return {"ok": True}
+
+
+@router_cuenta.get("")
+def obtener_cuenta(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_cuenta(db, usuario)
+
+
+@router_cuenta.patch("")
+def actualizar_cuenta(
+    entrada: CuentaActualizarEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.actualizar_cuenta(
+            db,
+            usuario,
+            correo=entrada.correo,
+            telefono=entrada.telefono,
+            cargo=entrada.cargo,
+            version=entrada.version,
+        )
+
+    return _hacer(db)
+
+
+@router_cuenta.patch("/contrasena")
+def cambiar_contrasena(
+    entrada: CuentaContrasenaEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        servicio.cambiar_contrasena_propia(
+            db,
+            usuario,
+            contrasena_actual=entrada.contrasena_actual,
+            contrasena_nueva=entrada.contrasena_nueva,
+        )
+
+    _hacer(db)
+    return {"ok": True}
+
+
+router = APIRouter()
+router.include_router(router_auth)
+router.include_router(router_cuenta)
