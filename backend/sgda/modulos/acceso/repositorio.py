@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from sgda.modulos.acceso.modelos import (
     ContrasenaAnterior,
+    EnlaceRecuperacion,
     Permiso,
     Rol,
     RolPermiso,
@@ -20,6 +21,12 @@ from sgda.modulos.acceso.modelos import (
 
 def obtener_usuario_por_id(db: Session, usuario_id: int) -> Usuario | None:
     return db.get(Usuario, usuario_id)
+
+
+def obtener_usuario_por_id_bloqueado(db: Session, usuario_id: int) -> Usuario | None:
+    return db.execute(
+        select(Usuario).where(Usuario.id == usuario_id).with_for_update()
+    ).scalar_one_or_none()
 
 
 def obtener_usuario_por_nombre(db: Session, nombre: str) -> Usuario | None:
@@ -121,3 +128,30 @@ def registrar_contrasena_anterior(
     )
     if sobrantes:
         db.execute(delete(ContrasenaAnterior).where(ContrasenaAnterior.id.in_(sobrantes)))
+
+
+def crear_enlace_recuperacion(
+    db: Session,
+    usuario_id: int,
+    token_hash: bytes,
+    creado_en: datetime,
+    vence_en: datetime,
+) -> EnlaceRecuperacion:
+    enlace = EnlaceRecuperacion(
+        usuario_id=usuario_id,
+        token_hash=token_hash,
+        creado_en=creado_en,
+        vence_en=vence_en,
+        usado_en=None,
+    )
+    db.add(enlace)
+    db.flush()
+    return enlace
+
+
+def obtener_enlace_por_hash_bloqueado(db: Session, token_hash: bytes) -> EnlaceRecuperacion | None:
+    return db.execute(
+        select(EnlaceRecuperacion)
+        .where(EnlaceRecuperacion.token_hash == token_hash)
+        .with_for_update()
+    ).scalar_one_or_none()

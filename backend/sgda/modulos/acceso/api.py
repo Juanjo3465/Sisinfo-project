@@ -17,7 +17,11 @@ from sgda.core.seguridad import (
     usuario_actual,
 )
 from sgda.modulos.acceso import servicio
-from sgda.modulos.acceso.esquemas import LoginEntrada
+from sgda.modulos.acceso.esquemas import (
+    LoginEntrada,
+    RecuperarContrasenaEntrada,
+    RestablecerContrasenaEntrada,
+)
 
 router = APIRouter(prefix="/auth", tags=["acceso"])
 
@@ -65,3 +69,32 @@ def logout(
 @router.get("/me")
 def me(usuario: Annotated[UsuarioActual, Depends(usuario_actual)]) -> dict:
     return servicio.datos_me(usuario)
+
+
+@router.post("/recuperar-contrasena", status_code=202)
+def recuperar_contrasena(
+    entrada: RecuperarContrasenaEntrada,
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        servicio.solicitar_recuperacion(db, entrada.correo_o_usuario)
+
+    _hacer(db)
+    return {"mensaje": "Si la cuenta existe, enviamos un enlace al correo registrado."}
+
+
+@router.post("/restablecer-contrasena")
+def restablecer_contrasena(
+    entrada: RestablecerContrasenaEntrada,
+    request: Request,
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    ip = request.client.host if request.client else ""
+
+    @caso_de_uso
+    def _hacer(db: Session):
+        servicio.restablecer_contrasena(db, entrada.token, entrada.contrasena_nueva, ip=ip)
+
+    _hacer(db)
+    return {"ok": True}
