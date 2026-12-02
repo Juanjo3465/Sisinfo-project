@@ -71,6 +71,6 @@ React + Vite en el navegador; Nginx; backend en Python con FastAPI como monolito
 | Lo que falta confirmar | `docs/supuestos-por-confirmar.md` |
 | Guía de tu paquete | `docs/guias/paquetes/` |
 | Pantallas y reglas de diseño | Figma (Sisinfo project) y `docs/prototipo/` |
-| Paquetes, reparto y orden de trabajo | Plan del MVP: https://claude.ai/artifact/1gpUa2yHV8nYrEH8i7fBff |
+| Paquetes, reparto y orden de trabajo | `docs/plan-construccion-mvp.md` |
 
 Si dos documentos no coinciden, manda el más reciente y lo que respondió el cliente. Si ninguno lo dice, **no inventes una regla de negocio: pregunta**.

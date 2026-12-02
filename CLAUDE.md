@@ -17,7 +17,7 @@ Cada documento tiene un rol distinto. **Los tres grandes (LT, API, MD) NO se lee
 | ADR | Decisiones de arquitectura | `docs/adr/` | Las 6 decisiones base (stack, sesión, MinIO, trabajos, avisos, módulos) con sus alternativas descartadas. | Por archivo |
 | SUP | Supuestos por confirmar | `docs/supuestos-por-confirmar.md` | Lo que falta confirmar con el cliente (S-01…S-37). | Medio |
 | PROTO | Kit del prototipo | `docs/prototipo/` | Fichas de pantalla, convenciones de Figma y móvil. | Por archivo |
-| PLAN | Plan de construcción | https://claude.ai/artifact/1gpUa2yHV8nYrEH8i7fBff | Paquetes, reparto, dependencias, orden. | Externo |
+| PLAN | Plan de construcción | `docs/plan-construccion-mvp.md` | Paquetes, reparto, dependencias, orden. | Medio |
 
 **Orden de autoridad cuando algo no cuadra:** respuestas del cliente y supuestos (DT, SUP) → MD (tablas y reglas) → API (contrato) → LT (cómo se programa) → PLAN. Entre dos versiones del mismo tema, manda la más reciente.
 
