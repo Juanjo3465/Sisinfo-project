@@ -1,8 +1,7 @@
-"""Servicio de `acceso`: sesión mínima, ingreso y /auth/me [API 3], [D1].
+"""Servicio de `acceso`: sesión, ingreso y /auth/me [API 3], [D1], [guía P1].
 
-B1 deja lo mínimo (D1); P1 lo extiende (recuperación, Mi cuenta, usuarios). No
-importa `auditoria` (mismo nivel): los eventos de seguridad pasan por el hook de
-`core.seguridad`.
+No importa `auditoria` (mismo nivel): los eventos de seguridad pasan por el hook de
+`core.seguridad` y la bitácora por `core.bitacora`.
 """
 
 from __future__ import annotations
@@ -10,11 +9,9 @@ from __future__ import annotations
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from sgda.core.configuracion import Parametros, valor
-from sgda.core.errores import Codigos, ErrorDominio
 from sgda.core.seguridad import INGRESO_FALLIDO as _INGRESO_FALLIDO
 from sgda.core.seguridad import (
     UsuarioActual,
@@ -26,54 +23,37 @@ from sgda.core.seguridad import (
     verificar,
 )
 from sgda.core.tiempo import ahora_utc, fecha_local
-from sgda.modulos.acceso.modelos import Permiso, Rol, RolPermiso, Sesion, Usuario, UsuarioPermiso
+from sgda.modulos.acceso import dominio, repositorio
+from sgda.modulos.acceso.dominio import (
+    SESIONES_CONCURRENTES,
+    VENCIMIENTO_MAX_SESION,
+    CredencialesInvalidas,
+    CuentaDesactivada,
+)
+from sgda.modulos.acceso.modelos import Sesion, Usuario
 
 # Hash de referencia para igualar el tiempo cuando el usuario no existe (evita
 # distinguir "usuario inexistente" de "contraseña incorrecta" por el tiempo).
 _HASH_FALSO = hash_contrasena("referencia-de-tiempo")
 
-VENCIMIENTO_MAX = timedelta(hours=12)
+VENCIMIENTO_MAX = VENCIMIENTO_MAX_SESION
 
-
-class CredencialesInvalidas(ErrorDominio):
-    http = 401
-    codigo = Codigos.CREDENCIALES_INVALIDAS
-
-    def __init__(self) -> None:
-        super().__init__("Usuario o contraseña incorrectos.")
-
-
-class CuentaDesactivada(ErrorDominio):
-    http = 403
-    codigo = Codigos.CUENTA_DESACTIVADA
-
-    def __init__(self) -> None:
-        super().__init__("La cuenta está desactivada o fuera de su vigencia de acceso.")
-
-
-def _permisos(db: Session, rol_id: int, usuario_id: int) -> set[str]:
-    del_rol = db.execute(
-        select(Permiso.codigo)
-        .join(RolPermiso, RolPermiso.permiso_id == Permiso.id)
-        .where(RolPermiso.rol_id == rol_id)
-    )
-    del_usuario = db.execute(
-        select(Permiso.codigo)
-        .join(UsuarioPermiso, UsuarioPermiso.permiso_id == Permiso.id)
-        .where(UsuarioPermiso.usuario_id == usuario_id)
-    )
-    return {r[0] for r in del_rol} | {r[0] for r in del_usuario}
-
-
-def _acceso_vigente(usuario: Usuario, hoy) -> bool:
-    if usuario.estado != "activo" or usuario.acceso_desde > hoy:
-        return False
-    return usuario.acceso_hasta is None or usuario.acceso_hasta >= hoy
+__all__ = [
+    "CredencialesInvalidas",
+    "CuentaDesactivada",
+    "VENCIMIENTO_MAX",
+    "autenticar",
+    "cerrar_sesion",
+    "crear_sesion",
+    "datos_me",
+    "resolver_sesion",
+]
 
 
 def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> UsuarioActual:
-    rol = db.get(Rol, usuario.rol_id)
-    rol_base = db.get(Rol, rol.rol_base_id) if rol.rol_base_id else None
+    rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    rol_base = repositorio.obtener_rol_por_id(db, rol.rol_base_id) if rol.rol_base_id else None
+    permisos = repositorio.obtener_permisos_usuario(db, usuario.rol_id, usuario.id)
     return UsuarioActual(
         id=usuario.id,
         usuario=usuario.usuario,
@@ -81,7 +61,7 @@ def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> Usuar
         rol=rol.codigo,
         rol_base=rol_base.codigo if rol_base else None,
         es_lider=rol.es_lider,
-        permisos=frozenset(_permisos(db, usuario.rol_id, usuario.id)),
+        permisos=frozenset(permisos),
         sesion_id=sesion.id,
         pantalla_inicio=rol.pantalla_inicio,
         debe_cambiar_contrasena=usuario.debe_cambiar_contrasena,
@@ -93,14 +73,14 @@ def resolver_sesion(db: Session, token_hash: bytes, ahora) -> UsuarioActual | No
     """Busca la sesión por su hash y la valida (12 h, inactividad, cuenta vigente).
     Actualiza `ultima_actividad_en` solo si pasó más de un minuto."""
     momento = ahora.replace(tzinfo=None)  # UTC sin zona, como en la base
-    sesion = db.execute(select(Sesion).where(Sesion.token_hash == token_hash)).scalar_one_or_none()
+    sesion = repositorio.obtener_sesion_por_hash(db, token_hash)
     if sesion is None or sesion.vence_en <= momento:
         return None
     inactividad = valor(db, Parametros.SESION_INACTIVIDAD_MIN)
     if sesion.ultima_actividad_en + timedelta(minutes=inactividad) <= momento:
         return None
-    usuario = db.get(Usuario, sesion.usuario_id)
-    if usuario is None or not _acceso_vigente(usuario, fecha_local(ahora)):
+    usuario = repositorio.obtener_usuario_por_id(db, sesion.usuario_id)
+    if usuario is None or not dominio.esta_en_vigencia(usuario, fecha_local(ahora)):
         return None
     if sesion.ultima_actividad_en + timedelta(minutes=1) <= momento:
         sesion.ultima_actividad_en = momento
@@ -109,11 +89,14 @@ def resolver_sesion(db: Session, token_hash: bytes, ahora) -> UsuarioActual | No
 
 def crear_sesion(db: Session, usuario_id: int, ip: str) -> tuple[str, str]:
     """Crea una sesión nueva (32 bytes aleatorios para sesión y CSRF); guarda solo
-    los hashes y devuelve los valores para las cookies."""
+    los hashes y devuelve los valores para las cookies [SUP S-39]."""
+    if not SESIONES_CONCURRENTES:
+        repositorio.eliminar_sesiones_usuario(db, usuario_id)
     sesion_valor = secrets.token_urlsafe(32)
     csrf_valor = secrets.token_urlsafe(32)
     momento = ahora_utc().replace(tzinfo=None)
-    db.add(
+    repositorio.agregar_sesion(
+        db,
         Sesion(
             token_hash=hash_token(sesion_valor),
             csrf_hash=hash_token(csrf_valor),
@@ -122,16 +105,16 @@ def crear_sesion(db: Session, usuario_id: int, ip: str) -> tuple[str, str]:
             ultima_actividad_en=momento,
             vence_en=momento + VENCIMIENTO_MAX,
             ip=ip,
-        )
+        ),
     )
     return sesion_valor, csrf_valor
 
 
 def autenticar(db: Session, nombre: str, clave: str, ip: str) -> tuple[Usuario, str, str]:
-    """Ingreso mínimo [API 3]: mismo 401 para usuario o contraseña; 403 si la cuenta
-    no está vigente; ingreso fallido a la bitácora; rehash si cambiaron los
-    parámetros. Devuelve (usuario, valor_sesion, valor_csrf)."""
-    usuario = db.execute(select(Usuario).where(Usuario.usuario == nombre)).scalar_one_or_none()
+    """Ingreso [API 3]: mismo 401 para usuario o contraseña; 403 si la cuenta no
+    está vigente; ingreso fallido a la bitácora; rehash si cambiaron los parámetros.
+    Devuelve (usuario, valor_sesion, valor_csrf)."""
+    usuario = repositorio.obtener_usuario_por_nombre(db, nombre)
     if usuario is None:
         verificar(_HASH_FALSO, clave)  # iguala el tiempo
         # Sin usuario_id ni el texto escrito (podría ser una contraseña): solo IP.
@@ -140,8 +123,7 @@ def autenticar(db: Session, nombre: str, clave: str, ip: str) -> tuple[Usuario, 
     if not verificar(usuario.contrasena_hash, clave):
         notificar_evento_seguridad(None, _INGRESO_FALLIDO, ip=ip)
         raise CredencialesInvalidas()
-    if not _acceso_vigente(usuario, fecha_local(ahora_utc())):
-        raise CuentaDesactivada()
+    dominio.exigir_vigencia(usuario, fecha_local(ahora_utc()))
     if necesita_rehash(usuario.contrasena_hash):
         usuario.contrasena_hash = hash_contrasena(clave)
     usuario.ultimo_ingreso = ahora_utc().replace(tzinfo=None)
@@ -151,7 +133,7 @@ def autenticar(db: Session, nombre: str, clave: str, ip: str) -> tuple[Usuario, 
 
 def cerrar_sesion(db: Session, sesion_id: int) -> None:
     # `sesion` es tabla técnica: se puede borrar (salir la elimina de inmediato).
-    db.execute(delete(Sesion).where(Sesion.id == sesion_id))
+    repositorio.eliminar_sesion(db, sesion_id)
 
 
 def datos_me(usuario: UsuarioActual) -> dict:
