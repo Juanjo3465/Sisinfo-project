@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from sgda.core.db import caso_de_uso, sesion_bd
+from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import (
     CIERRE_SESION,
     UsuarioActual,
@@ -20,13 +21,16 @@ from sgda.modulos.acceso import servicio
 from sgda.modulos.acceso.esquemas import (
     CuentaActualizarEntrada,
     CuentaContrasenaEntrada,
+    FiltrosUsuarios,
     LoginEntrada,
     RecuperarContrasenaEntrada,
     RestablecerContrasenaEntrada,
+    UsuarioCrearEntrada,
 )
 
 router_auth = APIRouter(prefix="/auth", tags=["acceso"])
 router_cuenta = APIRouter(prefix="/cuenta", tags=["cuenta"])
+router_usuarios = APIRouter(prefix="/usuarios", tags=["usuarios"])
 
 
 @router_auth.post("/login")
@@ -150,6 +154,39 @@ def cambiar_contrasena(
     return {"ok": True}
 
 
+@router_usuarios.get("")
+def listar_usuarios(
+    filtros: Annotated[FiltrosUsuarios, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_usuarios(db, usuario, filtros)
+
+
+@router_usuarios.get("/{usuario_id}")
+def obtener_usuario(
+    usuario_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_usuario_detalle(db, usuario, usuario_id)
+
+
+@router_usuarios.post("", status_code=201)
+@con_idempotencia
+def crear_usuario(
+    entrada: UsuarioCrearEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.crear_usuario(db, usuario, entrada)
+
+    return _hacer(db)
+
+
 router = APIRouter()
 router.include_router(router_auth)
 router.include_router(router_cuenta)
+router.include_router(router_usuarios)

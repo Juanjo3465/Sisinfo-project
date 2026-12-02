@@ -14,9 +14,13 @@ from sqlalchemy.orm import Session
 
 from sgda.core import bitacora, eventos
 from sgda.core.configuracion import Parametros, valor
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado, SinPermiso
 from sgda.core.eventos import Evento
+from sgda.core.paginacion import Pagina, paginar
 from sgda.core.seguridad import INGRESO_FALLIDO as _INGRESO_FALLIDO
+from sgda.core.seguridad import (
+    PERMISO_NEGADO as _PERMISO_NEGADO,
+)
 from sgda.core.seguridad import (
     UsuarioActual,
     hash_contrasena,
@@ -37,7 +41,8 @@ from sgda.modulos.acceso.dominio import (
     CuentaDesactivada,
     EnlaceVencido,
 )
-from sgda.modulos.acceso.modelos import Sesion, Usuario
+from sgda.modulos.acceso.esquemas import FiltrosUsuarios, UsuarioCrearEntrada
+from sgda.modulos.acceso.modelos import Rol, Sesion, Usuario
 
 # Hash de referencia para igualar el tiempo cuando el usuario no existe (evita
 # distinguir "usuario inexistente" de "contraseña incorrecta" por el tiempo).
@@ -54,8 +59,11 @@ __all__ = [
     "cambiar_contrasena_propia",
     "cerrar_sesion",
     "crear_sesion",
+    "crear_usuario",
     "datos_me",
+    "listar_usuarios",
     "obtener_cuenta",
+    "obtener_usuario_detalle",
     "resolver_sesion",
     "restablecer_contrasena",
     "solicitar_recuperacion",
@@ -343,6 +351,263 @@ def cambiar_contrasena_propia(
         antes={"debe_cambiar_contrasena": estaba_forzado},
         despues={"debe_cambiar_contrasena": False, "cambio_propio": True},
     )
+
+
+def _exigir_gestion_usuarios(actor: UsuarioActual) -> bool:
+    """Devuelve True si tiene `usuarios.administrar`, False si solo `usuarios.crear_de_su_rol`."""
+    if "usuarios.administrar" in actor.permisos:
+        return True
+    if "usuarios.crear_de_su_rol" in actor.permisos:
+        return False
+    notificar_evento_seguridad(actor, _PERMISO_NEGADO)
+    raise SinPermiso()
+
+
+def _rol_ids_familia(db: Session, actor: UsuarioActual) -> list[int]:
+    codigo_base = actor.rol_base or actor.rol
+    return [r.id for r in repositorio.obtener_roles_por_familia(db, codigo_base)]
+
+
+def _serializar_usuario_resumen(usuario: Usuario, roles_por_id: dict[int, Rol]) -> dict:
+    rol = roles_por_id.get(usuario.rol_id)
+    return {
+        "id": usuario.id,
+        "usuario": usuario.usuario,
+        "nombre_completo": usuario.nombre_completo,
+        "documento": usuario.documento,
+        "correo": usuario.correo,
+        "rol": {"id": rol.id, "codigo": rol.codigo, "nombre": rol.nombre} if rol else None,
+        "dependencia": usuario.dependencia,
+        "estado": usuario.estado,
+        "acceso_desde": usuario.acceso_desde.isoformat(),
+        "acceso_hasta": usuario.acceso_hasta.isoformat() if usuario.acceso_hasta else None,
+        "ultimo_ingreso": (usuario.ultimo_ingreso.isoformat() if usuario.ultimo_ingreso else None),
+        "version": usuario.version,
+    }
+
+
+def _serializar_usuario_detalle(db: Session, usuario: Usuario) -> dict:
+    rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    permisos_rol = repositorio.obtener_permisos_rol(db, usuario.rol_id)
+    permisos_extra = repositorio.obtener_permisos_extra_usuario(db, usuario.id)
+    cambios = repositorio.ultimos_cambios_usuario(db, usuario.id)
+    return {
+        "id": usuario.id,
+        "usuario": usuario.usuario,
+        "nombre_completo": usuario.nombre_completo,
+        "documento": usuario.documento,
+        "correo": usuario.correo,
+        "telefono": usuario.telefono,
+        "cargo": usuario.cargo,
+        "dependencia": usuario.dependencia,
+        "rol": (
+            {
+                "id": rol.id,
+                "codigo": rol.codigo,
+                "nombre": rol.nombre,
+                "es_lider": rol.es_lider,
+            }
+            if rol
+            else None
+        ),
+        "estado": usuario.estado,
+        "acceso_desde": usuario.acceso_desde.isoformat(),
+        "acceso_hasta": usuario.acceso_hasta.isoformat() if usuario.acceso_hasta else None,
+        "permisos_rol": permisos_rol,
+        "permisos_extra": permisos_extra,
+        "ultimo_ingreso": (usuario.ultimo_ingreso.isoformat() if usuario.ultimo_ingreso else None),
+        "contrasena_cambiada_en": usuario.contrasena_cambiada_en.isoformat(),
+        "debe_cambiar_contrasena": usuario.debe_cambiar_contrasena,
+        "creado_en": usuario.creado_en.isoformat(),
+        "version": usuario.version,
+        "ultimos_cambios": [
+            {
+                "id": c.id,
+                "en": c.en.isoformat(),
+                "accion": c.accion,
+                "detalle": c.detalle,
+                "motivo": c.motivo,
+                "realizado_por": c.realizado_por,
+            }
+            for c in cambios
+        ],
+    }
+
+
+def listar_usuarios(db: Session, actor: UsuarioActual, filtros: FiltrosUsuarios) -> dict:
+    """Lista paginada de usuarios con filtros y alcance por rol [API 15]."""
+    es_admin = _exigir_gestion_usuarios(actor)
+    rol_ids_permitidos = None if es_admin else _rol_ids_familia(db, actor)
+
+    rol_id_filtro = None
+    if filtros.rol:
+        rol_obj = repositorio.obtener_rol_por_codigo(db, filtros.rol.strip())
+        if rol_obj is None or (
+            rol_ids_permitidos is not None and rol_obj.id not in rol_ids_permitidos
+        ):
+            return Pagina(
+                elementos=[], total=0, pagina=filtros.pagina, tamano=filtros.tamano
+            ).model_dump()
+        rol_id_filtro = rol_obj.id
+
+    corte = (
+        ahora_utc().replace(tzinfo=None) - timedelta(days=filtros.sin_actividad)
+        if filtros.sin_actividad is not None
+        else None
+    )
+    consulta = repositorio.consulta_usuarios(
+        rol_ids_permitidos=rol_ids_permitidos,
+        rol_id_filtro=rol_id_filtro,
+        estado=filtros.estado,
+        q=filtros.q,
+        corte_inactividad=corte,
+    )
+    pagina = paginar(db, consulta, filtros)
+    roles_ids = {u.rol_id for u in pagina.elementos}
+    roles_por_id = {rid: r for rid in roles_ids if (r := repositorio.obtener_rol_por_id(db, rid))}
+    return {
+        "elementos": [_serializar_usuario_resumen(u, roles_por_id) for u in pagina.elementos],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+def obtener_usuario_detalle(db: Session, actor: UsuarioActual, usuario_id: int) -> dict:
+    """Detalle de un usuario dentro del alcance del actor [API 15]."""
+    es_admin = _exigir_gestion_usuarios(actor)
+    usuario = repositorio.obtener_usuario_por_id(db, usuario_id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    if not es_admin and usuario.rol_id not in _rol_ids_familia(db, actor):
+        raise NoEncontrado("Usuario no encontrado.")
+    return _serializar_usuario_detalle(db, usuario)
+
+
+def crear_usuario(db: Session, actor: UsuarioActual, entrada: UsuarioCrearEntrada) -> dict:
+    """Crea un usuario nuevo (`admin_ti` o líder para su rol general) [API 15], [D2]."""
+    es_admin = _exigir_gestion_usuarios(actor)
+    if entrada.acceso_hasta is not None and entrada.acceso_hasta < entrada.acceso_desde:
+        raise DatosInvalidos(
+            {
+                "acceso_hasta": (
+                    "La fecha 'acceso_hasta' debe ser posterior o igual a 'acceso_desde'."
+                )
+            },
+            mensaje="La vigencia de acceso no es válida.",
+        )
+
+    rol_obj = repositorio.obtener_rol_por_codigo(db, entrada.rol.strip())
+    if rol_obj is None:
+        raise DatosInvalidos(
+            {"rol": "El rol indicado no existe."},
+            mensaje="El rol indicado no existe.",
+        )
+
+    if not es_admin:
+        codigo_base_actor = actor.rol_base or actor.rol
+        if rol_obj.es_lider or rol_obj.codigo != codigo_base_actor:
+            notificar_evento_seguridad(actor, _PERMISO_NEGADO)
+            raise SinPermiso("Un líder solo puede crear usuarios de su rol general.")
+
+    usuario_norm = entrada.usuario.strip()
+    documento_norm = entrada.documento.strip()
+    if repositorio.obtener_usuario_por_nombre(db, usuario_norm) is not None:
+        raise Conflicto(
+            "Ya existe un usuario con ese nombre de usuario.",
+            Codigos.YA_EXISTE,
+            campos={"usuario": "Ya está registrado."},
+        )
+    if repositorio.obtener_usuario_por_documento(db, documento_norm) is not None:
+        raise Conflicto(
+            "Ya existe un usuario con ese número de documento.",
+            Codigos.YA_EXISTE,
+            campos={"documento": "Ya está registrado."},
+        )
+
+    rol_base = (
+        repositorio.obtener_rol_por_id(db, rol_obj.rol_base_id) if rol_obj.rol_base_id else None
+    )
+    codigo_base = rol_base.codigo if rol_base else rol_obj.codigo
+    catalogo = repositorio.catalogo_permisos(db)
+    permisos_objs = dominio.validar_permisos_extra(
+        rol_obj, entrada.permisos_extra, catalogo, codigo_base=codigo_base
+    )
+
+    ahora = ahora_utc()
+    momento = ahora.replace(tzinfo=None)
+    nuevo = Usuario(
+        usuario=usuario_norm,
+        nombre_completo=entrada.nombre_completo.strip(),
+        documento=documento_norm,
+        correo=entrada.correo.strip(),
+        telefono=entrada.telefono.strip() if entrada.telefono else None,
+        cargo=entrada.cargo.strip() if entrada.cargo else None,
+        rol_id=rol_obj.id,
+        dependencia=entrada.dependencia.strip() if entrada.dependencia else None,
+        estado="activo",
+        acceso_desde=entrada.acceso_desde,
+        acceso_hasta=entrada.acceso_hasta,
+        contrasena_hash=hash_contrasena(secrets.token_urlsafe(32)),
+        contrasena_cambiada_en=momento,
+        debe_cambiar_contrasena=True,
+        creado_por=actor.id,
+        creado_en=momento,
+        version=1,
+    )
+    db.add(nuevo)
+    db.flush()
+
+    if permisos_objs:
+        repositorio.asignar_permisos_extra(
+            db,
+            nuevo.id,
+            [p.id for p in permisos_objs],
+            otorgado_por=actor.id,
+            otorgado_en=momento,
+        )
+
+    token_plano = secrets.token_urlsafe(32)
+    enlace = repositorio.crear_enlace_recuperacion(
+        db,
+        usuario_id=nuevo.id,
+        token_hash=hash_token(token_plano),
+        creado_en=momento,
+        vence_en=momento + timedelta(minutes=MINUTOS_VIGENCIA_ENLACE),
+    )
+    _tokens_enlace_pendientes[enlace.id] = token_plano
+
+    motivo_limpio = entrada.motivo.strip()
+    detalle_despues = {
+        "usuario": nuevo.usuario,
+        "rol": rol_obj.codigo,
+        "estado": nuevo.estado,
+        "permisos_extra": sorted(p.codigo for p in permisos_objs),
+    }
+    repositorio.registrar_cambio_usuario(
+        db,
+        usuario_id=nuevo.id,
+        en=momento,
+        accion="creacion",
+        detalle={"despues": detalle_despues},
+        motivo=motivo_limpio,
+        realizado_por=actor.id,
+    )
+    bitacora.registrar(
+        db,
+        actor,
+        "crear",
+        tabla="usuario",
+        registro_id=nuevo.id,
+        despues=detalle_despues,
+    )
+    eventos.publicar(
+        db,
+        Evento.USUARIO_CREADO,
+        {"usuario_id": nuevo.id, "enlace_id": enlace.id},
+    )
+    db.flush()
+    return _serializar_usuario_detalle(db, nuevo)
 
 
 def datos_me(usuario: UsuarioActual) -> dict:

@@ -4,10 +4,11 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import delete, or_, select
+from sqlalchemy import Select, delete, or_, select
 from sqlalchemy.orm import Session
 
 from sgda.modulos.acceso.modelos import (
+    CambioUsuario,
     ContrasenaAnterior,
     EnlaceRecuperacion,
     Permiso,
@@ -155,3 +156,119 @@ def obtener_enlace_por_hash_bloqueado(db: Session, token_hash: bytes) -> EnlaceR
         .where(EnlaceRecuperacion.token_hash == token_hash)
         .with_for_update()
     ).scalar_one_or_none()
+
+
+def obtener_usuario_por_documento(db: Session, documento: str) -> Usuario | None:
+    return db.execute(select(Usuario).where(Usuario.documento == documento)).scalar_one_or_none()
+
+
+def obtener_roles_por_familia(db: Session, codigo_base: str) -> list[Rol]:
+    base = obtener_rol_por_codigo(db, codigo_base)
+    if base is None:
+        return []
+    return list(
+        db.execute(select(Rol).where(or_(Rol.id == base.id, Rol.rol_base_id == base.id)))
+        .scalars()
+        .all()
+    )
+
+
+def consulta_usuarios(
+    *,
+    rol_ids_permitidos: list[int] | None = None,
+    rol_id_filtro: int | None = None,
+    estado: str | None = None,
+    q: str | None = None,
+    corte_inactividad: datetime | None = None,
+) -> Select:
+    sentencia = select(Usuario)
+    if rol_ids_permitidos is not None:
+        sentencia = sentencia.where(Usuario.rol_id.in_(rol_ids_permitidos))
+    if rol_id_filtro is not None:
+        sentencia = sentencia.where(Usuario.rol_id == rol_id_filtro)
+    if estado is not None:
+        sentencia = sentencia.where(Usuario.estado == estado)
+    if q:
+        patron = f"%{q.strip()}%"
+        sentencia = sentencia.where(
+            or_(Usuario.nombre_completo.ilike(patron), Usuario.usuario.ilike(patron))
+        )
+    if corte_inactividad is not None:
+        sentencia = sentencia.where(
+            or_(Usuario.ultimo_ingreso.is_(None), Usuario.ultimo_ingreso < corte_inactividad)
+        )
+    return sentencia.order_by(Usuario.nombre_completo.asc(), Usuario.id.asc())
+
+
+def obtener_permisos_rol(db: Session, rol_id: int) -> list[str]:
+    filas = db.execute(
+        select(Permiso.codigo)
+        .join(RolPermiso, RolPermiso.permiso_id == Permiso.id)
+        .where(RolPermiso.rol_id == rol_id)
+        .order_by(Permiso.codigo.asc())
+    ).scalars()
+    return list(filas)
+
+
+def obtener_permisos_extra_usuario(db: Session, usuario_id: int) -> list[str]:
+    filas = db.execute(
+        select(Permiso.codigo)
+        .join(UsuarioPermiso, UsuarioPermiso.permiso_id == Permiso.id)
+        .where(UsuarioPermiso.usuario_id == usuario_id)
+        .order_by(Permiso.codigo.asc())
+    ).scalars()
+    return list(filas)
+
+
+def asignar_permisos_extra(
+    db: Session,
+    usuario_id: int,
+    permiso_ids: list[int],
+    otorgado_por: int,
+    otorgado_en: datetime,
+) -> None:
+    for pid in permiso_ids:
+        db.add(
+            UsuarioPermiso(
+                usuario_id=usuario_id,
+                permiso_id=pid,
+                otorgado_por=otorgado_por,
+                otorgado_en=otorgado_en,
+            )
+        )
+
+
+def registrar_cambio_usuario(
+    db: Session,
+    *,
+    usuario_id: int,
+    en: datetime,
+    accion: str,
+    detalle: dict | None,
+    motivo: str,
+    realizado_por: int,
+) -> CambioUsuario:
+    cambio = CambioUsuario(
+        usuario_id=usuario_id,
+        en=en,
+        accion=accion,
+        detalle=detalle,
+        motivo=motivo,
+        realizado_por=realizado_por,
+    )
+    db.add(cambio)
+    db.flush()
+    return cambio
+
+
+def ultimos_cambios_usuario(db: Session, usuario_id: int, limite: int = 10) -> list[CambioUsuario]:
+    return list(
+        db.execute(
+            select(CambioUsuario)
+            .where(CambioUsuario.usuario_id == usuario_id)
+            .order_by(CambioUsuario.en.desc(), CambioUsuario.id.desc())
+            .limit(limite)
+        )
+        .scalars()
+        .all()
+    )
