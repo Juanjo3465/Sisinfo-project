@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from sgda.core import bitacora, eventos
 from sgda.core.configuracion import Parametros, valor
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.eventos import Evento
 from sgda.core.seguridad import INGRESO_FALLIDO as _INGRESO_FALLIDO
 from sgda.core.seguridad import (
@@ -48,10 +49,13 @@ __all__ = [
     "CredencialesInvalidas",
     "CuentaDesactivada",
     "VENCIMIENTO_MAX",
+    "actualizar_cuenta",
     "autenticar",
+    "cambiar_contrasena_propia",
     "cerrar_sesion",
     "crear_sesion",
     "datos_me",
+    "obtener_cuenta",
     "resolver_sesion",
     "restablecer_contrasena",
     "solicitar_recuperacion",
@@ -216,6 +220,128 @@ def restablecer_contrasena(
         registro_id=usuario.id,
         antes={"debe_cambiar_contrasena": estaba_forzado},
         despues={"debe_cambiar_contrasena": False, "restablecimiento": True},
+    )
+
+
+def _serializar_cuenta(db: Session, usuario: Usuario, permisos: set[str]) -> dict:
+    rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    return {
+        "id": usuario.id,
+        "usuario": usuario.usuario,
+        "nombre_completo": usuario.nombre_completo,
+        "documento": usuario.documento,
+        "correo": usuario.correo,
+        "telefono": usuario.telefono,
+        "cargo": usuario.cargo,
+        "dependencia": usuario.dependencia,
+        "rol": {"codigo": rol.codigo, "nombre": rol.nombre} if rol else None,
+        "permisos": sorted(permisos),
+        "ultimo_ingreso": (usuario.ultimo_ingreso.isoformat() if usuario.ultimo_ingreso else None),
+        "contrasena_cambiada_en": usuario.contrasena_cambiada_en.isoformat(),
+        "debe_cambiar_contrasena": usuario.debe_cambiar_contrasena,
+        "version": usuario.version,
+    }
+
+
+def obtener_cuenta(db: Session, actor: UsuarioActual) -> dict:
+    """Datos de Mi cuenta del usuario conectado [API 3]."""
+    usuario = repositorio.obtener_usuario_por_id(db, actor.id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    return _serializar_cuenta(db, usuario, set(actor.permisos))
+
+
+def actualizar_cuenta(
+    db: Session,
+    actor: UsuarioActual,
+    *,
+    correo: str,
+    telefono: str | None,
+    cargo: str | None,
+    version: int,
+) -> dict:
+    """Edita correo, teléfono y cargo del usuario conectado con control de versión."""
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, actor.id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    if usuario.version != version:
+        raise Conflicto(
+            "Otra persona cambió este registro; recarga para ver sus cambios.",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+    correo_limpio = correo.strip()
+    telefono_limpio = telefono.strip() if telefono else None
+    cargo_limpio = cargo.strip() if cargo else None
+
+    antes = {
+        "correo": usuario.correo,
+        "telefono": usuario.telefono,
+        "cargo": usuario.cargo,
+    }
+    despues = {
+        "correo": correo_limpio,
+        "telefono": telefono_limpio,
+        "cargo": cargo_limpio,
+    }
+    cambios_antes = {k: v for k, v in antes.items() if despues[k] != v}
+    cambios_despues = {k: despues[k] for k in cambios_antes}
+    if cambios_despues:
+        usuario.correo = correo_limpio
+        usuario.telefono = telefono_limpio
+        usuario.cargo = cargo_limpio
+        db.flush()
+        bitacora.registrar(
+            db,
+            actor,
+            "modificar",
+            tabla="usuario",
+            registro_id=usuario.id,
+            antes=cambios_antes,
+            despues=cambios_despues,
+        )
+    return _serializar_cuenta(db, usuario, set(actor.permisos))
+
+
+def cambiar_contrasena_propia(
+    db: Session,
+    actor: UsuarioActual,
+    *,
+    contrasena_actual: str,
+    contrasena_nueva: str,
+) -> None:
+    """Cambia la contraseña del usuario conectado y cierra las demás sesiones [API 3], [S-39]."""
+    usuario = repositorio.obtener_usuario_por_id_bloqueado(db, actor.id)
+    if usuario is None:
+        raise NoEncontrado("Usuario no encontrado.")
+    if not verificar(usuario.contrasena_hash, contrasena_actual):
+        raise DatosInvalidos(
+            {"contrasena_actual": "La contraseña actual no es correcta."},
+            mensaje="La contraseña actual no es correcta.",
+        )
+    dominio.validar_politica_contrasena(contrasena_nueva, campo="contrasena_nueva")
+    anteriores = repositorio.ultimas_contrasenas(db, usuario.id, MAX_CONTRASENAS_ANTERIORES)
+    dominio.verificar_no_reutilizada(contrasena_nueva, [usuario.contrasena_hash, *anteriores])
+    momento = ahora_utc().replace(tzinfo=None)
+    repositorio.registrar_contrasena_anterior(
+        db,
+        usuario.id,
+        usuario.contrasena_hash,
+        momento,
+        mantener=MAX_CONTRASENAS_ANTERIORES,
+    )
+    estaba_forzado = usuario.debe_cambiar_contrasena
+    usuario.contrasena_hash = hash_contrasena(contrasena_nueva)
+    usuario.contrasena_cambiada_en = momento
+    usuario.debe_cambiar_contrasena = False
+    repositorio.eliminar_sesiones_usuario(db, usuario.id, excepto_sesion_id=actor.sesion_id)
+    bitacora.registrar(
+        db,
+        actor,
+        "modificar",
+        tabla="usuario",
+        registro_id=usuario.id,
+        antes={"debe_cambiar_contrasena": estaba_forzado},
+        despues={"debe_cambiar_contrasena": False, "cambio_propio": True},
     )
 
 

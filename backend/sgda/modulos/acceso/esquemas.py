@@ -23,3 +23,19 @@ class RestablecerContrasenaEntrada(BaseModel):
 
     token: str = Field(min_length=1, max_length=255)
     contrasena_nueva: str = Field(min_length=1, max_length=255)
+
+
+class CuentaActualizarEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    correo: str = Field(min_length=3, max_length=120)
+    telefono: str | None = Field(default=None, max_length=20)
+    cargo: str | None = Field(default=None, max_length=80)
+    version: int = Field(ge=1)
+
+
+class CuentaContrasenaEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    contrasena_actual: str = Field(min_length=1, max_length=255)
+    contrasena_nueva: str = Field(min_length=1, max_length=255)
