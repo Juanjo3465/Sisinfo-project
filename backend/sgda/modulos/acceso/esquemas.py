@@ -67,3 +67,39 @@ class UsuarioCrearEntrada(BaseModel):
     acceso_hasta: date | None = None
     permisos_extra: list[str] = Field(default_factory=list)
     motivo: str = Field(min_length=3, max_length=255)
+
+
+class UsuarioEditarEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre_completo: str | None = Field(default=None, min_length=2, max_length=120)
+    correo: str | None = Field(default=None, min_length=3, max_length=120)
+    telefono: str | None = Field(default=None, max_length=20)
+    cargo: str | None = Field(default=None, max_length=80)
+    dependencia: str | None = Field(default=None, max_length=80)
+    rol: str | None = Field(default=None, min_length=1, max_length=30)
+    acceso_desde: date | None = None
+    acceso_hasta: date | None = None
+    limpiar_acceso_hasta: bool = False
+    permisos_extra: list[str] | None = None
+    version: int = Field(ge=1)
+    motivo: str = Field(min_length=3, max_length=255)
+
+
+class MotivoEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: str = Field(min_length=3, max_length=255)
+
+
+class MotivoOpcionalEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: str = Field(default="Reactivación de cuenta", min_length=3, max_length=255)
+
+
+class AdminRestablecerEntrada(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    modo: Literal["enlace", "temporal"]
+    motivo: str = Field(min_length=3, max_length=255)

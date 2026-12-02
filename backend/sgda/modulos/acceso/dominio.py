@@ -6,6 +6,8 @@ vigencia de acceso, permisos extra otorgables y parámetros de supuestos.
 
 from __future__ import annotations
 
+import secrets
+import string
 from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from typing import Protocol
@@ -146,3 +148,20 @@ def validar_permisos_extra(
             )
         resultado.append(permiso)
     return resultado
+
+
+def generar_contrasena_temporal(longitud: int = 16) -> str:
+    """Genera una contraseña temporal aleatoria que cumple la política [D2]."""
+    tam = max(longitud, LONGITUD_MIN_CONTRASENA)
+    mayus = string.ascii_uppercase
+    minus = string.ascii_lowercase
+    digs = string.digits
+    todos = mayus + minus + digs
+    chars = [
+        secrets.choice(mayus),
+        secrets.choice(minus),
+        secrets.choice(digs),
+        *[secrets.choice(todos) for _ in range(tam - 3)],
+    ]
+    secrets.SystemRandom().shuffle(chars)
+    return "".join(chars)

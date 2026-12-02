@@ -14,7 +14,27 @@ def enviar_correo_recuperacion(db, datos: dict) -> None:
     usuario = repositorio.obtener_usuario_por_id(db, datos["usuario_id"])
     if usuario is None:
         return
-    token_plano = servicio.consumir_token_enlace_pendiente(datos["enlace_id"])
+    if datos.get("es_temporal"):
+        clave_temp = servicio.consumir_clave_temporal_pendiente(usuario.id)
+        cuerpo = (
+            f"Hola {usuario.nombre_completo},\n\n"
+            "Administración TI restableció tu contraseña en el SGDA.\n"
+            + (
+                f"Tu contraseña temporal (debes cambiarla al ingresar): {clave_temp}\n"
+                if clave_temp
+                else "Usa la contraseña temporal asignada y cámbiala al ingresar.\n"
+            )
+        )
+        correo_servicio.enviar(
+            destinatario=usuario.correo,
+            asunto="SGDA · Contraseña temporal",
+            cuerpo=cuerpo,
+        )
+        return
+    enlace_id = datos.get("enlace_id")
+    token_plano = (
+        servicio.consumir_token_enlace_pendiente(enlace_id) if enlace_id is not None else None
+    )
     base = ajustes.origen_publico.rstrip("/")
     if token_plano:
         enlace = f"{base}/restablecer-contrasena?token={token_plano}"
