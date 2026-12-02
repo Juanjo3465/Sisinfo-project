@@ -98,6 +98,7 @@ def consumir_clave_temporal_pendiente(usuario_id: int) -> str | None:
 
 def _como_usuario_actual(db: Session, usuario: Usuario, sesion: Sesion) -> UsuarioActual:
     rol = repositorio.obtener_rol_por_id(db, usuario.rol_id)
+    assert rol is not None, f"Rol {usuario.rol_id} inexistente para usuario {usuario.id}"
     rol_base = repositorio.obtener_rol_por_id(db, rol.rol_base_id) if rol.rol_base_id else None
     permisos = repositorio.obtener_permisos_usuario(db, usuario.rol_id, usuario.id)
     return UsuarioActual(
@@ -222,14 +223,10 @@ def restablecer_contrasena(
     dominio.exigir_vigencia(usuario, fecha_local(ahora))
     dominio.validar_politica_contrasena(contrasena_nueva, campo="contrasena_nueva")
     anteriores = repositorio.ultimas_contrasenas(db, usuario.id, MAX_CONTRASENAS_ANTERIORES)
-    dominio.verificar_no_reutilizada(contrasena_nueva, [usuario.contrasena_hash, *anteriores])
-    repositorio.registrar_contrasena_anterior(
-        db,
-        usuario.id,
-        usuario.contrasena_hash,
-        momento,
-        mantener=MAX_CONTRASENAS_ANTERIORES,
+    dominio.verificar_no_reutilizada(
+        contrasena_nueva, anteriores, hash_actual=usuario.contrasena_hash
     )
+    repositorio.registrar_contrasena_anterior(db, usuario.id, usuario.contrasena_hash, momento)
     estaba_forzado = usuario.debe_cambiar_contrasena
     usuario.contrasena_hash = hash_contrasena(contrasena_nueva)
     usuario.contrasena_cambiada_en = momento
@@ -346,15 +343,11 @@ def cambiar_contrasena_propia(
         )
     dominio.validar_politica_contrasena(contrasena_nueva, campo="contrasena_nueva")
     anteriores = repositorio.ultimas_contrasenas(db, usuario.id, MAX_CONTRASENAS_ANTERIORES)
-    dominio.verificar_no_reutilizada(contrasena_nueva, [usuario.contrasena_hash, *anteriores])
-    momento = ahora_utc().replace(tzinfo=None)
-    repositorio.registrar_contrasena_anterior(
-        db,
-        usuario.id,
-        usuario.contrasena_hash,
-        momento,
-        mantener=MAX_CONTRASENAS_ANTERIORES,
+    dominio.verificar_no_reutilizada(
+        contrasena_nueva, anteriores, hash_actual=usuario.contrasena_hash
     )
+    momento = ahora_utc().replace(tzinfo=None)
+    repositorio.registrar_contrasena_anterior(db, usuario.id, usuario.contrasena_hash, momento)
     estaba_forzado = usuario.debe_cambiar_contrasena
     usuario.contrasena_hash = hash_contrasena(contrasena_nueva)
     usuario.contrasena_cambiada_en = momento
@@ -505,15 +498,7 @@ def obtener_usuario_detalle(db: Session, actor: UsuarioActual, usuario_id: int) 
 def crear_usuario(db: Session, actor: UsuarioActual, entrada: UsuarioCrearEntrada) -> dict:
     """Crea un usuario nuevo (`admin_ti` o líder para su rol general) [API 15], [D2]."""
     es_admin = _exigir_gestion_usuarios(actor)
-    if entrada.acceso_hasta is not None and entrada.acceso_hasta < entrada.acceso_desde:
-        raise DatosInvalidos(
-            {
-                "acceso_hasta": (
-                    "La fecha 'acceso_hasta' debe ser posterior o igual a 'acceso_desde'."
-                )
-            },
-            mensaje="La vigencia de acceso no es válida.",
-        )
+    dominio.validar_rango_vigencia(entrada.acceso_desde, entrada.acceso_hasta)
 
     rol_obj = repositorio.obtener_rol_por_codigo(db, entrada.rol.strip())
     if rol_obj is None:
@@ -682,15 +667,7 @@ def editar_usuario(
     else:
         nuevo_hasta = usuario.acceso_hasta
 
-    if nuevo_hasta is not None and nuevo_hasta < nuevo_desde:
-        raise DatosInvalidos(
-            {
-                "acceso_hasta": (
-                    "La fecha 'acceso_hasta' debe ser posterior o igual a 'acceso_desde'."
-                )
-            },
-            mensaje="La vigencia de acceso no es válida.",
-        )
+    dominio.validar_rango_vigencia(nuevo_desde, nuevo_hasta)
 
     rol_actual = repositorio.obtener_rol_por_id(db, usuario.rol_id)
     rol_nuevo = (
@@ -877,13 +854,7 @@ def admin_restablecer_contrasena(
         )
     else:
         clave_temp = dominio.generar_contrasena_temporal()
-        repositorio.registrar_contrasena_anterior(
-            db,
-            usuario.id,
-            usuario.contrasena_hash,
-            momento,
-            mantener=MAX_CONTRASENAS_ANTERIORES,
-        )
+        repositorio.registrar_contrasena_anterior(db, usuario.id, usuario.contrasena_hash, momento)
         usuario.contrasena_hash = hash_contrasena(clave_temp)
         usuario.contrasena_cambiada_en = momento
         usuario.debe_cambiar_contrasena = True

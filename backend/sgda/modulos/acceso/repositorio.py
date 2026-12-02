@@ -35,11 +35,21 @@ def obtener_usuario_por_nombre(db: Session, nombre: str) -> Usuario | None:
 
 
 def obtener_usuario_por_nombre_o_correo(db: Session, identificador: str) -> Usuario | None:
-    return db.execute(
-        select(Usuario).where(
-            or_(Usuario.usuario == identificador, Usuario.correo == identificador)
+    por_usuario = obtener_usuario_por_nombre(db, identificador)
+    if por_usuario is not None:
+        return por_usuario
+    # `correo` no es UNIQUE: solo se toma cuando hay exactamente una cuenta activa.
+    por_correo = (
+        db.execute(
+            select(Usuario)
+            .where(Usuario.correo == identificador, Usuario.estado == "activo")
+            .order_by(Usuario.id.asc())
+            .limit(2)
         )
-    ).scalar_one_or_none()
+        .scalars()
+        .all()
+    )
+    return por_correo[0] if len(por_correo) == 1 else None
 
 
 def obtener_rol_por_id(db: Session, rol_id: int) -> Rol | None:
@@ -106,9 +116,9 @@ def registrar_contrasena_anterior(
     usuario_id: int,
     contrasena_hash: str,
     usada_hasta: datetime,
-    *,
-    mantener: int = 5,
 ) -> None:
+    # Nunca se hace DELETE sobre `contrasena_anterior` [guía P1 #12];
+    # `ultimas_contrasenas(..., limite=5)` acota la lectura a las últimas 5.
     db.add(
         ContrasenaAnterior(
             usuario_id=usuario_id,
@@ -117,18 +127,6 @@ def registrar_contrasena_anterior(
         )
     )
     db.flush()
-    sobrantes = (
-        db.execute(
-            select(ContrasenaAnterior.id)
-            .where(ContrasenaAnterior.usuario_id == usuario_id)
-            .order_by(ContrasenaAnterior.usada_hasta.desc(), ContrasenaAnterior.id.desc())
-            .offset(mantener)
-        )
-        .scalars()
-        .all()
-    )
-    if sobrantes:
-        db.execute(delete(ContrasenaAnterior).where(ContrasenaAnterior.id.in_(sobrantes)))
 
 
 def crear_enlace_recuperacion(

@@ -13,7 +13,8 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, DatosInvalidos, registrar_manejadores_error
 from sgda.core.modelos import ParametroSistema
 from sgda.core.seguridad import hash_contrasena
-from sgda.modulos.acceso import dominio
+from sgda.core.tiempo import ahora_utc, fecha_local
+from sgda.modulos.acceso import dominio, repositorio
 from sgda.modulos.acceso.api import router
 from sgda.modulos.acceso.dominio import (
     ContrasenaReutilizada,
@@ -23,9 +24,10 @@ from sgda.modulos.acceso.dominio import (
     exigir_vigencia,
     validar_permisos_extra,
     validar_politica_contrasena,
+    validar_rango_vigencia,
     verificar_no_reutilizada,
 )
-from sgda.modulos.acceso.modelos import Permiso, Rol, Usuario
+from sgda.modulos.acceso.modelos import ContrasenaAnterior, Permiso, Rol, Sesion, Usuario
 
 
 @dataclass
@@ -172,7 +174,7 @@ def app_acceso(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
                 permiso_edicion="configuracion.editar_sesion",
             )
         )
-        hoy = date.today()
+        hoy = fecha_local(ahora_utc())
         db.add_all(
             [
                 Usuario(
@@ -274,3 +276,146 @@ def test_login_rechaza_fuera_de_vigencia(app_acceso):
         r = c.post("/auth/login", json={"usuario": usuario, "clave": "ClaveValida123"})
         assert r.status_code == 403
         assert r.json()["error"]["codigo"] == Codigos.CUENTA_DESACTIVADA
+
+
+def test_politica_contrasena_maximo_y_digito_ascii():
+    assert "como máximo 128 caracteres" in errores_politica_contrasena("Ab1" + "x" * 126)
+    # Dígito Unicode no ASCII (p. ej. ² ) no cuenta como dígito válido
+    assert "al menos un número" in errores_politica_contrasena("ClaveSeguraSinNum²")
+
+
+def test_verificar_no_reutilizada_con_hash_actual():
+    hash_actual = hash_contrasena("ClaveActual123")
+    anteriores = [hash_contrasena(f"ClaveAnterior{i}") for i in range(1, 5)]
+    with pytest.raises(ContrasenaReutilizada):
+        verificar_no_reutilizada("ClaveActual123", anteriores, hash_actual=hash_actual)
+
+
+def test_validar_rango_vigencia():
+    validar_rango_vigencia(date(2026, 1, 1), None)
+    validar_rango_vigencia(date(2026, 1, 1), date(2026, 1, 1))
+    with pytest.raises(DatosInvalidos):
+        validar_rango_vigencia(date(2026, 2, 1), date(2026, 1, 1))
+
+
+def test_validar_permisos_extra_exige_codigo_base_en_lider():
+    @dataclass
+    class _RolLiderFake:
+        codigo: str
+        es_lider: bool = True
+
+    catalogo = [_PermisoFake("dietas.cancelar", otorgable=True, rol_base_permitido="nutricion")]
+    with pytest.raises(ValueError, match="codigo_base"):
+        validar_permisos_extra(_RolLiderFake("nutricion_lider"), ["dietas.cancelar"], catalogo)
+
+
+def test_repositorio_acceso_directo(app_acceso, fabrica_sesion_pruebas):
+    from sqlalchemy import select
+
+    with fabrica_sesion_pruebas() as db:
+        u = repositorio.obtener_usuario_por_nombre(db, "vigente")
+        assert u is not None
+
+        # 1) registrar_contrasena_anterior nunca ejecuta DELETE; ultimas_contrasenas devuelve 5
+        base = datetime(2026, 1, 1)
+        for i in range(1, 8):
+            repositorio.registrar_contrasena_anterior(
+                db, u.id, f"hash-{i}", base + timedelta(days=i)
+            )
+        db.flush()
+        todas = (
+            db.execute(select(ContrasenaAnterior).where(ContrasenaAnterior.usuario_id == u.id))
+            .scalars()
+            .all()
+        )
+        assert len(todas) == 7
+        ultimas = repositorio.ultimas_contrasenas(db, u.id, limite=5)
+        assert ultimas == ["hash-7", "hash-6", "hash-5", "hash-4", "hash-3"]
+
+        # 2) obtener_usuario_por_nombre_o_correo con correo duplicado no lanza 500
+        rol = repositorio.obtener_rol_por_codigo(db, "nutricion")
+        db.add_all(
+            [
+                Usuario(
+                    usuario="dup_inactivo",
+                    nombre_completo="Dup Inactivo",
+                    documento="3098",
+                    correo="compartido@example.test",
+                    rol_id=rol.id,
+                    estado="desactivado",
+                    acceso_desde=date(2020, 1, 1),
+                    contrasena_hash="x",
+                    contrasena_cambiada_en=base,
+                    debe_cambiar_contrasena=False,
+                    creado_en=base,
+                    version=1,
+                ),
+                Usuario(
+                    usuario="dup_activo_1",
+                    nombre_completo="Dup Activo Uno",
+                    documento="3099",
+                    correo="compartido@example.test",
+                    rol_id=rol.id,
+                    estado="activo",
+                    acceso_desde=date(2020, 1, 1),
+                    contrasena_hash="x",
+                    contrasena_cambiada_en=base,
+                    debe_cambiar_contrasena=False,
+                    creado_en=base,
+                    version=1,
+                ),
+            ]
+        )
+        db.flush()
+        # Con 1 activo y 1 desactivado -> resuelve el activo
+        encontrado = repositorio.obtener_usuario_por_nombre_o_correo(db, "compartido@example.test")
+        assert encontrado is not None and encontrado.usuario == "dup_activo_1"
+
+        # Con 2 activos compartiendo correo -> devuelve None sin MultipleResultsFound
+        db.add(
+            Usuario(
+                usuario="dup_activo_2",
+                nombre_completo="Dup Activo Dos",
+                documento="3100",
+                correo="compartido@example.test",
+                rol_id=rol.id,
+                estado="activo",
+                acceso_desde=date(2020, 1, 1),
+                contrasena_hash="x",
+                contrasena_cambiada_en=base,
+                debe_cambiar_contrasena=False,
+                creado_en=base,
+                version=1,
+            )
+        )
+        db.flush()
+        assert (
+            repositorio.obtener_usuario_por_nombre_o_correo(db, "compartido@example.test") is None
+        )
+
+        # 3) eliminar_sesiones_usuario con y sin excepto_sesion_id
+        s1 = Sesion(
+            token_hash=b"1" * 32,
+            csrf_hash=b"a" * 32,
+            usuario_id=u.id,
+            creada_en=base,
+            ultima_actividad_en=base,
+            vence_en=base + timedelta(hours=12),
+            ip="127.0.0.1",
+        )
+        s2 = Sesion(
+            token_hash=b"2" * 32,
+            csrf_hash=b"b" * 32,
+            usuario_id=u.id,
+            creada_en=base,
+            ultima_actividad_en=base,
+            vence_en=base + timedelta(hours=12),
+            ip="127.0.0.1",
+        )
+        db.add_all([s1, s2])
+        db.flush()
+        repositorio.eliminar_sesiones_usuario(db, u.id, excepto_sesion_id=s1.id)
+        restantes = db.execute(select(Sesion).where(Sesion.usuario_id == u.id)).scalars().all()
+        assert [s.id for s in restantes] == [s1.id]
+        repositorio.eliminar_sesiones_usuario(db, u.id)
+        assert db.execute(select(Sesion).where(Sesion.usuario_id == u.id)).scalars().all() == []
