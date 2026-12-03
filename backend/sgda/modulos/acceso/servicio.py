@@ -887,9 +887,7 @@ def listar_cambios_usuarios(
     ids_usuarios = {c.usuario_id for c in pagina.elementos} | {
         c.realizado_por for c in pagina.elementos
     }
-    usuarios_por_id = {
-        uid: u for uid in ids_usuarios if (u := repositorio.obtener_usuario_por_id(db, uid))
-    }
+    usuarios_por_id = repositorio.obtener_usuarios_por_ids(db, ids_usuarios)
 
     def _ref_usuario(uid: int) -> dict | None:
         u = usuarios_por_id.get(uid)
@@ -921,9 +919,10 @@ def listar_roles(db: Session, actor: UsuarioActual) -> list[dict]:
     exigir_permiso(actor, "roles.consultar")
     roles = repositorio.listar_roles(db)
     conteos = repositorio.conteo_usuarios_activos_por_rol(db)
+    permisos_por_rol = repositorio.permisos_detallados_por_rol(db)
     resultado = []
     for rol in roles:
-        permisos = repositorio.permisos_detallados_de_rol(db, rol.id)
+        permisos = permisos_por_rol.get(rol.id, [])
         resultado.append(
             {
                 "id": rol.id,

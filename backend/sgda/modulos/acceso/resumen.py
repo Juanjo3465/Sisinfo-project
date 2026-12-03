@@ -8,49 +8,38 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from sgda.core.tiempo import ahora_utc
-from sgda.modulos.acceso.modelos import CambioUsuario, Usuario
+from sgda.modulos.acceso import repositorio
 from sgda.modulos.inicio import servicio as inicio
+
+_ETIQUETAS_ACCION = {
+    "creacion": "Creación de usuario",
+    "edicion": "Edición",
+    "cambio_de_rol": "Cambio de rol",
+    "cambio_de_permisos": "Cambio de permisos",
+    "desactivacion": "Desactivación",
+    "reactivacion": "Reactivación",
+    "restablecimiento": "Restablecimiento de contraseña",
+}
 
 
 def resumen_admin_ti(db: Session, _usuario) -> list[dict]:
     """Bloques de resumen para el panel de Administración TI [D3]."""
-    activos = int(db.scalar(select(func.count(Usuario.id)).where(Usuario.estado == "activo")) or 0)
-    desactivados = int(
-        db.scalar(
-            select(func.count(Usuario.id)).where(
-                Usuario.estado == "desactivado", Usuario.usuario != "sistema"
-            )
-        )
-        or 0
-    )
+    activos = repositorio.contar_usuarios_por_estado(db, "activo")
+    desactivados = repositorio.contar_usuarios_por_estado(db, "desactivado")
     corte_30d = ahora_utc().replace(tzinfo=None) - timedelta(days=30)
-    sin_actividad = int(
-        db.scalar(
-            select(func.count(Usuario.id)).where(
-                Usuario.estado == "activo",
-                or_(Usuario.ultimo_ingreso.is_(None), Usuario.ultimo_ingreso < corte_30d),
-            )
-        )
-        or 0
-    )
-    ultimos_5 = (
-        db.execute(
-            select(CambioUsuario)
-            .order_by(CambioUsuario.en.desc(), CambioUsuario.id.desc())
-            .limit(5)
-        )
-        .scalars()
-        .all()
-    )
-    ultimo_detalle = (
-        f"Último: {ultimos_5[0].accion} ({ultimos_5[0].motivo[:40]})"
-        if ultimos_5
-        else "Sin cambios recientes"
-    )
+    sin_actividad = repositorio.contar_usuarios_sin_actividad(db, corte_30d)
+    ultimos_5 = repositorio.ultimos_cambios_globales(db, 5)
+    if ultimos_5:
+        ultimo = ultimos_5[0]
+        etiqueta = _ETIQUETAS_ACCION.get(ultimo.accion, ultimo.accion)
+        motivo = ultimo.motivo.strip()
+        motivo_corto = f"{motivo[:40]}…" if len(motivo) > 40 else motivo
+        ultimo_detalle = f"Último: {etiqueta} ({motivo_corto})"
+    else:
+        ultimo_detalle = "Sin cambios recientes"
     return [
         {
             "id": "usuarios_activos",

@@ -318,6 +318,8 @@ Técnica: se depura al vencer.
 | `motivo` | VARCHAR(255) | | Obligatorio |
 | `realizado_por` | INT | | FK `usuario` |
 
+Índice: `(en)` para consultas paginadas de historial por rango de fechas (`GET /usuarios/cambios`).
+
 ### `enlace_recuperacion` y `contrasena_anterior`
 
 | Tabla | Columnas |

@@ -12,6 +12,7 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.modelos import ParametroSistema
 from sgda.core.seguridad import hash_contrasena
+from sgda.core.tiempo import ahora_utc
 from sgda.modulos.acceso.api import router as router_acceso
 from sgda.modulos.acceso.modelos import CambioUsuario, Rol, Usuario
 from sgda.modulos.inicio import servicio as inicio_servicio
@@ -97,7 +98,37 @@ def app_panel_admin(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             creado_en=ahora,
             version=1,
         )
-        db.add_all([u_admin, u_inactivo, u_des])
+        u_reciente = Usuario(
+            usuario="reciente",
+            nombre_completo="Usuario Reciente",
+            documento="9104",
+            correo="reciente@example.test",
+            rol_id=r_nut.id,
+            estado="activo",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=clave,
+            contrasena_cambiada_en=ahora,
+            debe_cambiar_contrasena=False,
+            ultimo_ingreso=None,
+            creado_en=ahora_utc().replace(tzinfo=None),
+            version=1,
+        )
+        u_sistema = Usuario(
+            usuario="sistema",
+            nombre_completo="Sistema SGDA",
+            documento="0",
+            correo="sistema@example.test",
+            rol_id=r_admin.id,
+            estado="activo",
+            acceso_desde=date(2020, 1, 1),
+            contrasena_hash=clave,
+            contrasena_cambiada_en=ahora,
+            debe_cambiar_contrasena=False,
+            ultimo_ingreso=None,
+            creado_en=ahora - timedelta(days=90),
+            version=1,
+        )
+        db.add_all([u_admin, u_inactivo, u_des, u_reciente, u_sistema])
         db.flush()
         db.add(
             CambioUsuario(
@@ -121,7 +152,10 @@ def app_panel_admin(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             yield s
 
     app.dependency_overrides[sesion_bd] = _db
-    return app
+    try:
+        yield app
+    finally:
+        inicio_servicio.limpiar_registros()
 
 
 def test_panel_admin_ti_devuelve_bloques(app_panel_admin):
@@ -133,7 +167,8 @@ def test_panel_admin_ti_devuelve_bloques(app_panel_admin):
     r = c.get("/panel")
     assert r.status_code == 200
     bloques = {b["id"]: b for b in r.json()["bloques"]}
-    assert bloques["usuarios_activos"]["valor"] == "2"
+    assert bloques["usuarios_activos"]["valor"] == "3"
     assert bloques["usuarios_activos"]["detalle"] == "1 desactivados"
     assert bloques["sin_actividad_30d"]["valor"] == "1"
     assert bloques["ultimos_cambios"]["valor"] == "1"
+    assert bloques["ultimos_cambios"]["detalle"] == "Último: Desactivación (Fin de contrato)"

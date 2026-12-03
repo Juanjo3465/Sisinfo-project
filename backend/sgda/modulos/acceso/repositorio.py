@@ -25,6 +25,14 @@ def obtener_usuario_por_id(db: Session, usuario_id: int) -> Usuario | None:
     return db.get(Usuario, usuario_id)
 
 
+def obtener_usuarios_por_ids(db: Session, usuario_ids: Iterable[int]) -> dict[int, Usuario]:
+    ids = list(set(usuario_ids))
+    if not ids:
+        return {}
+    usuarios = db.execute(select(Usuario).where(Usuario.id.in_(ids))).scalars().all()
+    return {u.id: u for u in usuarios}
+
+
 def obtener_usuario_por_id_bloqueado(db: Session, usuario_id: int) -> Usuario | None:
     return db.execute(
         select(Usuario).where(Usuario.id == usuario_id).with_for_update()
@@ -343,10 +351,71 @@ def listar_roles(db: Session) -> list[Rol]:
 def conteo_usuarios_activos_por_rol(db: Session) -> dict[int, int]:
     filas = db.execute(
         select(Usuario.rol_id, func.count(Usuario.id))
-        .where(Usuario.estado == "activo")
+        .where(Usuario.estado == "activo", Usuario.usuario != "sistema")
         .group_by(Usuario.rol_id)
     ).all()
     return {rol_id: int(total) for rol_id, total in filas}
+
+
+def contar_usuarios_por_estado(db: Session, estado: str) -> int:
+    return int(
+        db.scalar(
+            select(func.count(Usuario.id)).where(
+                Usuario.estado == estado, Usuario.usuario != "sistema"
+            )
+        )
+        or 0
+    )
+
+
+def contar_usuarios_sin_actividad(db: Session, corte_inactividad: datetime) -> int:
+    return int(
+        db.scalar(
+            select(func.count(Usuario.id)).where(
+                Usuario.estado == "activo",
+                Usuario.usuario != "sistema",
+                or_(
+                    and_(
+                        Usuario.ultimo_ingreso.is_(None),
+                        Usuario.creado_en < corte_inactividad,
+                    ),
+                    Usuario.ultimo_ingreso < corte_inactividad,
+                ),
+            )
+        )
+        or 0
+    )
+
+
+def ultimos_cambios_globales(db: Session, limite: int = 5) -> list[CambioUsuario]:
+    return list(
+        db.execute(
+            select(CambioUsuario)
+            .order_by(CambioUsuario.en.desc(), CambioUsuario.id.desc())
+            .limit(limite)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def permisos_detallados_por_rol(db: Session) -> dict[int, list[dict]]:
+    filas = db.execute(
+        select(RolPermiso.rol_id, Permiso, RolPermiso.alcance)
+        .join(Permiso, RolPermiso.permiso_id == Permiso.id)
+        .order_by(RolPermiso.rol_id.asc(), Permiso.codigo.asc())
+    ).all()
+    agrupados: dict[int, list[dict]] = {}
+    for rol_id, permiso, alcance in filas:
+        agrupados.setdefault(rol_id, []).append(
+            {
+                "codigo": permiso.codigo,
+                "accion": permiso.accion,
+                "reservado_lider": permiso.reservado_lider,
+                "alcance": alcance,
+            }
+        )
+    return agrupados
 
 
 def permisos_detallados_de_rol(db: Session, rol_id: int) -> list[dict]:
@@ -371,7 +440,11 @@ def usuarios_activos_de_rol(db: Session, rol_id: int) -> list[Usuario]:
     return list(
         db.execute(
             select(Usuario)
-            .where(Usuario.rol_id == rol_id, Usuario.estado == "activo")
+            .where(
+                Usuario.rol_id == rol_id,
+                Usuario.estado == "activo",
+                Usuario.usuario != "sistema",
+            )
             .order_by(Usuario.nombre_completo.asc(), Usuario.id.asc())
         )
         .scalars()
