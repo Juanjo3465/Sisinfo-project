@@ -27,11 +27,13 @@ export function InicioAdminPage({
     queryFn: () => api('/configuracion'),
   });
 
-  const listaCfg = Array.isArray(cfgQuery.data?.parametros)
-    ? cfgQuery.data.parametros
-    : Array.isArray(cfgQuery.data)
-      ? cfgQuery.data
-      : [];
+  const listaCfg = Array.isArray(cfgQuery.data?.elementos)
+    ? cfgQuery.data.elementos
+    : Array.isArray(cfgQuery.data?.parametros)
+      ? cfgQuery.data.parametros
+      : Array.isArray(cfgQuery.data)
+        ? cfgQuery.data
+        : [];
   const paramInactividad = listaCfg.find((p) => p.clave === 'sesion_inactividad_min') ?? null;
 
   const valorActual = minutos !== '' ? minutos : String(paramInactividad?.valor ?? '10');
