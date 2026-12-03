@@ -49,6 +49,112 @@ _PANTALLA_INICIO_POR_ROL = {
     "admin_ti": "/admin/inicio",
 }
 
+_DESCRIPCION_Y_ALCANCE_ROL: dict[str, tuple[str, str]] = {
+    "nutricion": (
+        (
+            "Cargar listas de Dinámica y censo, corregir inconsistencias, publicar "
+            "programaciones, registrar peticiones extra y cerrar novedades."
+        ),
+        "Todos los pacientes y servicios asistenciales del hospital",
+    ),
+    "nutricion_lider": (
+        (
+            "Todas las funciones de Nutrición más prioridad, equivalencias, reglas de "
+            "franja y creación de usuarios de Nutrición."
+        ),
+        "Área de Nutrición clínica (todos los servicios)",
+    ),
+    "enfermeria": (
+        (
+            "Consultar dietas publicadas, registrar y cancelar peticiones extra de "
+            "pacientes y cerrar novedades de muchas peticiones."
+        ),
+        "Servicios asistenciales asignados",
+    ),
+    "enfermeria_lider": (
+        "Todas las funciones de Enfermería más creación de usuarios de Enfermería.",
+        "Área de Enfermería y Urgencias",
+    ),
+    "contratista": (
+        (
+            "Confirmar envíos, registrar contingencia de envíos y marcar entregas no "
+            "elaboradas o no entregadas."
+        ),
+        "Franjas y servicios contratados",
+    ),
+    "contratista_lider": (
+        "Todas las funciones de Contratista más creación de usuarios del contratista.",
+        "Operación general del contratista",
+    ),
+    "docencia": (
+        "Cargar y consultar convenios docente-asistenciales para rotación médica.",
+        "Convenios docentes vigentes",
+    ),
+    "docencia_lider": (
+        (
+            "Todas las funciones de Docencia más edición de convenios, calendario de "
+            "festivos y creación de usuarios de Docencia."
+        ),
+        "Gestión docente-asistencial completa",
+    ),
+    "hoteleria": (
+        (
+            "Cargar biométrico y formatos de contingencia, digitar comidas de médicos "
+            "y consultar reportes."
+        ),
+        "Contrato y consumos hospitalarios",
+    ),
+    "hoteleria_lider": (
+        (
+            "Todas las funciones de Hotelería más parámetros del contrato, cierre y "
+            "aprobación de periodos, novedades y ajustes."
+        ),
+        "Gestión integral del contrato de alimentación",
+    ),
+    "admin_ti": (
+        (
+            "Administrar usuarios, roles, permisos adicionales, restablecimiento de "
+            "contraseñas y tiempo de inactividad."
+        ),
+        "Todo el sistema SGDA (sin datos clínicos)",
+    ),
+}
+
+_ACCIONES_PERMISO: dict[str, str] = {
+    "configuracion.consultar": "Consultar parámetros generales del sistema",
+    "configuracion.editar_sesion": "Editar tiempo de inactividad de sesión",
+    "configuracion.editar_nutricion": "Editar configuración de Nutrición",
+    "configuracion.editar_hoteleria": "Editar configuración de Hotelería",
+    "usuarios.crear_de_su_rol": "Crear usuarios de su mismo rol general",
+    "usuarios.administrar": "Crear, editar, desactivar, reactivar y restablecer usuarios",
+    "roles.consultar": "Consultar catálogo de roles y permisos",
+    "dietas.consultar": "Consultar dietas programadas",
+    "dietas.cancelar": "Cancelar dietas programadas antes del corte",
+    "programacion.cargar": "Cargar archivos de programación y censo",
+    "programacion.publicar": "Publicar y retirar versiones de programación",
+    "prioridad.configurar": "Configurar criterios de prioridad clínica",
+    "equivalencias.editar": "Editar y desactivar equivalencias de textos",
+    "franjas.reglas_editar": "Editar reglas y horarios de franjas",
+    "peticiones.registrar": "Registrar peticiones extra de pacientes",
+    "peticiones.cancelar": "Cancelar peticiones extra",
+    "peticiones.consultar": "Consultar peticiones extra",
+    "novedades.cerrar_muchas_peticiones": "Cerrar novedades por exceso de peticiones",
+    "envios.confirmar": "Confirmar envíos de dietas por franja",
+    "entregas.marcar": "Marcar dietas como no elaboradas o no entregadas",
+    "cargas.contingencia_envios": "Cargar formato de contingencia de envíos",
+    "convenios.cargar": "Cargar archivos de convenios docentes",
+    "convenios.editar": "Crear, editar y terminar convenios docentes",
+    "festivos.editar": "Administrar calendario de días festivos",
+    "comidas_medicos.registrar": "Registrar y editar comidas de médicos",
+    "cargas.biometrico": "Cargar registro biométrico de médicos",
+    "cargas.contingencia_hoteleria": "Cargar contingencias de dietas y comidas",
+    "parametros.editar": "Editar parámetros y tarifas del contrato",
+    "periodos.cerrar": "Cerrar periodo mensual manualmente",
+    "novedades.resolver": "Resolver novedades abiertas del periodo",
+    "ajustes.registrar": "Registrar ajustes sobre periodos cerrados",
+    "periodos.aprobar": "Aprobar el cierre definitivo del periodo",
+}
+
 # codigo, reservado_lider, otorgable, rol_base_permitido [guía B1 §5].
 _PERMISOS = (
     ("configuracion.consultar", False, False, None),
@@ -134,7 +240,9 @@ _USUARIOS_PROTOTIPO = (
     ("npardo", "Natalia Pardo", "nutricion", "D-1003"),
     ("mlopez", "María López", "nutricion_lider", "D-1008"),
     ("dsuarez", "Diana Suárez", "enfermeria", "D-1004"),
+    ("lrojas", "Laura Rojas", "enfermeria_lider", "D-1010"),
     ("jrios.ext", "Julián Ríos", "contratista", "D-1005"),
+    ("pvega.ext", "Pedro Vega", "contratista_lider", "D-1011"),
     ("cmendez", "Carlos Méndez", "docencia", "D-1006"),
     ("aramirez", "Andrea Ramírez", "docencia_lider", "D-1009"),
     ("rgomez", "Rafael Gómez", "admin_ti", "D-1007"),
@@ -145,6 +253,7 @@ def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
     por_codigo: dict[str, Rol] = {}
     # Primero los generales y admin_ti (los líderes referencian su base).
     for codigo, nombre, base, es_lider in _ROLES:
+        descripcion, alcance = _DESCRIPCION_Y_ALCANCE_ROL[codigo]
         if base is None:
             por_codigo[codigo] = corregir_catalogo(
                 ctx,
@@ -154,13 +263,14 @@ def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
                     "nombre": nombre,
                     "rol_base_id": None,
                     "es_lider": es_lider,
-                    "descripcion": nombre,
-                    "alcance": "-",
+                    "descripcion": descripcion,
+                    "alcance": alcance,
                     "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
                 },
             )
     for codigo, nombre, base, es_lider in _ROLES:
         if base is not None:
+            descripcion, alcance = _DESCRIPCION_Y_ALCANCE_ROL[codigo]
             por_codigo[codigo] = corregir_catalogo(
                 ctx,
                 Rol,
@@ -169,8 +279,8 @@ def _sembrar_roles(ctx: Contexto) -> dict[str, Rol]:
                     "nombre": nombre,
                     "rol_base_id": por_codigo[base].id,
                     "es_lider": es_lider,
-                    "descripcion": nombre,
-                    "alcance": "-",
+                    "descripcion": descripcion,
+                    "alcance": alcance,
                     "pantalla_inicio": _PANTALLA_INICIO_POR_ROL[codigo],
                 },
             )
@@ -185,7 +295,7 @@ def _sembrar_permisos(ctx: Contexto) -> dict[str, Permiso]:
             Permiso,
             {"codigo": codigo},
             {
-                "accion": codigo,
+                "accion": _ACCIONES_PERMISO[codigo],
                 "reservado_lider": reservado,
                 "otorgable": otorgable,
                 "rol_base_permitido": base_permitido,

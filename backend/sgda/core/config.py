@@ -37,6 +37,13 @@ class Ajustes(BaseSettings):
     # Umbrales de /salud (en el entorno, no en parametro_sistema ni en el código) [T16].
     salud_latido_max_s: int = 60  # latido más viejo que esto -> no listo
     salud_pendientes_max: int = 100  # trabajos pendientes acumulados -> no listo
+    # Correo saliente (SMTP opcional en dev; si smtp_host está vacío usa buzón local/archivo).
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_usuario: str = ""
+    smtp_remitente: str = "no-responder@sgda.local"
+    smtp_tls: bool = True
+    smtp_buzon_archivo: str = ""
     # La configuración de almacenamiento de objetos (S3: endpoint, bucket,
     # credenciales) la añade su dueño, el módulo `archivos` (B2); el endpoint y las
     # credenciales de dev viven en infra/.env (ver docs/adr/007-...).
@@ -48,6 +55,8 @@ class Ajustes(BaseSettings):
     # Usuario de vigilancia de transacciones (D3, ADR-008): opcional en dev/pruebas.
     bd_usuario_vigilancia: str = ""
     bd_clave_vigilancia: str = ""
+    # Contraseña SMTP montada como `/run/secrets/correo_saliente` en trabajador.
+    correo_saliente: str = ""
 
     @property
     def es_desarrollo(self) -> bool:

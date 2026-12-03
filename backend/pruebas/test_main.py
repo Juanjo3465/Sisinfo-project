@@ -13,7 +13,13 @@ from sgda.core.errores import Codigos
 from sgda.core.seguridad import usuario_actual
 
 # Rutas que a propósito NO exigen sesión (Nginx y el propio login las protegen).
-_PUBLICAS = {"/api/v1/salud", "/api/v1/salud/vivo", "/api/v1/auth/login"}
+_PUBLICAS = {
+    "/api/v1/salud",
+    "/api/v1/salud/vivo",
+    "/api/v1/auth/login",
+    "/api/v1/auth/recuperar-contrasena",
+    "/api/v1/auth/restablecer-contrasena",
+}
 
 
 def _usa_dependencia(dependant, objetivo) -> bool:
