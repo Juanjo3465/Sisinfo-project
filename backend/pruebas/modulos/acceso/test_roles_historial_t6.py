@@ -12,6 +12,7 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import Codigos, registrar_manejadores_error
 from sgda.core.modelos import ParametroSistema
 from sgda.core.seguridad import hash_contrasena
+from sgda.core.tiempo import ahora_utc, fecha_local
 from sgda.modulos.acceso.api import router
 from sgda.modulos.acceso.modelos import Permiso, Rol, RolPermiso, Usuario
 
@@ -166,7 +167,7 @@ def test_permisos_y_filtros_cambios_y_roles(app_roles_historial):
     assert r_bad.json()["error"]["codigo"] == Codigos.FILTRO_NO_PERMITIDO
 
     # Rango > 93 días -> 400 rango_invalido
-    hoy = date.today()
+    hoy = fecha_local(ahora_utc())
     desde_lejos = (hoy - timedelta(days=120)).isoformat()
     r_rango = c_admin.get(f"/usuarios/cambios?desde={desde_lejos}&hasta={hoy.isoformat()}")
     assert r_rango.status_code == 400

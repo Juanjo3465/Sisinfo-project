@@ -120,6 +120,7 @@ class CambioUsuario(Base):
             "'desactivacion','reactivacion','restablecimiento')",
             name="accion_valida",
         ),
+        Index("en", "en"),
     )
 
 
