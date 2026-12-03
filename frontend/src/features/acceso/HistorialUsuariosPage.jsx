@@ -9,7 +9,18 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { formatearFechaHora } from './fechaHora.js';
 import estilos from './Acceso.module.css';
+
+const ETIQUETAS_ACCION = {
+  creacion: 'Creación de usuario',
+  edicion: 'Edición',
+  cambio_de_rol: 'Cambio de rol',
+  cambio_de_permisos: 'Cambio de permisos',
+  desactivacion: 'Desactivación',
+  reactivacion: 'Reactivación',
+  restablecimiento: 'Restablecimiento de contraseña',
+};
 
 export function HistorialUsuariosPage({
   sesion,
@@ -21,6 +32,7 @@ export function HistorialUsuariosPage({
   alCambiarTema,
 }) {
   const [q, setQ] = useState('');
+  const [accion, setAccion] = useState('');
   const [desde, setDesde] = useState('');
   const [hasta, setHasta] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -29,6 +41,7 @@ export function HistorialUsuariosPage({
   params.set('pagina', String(pagina));
   params.set('tamano', '50');
   if (q.trim()) params.set('q', q.trim());
+  if (accion) params.set('accion', accion);
   if (desde) params.set('desde', desde);
   if (hasta) params.set('hasta', hasta);
 
@@ -86,6 +99,26 @@ export function HistorialUsuariosPage({
               setPagina(1);
             }}
           />
+          <div>
+            <label htmlFor="filtro-accion-historial" className="texto-etiqueta">
+              Acción
+            </label>
+            <select
+              id="filtro-accion-historial"
+              value={accion}
+              onChange={(e) => {
+                setAccion(e.target.value);
+                setPagina(1);
+              }}
+            >
+              <option value="">Todas</option>
+              {Object.entries(ETIQUETAS_ACCION).map(([clave, etiqueta]) => (
+                <option key={clave} value={clave}>
+                  {etiqueta}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
       </Seccion>
 
@@ -94,11 +127,15 @@ export function HistorialUsuariosPage({
       ) : (
         <Tabla
           columnas={[
-            { clave: 'en', titulo: 'Fecha' },
+            {
+              clave: 'en',
+              titulo: 'Fecha',
+              render: (f) => formatearFechaHora(f.en),
+            },
             {
               clave: 'accion',
               titulo: 'Acción',
-              render: (f) => <Chip texto={f.accion} tipo="Cambio" />,
+              render: (f) => <Chip texto={ETIQUETAS_ACCION[f.accion] ?? f.accion} tipo="Cambio" />,
             },
             {
               clave: 'usuario',
@@ -113,6 +150,12 @@ export function HistorialUsuariosPage({
             },
           ]}
           filas={consulta.data.elementos}
+          mapearAMovil={(f) => ({
+            titulo: f.usuario?.nombre_completo ?? '—',
+            subtitulo: `${ETIQUETAS_ACCION[f.accion] ?? f.accion} · ${formatearFechaHora(f.en)}`,
+            detalle: f.motivo,
+            estado: <Chip texto={ETIQUETAS_ACCION[f.accion] ?? f.accion} tipo="Cambio" />,
+          })}
           paginacion={{
             pagina,
             total: consulta.data.total,

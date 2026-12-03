@@ -17,6 +17,10 @@ export function RequisitosContrasena({ clave = '' }) {
           </li>
         );
       })}
+      <li className={estilos.requisitoItem}>
+        <Icono tipo="Informacion" tamano={16} />
+        <span>Distinta de las últimas 5 contraseñas</span>
+      </li>
     </ul>
   );
 }

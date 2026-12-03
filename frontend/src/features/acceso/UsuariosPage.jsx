@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/cliente.js';
+import { ConPermiso } from '../../api/sesion.jsx';
 import { Pantalla } from '../../components/layout/index.js';
 import {
   AccionEnLinea,
@@ -14,6 +15,20 @@ import {
 } from '../../components/ui/index.js';
 import estilos from './Acceso.module.css';
 
+const ROLES_FILTRO = [
+  { codigo: 'nutricion', nombre: 'Nutrición' },
+  { codigo: 'nutricion_lider', nombre: 'Nutrición · líder' },
+  { codigo: 'enfermeria', nombre: 'Enfermería' },
+  { codigo: 'enfermeria_lider', nombre: 'Enfermería · líder' },
+  { codigo: 'contratista', nombre: 'Contratista' },
+  { codigo: 'contratista_lider', nombre: 'Contratista · líder' },
+  { codigo: 'docencia', nombre: 'Docencia' },
+  { codigo: 'docencia_lider', nombre: 'Docencia · líder' },
+  { codigo: 'hoteleria', nombre: 'Hotelería' },
+  { codigo: 'hoteleria_lider', nombre: 'Hotelería · líder' },
+  { codigo: 'admin_ti', nombre: 'Administración TI' },
+];
+
 export function UsuariosPage({
   sesion,
   rolBase,
@@ -25,15 +40,26 @@ export function UsuariosPage({
 }) {
   const navegar = useNavigate();
   const [params] = useSearchParams();
+  const [qInput, setQInput] = useState('');
   const [q, setQ] = useState('');
+  const [rolFiltro, setRolFiltro] = useState('');
   const [estadoFiltro, setEstadoFiltro] = useState('');
   const [sinActividad, setSinActividad] = useState(params.get('sin_actividad') === '30');
   const [pagina, setPagina] = useState(1);
+
+  useEffect(() => {
+    const id = setTimeout(() => {
+      setQ(qInput);
+      setPagina(1);
+    }, 250);
+    return () => clearTimeout(id);
+  }, [qInput]);
 
   const queryStr = new URLSearchParams();
   queryStr.set('pagina', String(pagina));
   queryStr.set('tamano', '50');
   if (q.trim()) queryStr.set('q', q.trim());
+  if (rolFiltro) queryStr.set('rol', rolFiltro);
   if (estadoFiltro) queryStr.set('estado', estadoFiltro);
   if (sinActividad) queryStr.set('sin_actividad', '30');
 
@@ -98,13 +124,32 @@ export function UsuariosPage({
           <CampoTexto
             etiqueta="Buscar por nombre o usuario"
             nombre="q"
-            valor={q}
-            alCambiar={(v) => {
-              setQ(v);
-              setPagina(1);
-            }}
+            valor={qInput}
+            alCambiar={setQInput}
             placeholder="Ej. npardo"
           />
+          <ConPermiso codigo="usuarios.administrar">
+            <div>
+              <label htmlFor="filtro-rol-usuarios" className="texto-etiqueta">
+                Rol
+              </label>
+              <select
+                id="filtro-rol-usuarios"
+                value={rolFiltro}
+                onChange={(e) => {
+                  setRolFiltro(e.target.value);
+                  setPagina(1);
+                }}
+              >
+                <option value="">Todos</option>
+                {ROLES_FILTRO.map((r) => (
+                  <option key={r.codigo} value={r.codigo}>
+                    {r.nombre}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </ConPermiso>
           <div className={estilos.filaAcciones}>
             <GrupoChipsFiltro etiqueta="Estado de cuenta">
               <Chip

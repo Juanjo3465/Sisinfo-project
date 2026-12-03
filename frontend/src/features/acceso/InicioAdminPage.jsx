@@ -18,6 +18,7 @@ export function InicioAdminPage({
 }) {
   const qc = useQueryClient();
   const [minutos, setMinutos] = useState('');
+  const [motivo, setMotivo] = useState('');
   const [mensajeCfg, setMensajeCfg] = useState('');
   const [errorCfg, setErrorCfg] = useState('');
 
@@ -26,22 +27,30 @@ export function InicioAdminPage({
     queryFn: () => api('/configuracion'),
   });
 
-  const paramInactividad = Array.isArray(cfgQuery.data)
-    ? cfgQuery.data.find((p) => p.clave === 'sesion_inactividad_min')
-    : null;
+  const listaCfg = Array.isArray(cfgQuery.data?.parametros)
+    ? cfgQuery.data.parametros
+    : Array.isArray(cfgQuery.data)
+      ? cfgQuery.data
+      : [];
+  const paramInactividad = listaCfg.find((p) => p.clave === 'sesion_inactividad_min') ?? null;
 
   const valorActual = minutos !== '' ? minutos : String(paramInactividad?.valor ?? '10');
 
   const mutCfg = useMutation({
-    mutationFn: (nuevoValor) =>
+    mutationFn: ({ nuevoValor, motivoCambio }) =>
       api('/configuracion/sesion_inactividad_min', {
         metodo: 'PATCH',
-        cuerpo: { valor: String(nuevoValor), version: paramInactividad?.version ?? 1 },
+        cuerpo: {
+          valor: String(nuevoValor),
+          version: paramInactividad?.version ?? 1,
+          motivo: motivoCambio,
+        },
       }),
     onSuccess: () => {
       setErrorCfg('');
       setMensajeCfg('Tiempo de inactividad actualizado.');
       setMinutos('');
+      setMotivo('');
       qc.invalidateQueries({ queryKey: ['core', 'configuracion'] });
     },
     onError: (err) => {
@@ -52,7 +61,14 @@ export function InicioAdminPage({
 
   const guardarInactividad = (e) => {
     e.preventDefault();
-    mutCfg.mutate(valorActual);
+    setErrorCfg('');
+    setMensajeCfg('');
+    const motivoLimpio = motivo.trim();
+    if (motivoLimpio.length < 3) {
+      setErrorCfg('Ingresa un motivo de al menos 3 caracteres.');
+      return;
+    }
+    mutCfg.mutate({ nuevoValor: valorActual, motivoCambio: motivoLimpio });
   };
 
   return (
@@ -82,6 +98,13 @@ export function InicioAdminPage({
                 valor={valorActual}
                 alCambiar={setMinutos}
                 ayuda="Cierra la sesión automáticamente tras este tiempo sin actividad."
+              />
+              <CampoTexto
+                etiqueta="Motivo del cambio"
+                nombre="motivo"
+                valor={motivo}
+                alCambiar={setMotivo}
+                placeholder="Ej. Ajuste de política de seguridad"
               />
             </div>
             <div className={estilos.filaAcciones}>

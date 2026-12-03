@@ -36,7 +36,7 @@ export function RestablecerContrasenaPage() {
         metodo: 'POST',
         cuerpo: { token, contrasena_nueva: contrasenaNueva },
       });
-      navegar('/ingreso', { replace: true });
+      navegar('/ingreso', { replace: true, state: { avisoContrasenaActualizada: true } });
     } catch (err) {
       if (err?.codigo === 'enlace_vencido') {
         setEnlaceVencido(true);

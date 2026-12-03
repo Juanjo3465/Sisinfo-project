@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 import { api } from '../../api/cliente.js';
@@ -15,7 +15,18 @@ import {
   Seccion,
 } from '../../components/ui/index.js';
 import { SalirSinGuardarSeguro } from './SalirSinGuardarSeguro.jsx';
+import { fechaHoyBogota, formatearFechaHora } from './fechaHora.js';
 import estilos from './Acceso.module.css';
+
+const ETIQUETAS_CAMBIO = {
+  creacion: 'Creación de usuario',
+  edicion: 'Edición',
+  cambio_de_rol: 'Cambio de rol',
+  cambio_de_permisos: 'Cambio de permisos',
+  desactivacion: 'Desactivación',
+  reactivacion: 'Reactivación',
+  restablecimiento: 'Restablecimiento de contraseña',
+};
 
 const ROLES_CATALOGO = [
   { codigo: 'nutricion', nombre: 'Nutrición' },
@@ -72,9 +83,18 @@ export function DetalleEditarUsuarioPage({
 
   const [dialogoDesactivar, setDialogoDesactivar] = useState(false);
   const [motivoDesactivar, setMotivoDesactivar] = useState('');
+  const [errorDesactivar, setErrorDesactivar] = useState('');
   const [dialogoRestablecer, setDialogoRestablecer] = useState(false);
   const [modoRestablecer, setModoRestablecer] = useState('enlace');
   const [motivoRestablecer, setMotivoRestablecer] = useState('');
+  const [errorRestablecer, setErrorRestablecer] = useState('');
+
+  const clavesIdemRef = useRef({
+    crear: claveIdempotencia(),
+    desactivar: claveIdempotencia(),
+    reactivar: claveIdempotencia(),
+    restablecer: claveIdempotencia(),
+  });
 
   const form = {
     usuario: borrador?.usuario ?? detalle?.usuario ?? '',
@@ -88,7 +108,7 @@ export function DetalleEditarUsuarioPage({
       borrador?.rol ??
       detalle?.rol?.codigo ??
       (esNuevo && !esAdmin ? rolGeneralLider : 'nutricion'),
-    acceso_desde: borrador?.acceso_desde ?? detalle?.acceso_desde ?? '2026-01-01',
+    acceso_desde: borrador?.acceso_desde ?? detalle?.acceso_desde ?? fechaHoyBogota(),
     acceso_hasta: borrador?.acceso_hasta ?? detalle?.acceso_hasta ?? '',
     puedeCancelarDietas:
       borrador?.puedeCancelarDietas ??
@@ -101,6 +121,9 @@ export function DetalleEditarUsuarioPage({
   };
 
   const puedeEditar = esNuevo || esAdmin;
+  const esPropioUsuario = Boolean(
+    !esNuevo && detalle?.id && usuarioSesion?.id && detalle.id === usuarioSesion.id
+  );
   const esNutricion = form.rol === 'nutricion' || form.rol === 'nutricion_lider';
 
   const mutCrear = useMutation({
@@ -108,9 +131,10 @@ export function DetalleEditarUsuarioPage({
       api('/usuarios', {
         metodo: 'POST',
         cuerpo,
-        claveIdempotencia: claveIdempotencia(),
+        claveIdempotencia: clavesIdemRef.current.crear,
       }),
     onSuccess: (creado) => {
+      clavesIdemRef.current.crear = claveIdempotencia();
       qc.invalidateQueries({ queryKey: ['acceso', 'usuarios'] });
       navegar(`/admin/usuarios/${creado.id}`, { replace: true });
     },
@@ -146,11 +170,13 @@ export function DetalleEditarUsuarioPage({
       api(`/usuarios/${id}/desactivar`, {
         metodo: 'POST',
         cuerpo: { motivo },
-        claveIdempotencia: claveIdempotencia(),
+        claveIdempotencia: clavesIdemRef.current.desactivar,
       }),
     onSuccess: (actualizado) => {
+      clavesIdemRef.current.desactivar = claveIdempotencia();
       setDialogoDesactivar(false);
       setMotivoDesactivar('');
+      setErrorDesactivar('');
       setMostrarDeshacer(true);
       setExitoMsg('Cuenta desactivada.');
       qc.setQueryData(['acceso', 'usuario', id], actualizado);
@@ -166,13 +192,19 @@ export function DetalleEditarUsuarioPage({
     mutationFn: () =>
       api(`/usuarios/${id}/reactivar`, {
         metodo: 'POST',
-        claveIdempotencia: claveIdempotencia(),
+        claveIdempotencia: clavesIdemRef.current.reactivar,
       }),
     onSuccess: (actualizado) => {
+      clavesIdemRef.current.reactivar = claveIdempotencia();
+      setErrorForm('');
       setMostrarDeshacer(false);
       setExitoMsg('Cuenta reactivada.');
       qc.setQueryData(['acceso', 'usuario', id], actualizado);
       qc.invalidateQueries({ queryKey: ['acceso', 'usuarios'] });
+    },
+    onError: (err) => {
+      setExitoMsg('');
+      setErrorForm(err?.message || 'No se pudo reactivar la cuenta.');
     },
   });
 
@@ -181,11 +213,13 @@ export function DetalleEditarUsuarioPage({
       api(`/usuarios/${id}/restablecer-contrasena`, {
         metodo: 'POST',
         cuerpo: { modo, motivo },
-        claveIdempotencia: claveIdempotencia(),
+        claveIdempotencia: clavesIdemRef.current.restablecer,
       }),
     onSuccess: () => {
+      clavesIdemRef.current.restablecer = claveIdempotencia();
       setDialogoRestablecer(false);
       setMotivoRestablecer('');
+      setErrorRestablecer('');
       setExitoMsg('Contraseña restablecida y enviada por correo.');
       qc.invalidateQueries({ queryKey: ['acceso', 'usuario', id] });
     },
@@ -280,7 +314,7 @@ export function DetalleEditarUsuarioPage({
             </Aviso>
           ) : null}
 
-          <Seccion titulo={esNuevo ? 'Creación de usuario' : 'Editar usuario'}>
+          <Seccion titulo={esNuevo ? 'Creación de usuario' : esAdmin ? 'Editar usuario' : 'Datos del usuario'}>
             <form onSubmit={manejarGuardar} className={estilos.formulario} noValidate>
               <div className={estilos.rejillaFormulario}>
                 <CampoTexto
@@ -347,7 +381,7 @@ export function DetalleEditarUsuarioPage({
                   <select
                     id="selector-rol"
                     value={form.rol}
-                    disabled={!puedeEditar || (!esAdmin && esNuevo)}
+                    disabled={!puedeEditar || (!esAdmin && esNuevo) || esPropioUsuario}
                     onChange={(e) => actualizar('rol', e.target.value)}
                   >
                     {rolesVisibles.map((r) => (
@@ -421,14 +455,22 @@ export function DetalleEditarUsuarioPage({
                       <Boton
                         tipo="Secundario"
                         texto="Restablecer contraseña"
-                        alHacerClic={() => setDialogoRestablecer(true)}
+                        alHacerClic={() => {
+                          setErrorRestablecer('');
+                          setDialogoRestablecer(true);
+                        }}
                       />
                       {detalle?.estado === 'activo' ? (
-                        <Boton
-                          tipo="Alerta"
-                          texto="Desactivar usuario"
-                          alHacerClic={() => setDialogoDesactivar(true)}
-                        />
+                        !esPropioUsuario ? (
+                          <Boton
+                            tipo="Alerta"
+                            texto="Desactivar usuario"
+                            alHacerClic={() => {
+                              setErrorDesactivar('');
+                              setDialogoDesactivar(true);
+                            }}
+                          />
+                        ) : null
                       ) : (
                         <Boton
                           tipo="Secundario"
@@ -456,9 +498,23 @@ export function DetalleEditarUsuarioPage({
                       />
                     ),
                   },
-                  { clave: 'Último ingreso', valor: detalle.ultimo_ingreso ?? 'Sin registro' },
-                  { clave: 'Último cambio de contraseña', valor: detalle.contrasena_cambiada_en },
+                  { clave: 'Último ingreso', valor: formatearFechaHora(detalle.ultimo_ingreso) },
+                  {
+                    clave: 'Último cambio de contraseña',
+                    valor: formatearFechaHora(detalle.contrasena_cambiada_en),
+                  },
                 ]}
+              />
+            </Seccion>
+          ) : null}
+
+          {!esNuevo && Array.isArray(detalle?.ultimos_cambios) && detalle.ultimos_cambios.length > 0 ? (
+            <Seccion titulo="Últimos cambios">
+              <ParesClaveValor
+                pares={detalle.ultimos_cambios.map((c) => ({
+                  clave: `${ETIQUETAS_CAMBIO[c.accion] ?? c.accion} · ${formatearFechaHora(c.en)}`,
+                  valor: c.motivo,
+                }))}
               />
             </Seccion>
           ) : null}
@@ -469,14 +525,28 @@ export function DetalleEditarUsuarioPage({
             mensaje="Al desactivar la cuenta se cerrarán sus sesiones activas sin perder su historial."
             textoConfirmar="Desactivar"
             tipoConfirmar="Alerta"
-            alCancelar={() => setDialogoDesactivar(false)}
-            alConfirmar={() => mutDesactivar.mutate(motivoDesactivar.trim() || 'Desactivación')}
+            alCancelar={() => {
+              setErrorDesactivar('');
+              setDialogoDesactivar(false);
+            }}
+            alConfirmar={() => {
+              const motivo = motivoDesactivar.trim();
+              if (motivo.length < 3) {
+                setErrorDesactivar('Ingresa un motivo de al menos 3 caracteres.');
+                return;
+              }
+              mutDesactivar.mutate(motivo);
+            }}
           >
             <CampoTexto
               etiqueta="Motivo de desactivación"
               nombre="motivo_desactivar"
               valor={motivoDesactivar}
-              alCambiar={setMotivoDesactivar}
+              alCambiar={(v) => {
+                setMotivoDesactivar(v);
+                if (errorDesactivar) setErrorDesactivar('');
+              }}
+              mensajeError={errorDesactivar}
             />
           </DialogoConfirmacion>
 
@@ -486,13 +556,21 @@ export function DetalleEditarUsuarioPage({
             mensaje="Se cerrarán todas las sesiones activas de este usuario."
             textoConfirmar="Restablecer"
             tipoConfirmar="Primario"
-            alCancelar={() => setDialogoRestablecer(false)}
-            alConfirmar={() =>
+            alCancelar={() => {
+              setErrorRestablecer('');
+              setDialogoRestablecer(false);
+            }}
+            alConfirmar={() => {
+              const motivo = motivoRestablecer.trim();
+              if (motivo.length < 3) {
+                setErrorRestablecer('Ingresa un motivo de al menos 3 caracteres.');
+                return;
+              }
               mutRestablecer.mutate({
                 modo: modoRestablecer,
-                motivo: motivoRestablecer.trim() || 'Solicitud de soporte',
-              })
-            }
+                motivo,
+              });
+            }}
           >
             <div className={estilos.formulario}>
               <div>
@@ -512,7 +590,11 @@ export function DetalleEditarUsuarioPage({
                 etiqueta="Motivo"
                 nombre="motivo_restablecer"
                 valor={motivoRestablecer}
-                alCambiar={setMotivoRestablecer}
+                alCambiar={(v) => {
+                  setMotivoRestablecer(v);
+                  if (errorRestablecer) setErrorRestablecer('');
+                }}
+                mensajeError={errorRestablecer}
               />
             </div>
           </DialogoConfirmacion>
