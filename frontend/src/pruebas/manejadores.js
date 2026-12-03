@@ -115,7 +115,7 @@ export const manejadoresBase = [
 
   http.get('/api/v1/configuracion', () =>
     HttpResponse.json({
-      parametros: [{ clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 }],
+      elementos: [{ clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 }],
     })
   ),
 

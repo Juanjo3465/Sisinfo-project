@@ -7,6 +7,7 @@ No importa `auditoria` (mismo nivel): los eventos de seguridad pasan por el hook
 from __future__ import annotations
 
 import secrets
+from collections.abc import Iterable
 from datetime import timedelta
 from types import SimpleNamespace
 
@@ -75,6 +76,8 @@ __all__ = [
     "obtener_cuenta",
     "obtener_rol_detalle",
     "obtener_usuario_detalle",
+    "obtener_usuario_resumen",
+    "obtener_usuarios_resumen",
     "reactivar_usuario",
     "resolver_sesion",
     "restablecer_contrasena",
@@ -970,6 +973,35 @@ def obtener_rol_detalle(db: Session, actor: UsuarioActual, rol_id: int) -> dict:
             for u in activos
         ],
     }
+
+
+def obtener_usuarios_resumen(db: Session, usuario_ids: Iterable[int]) -> dict[int, dict]:
+    """Contrato interno para otros módulos (P2–P11): resumen sin datos sensibles en lote."""
+    usuarios_por_id = repositorio.obtener_usuarios_por_ids(db, usuario_ids)
+    if not usuarios_por_id:
+        return {}
+    roles_por_id = repositorio.obtener_roles_por_ids(
+        db, (u.rol_id for u in usuarios_por_id.values())
+    )
+    return {
+        uid: {
+            "id": u.id,
+            "usuario": u.usuario,
+            "nombre_completo": u.nombre_completo,
+            "estado": u.estado,
+            "rol": (
+                {"codigo": r.codigo, "nombre": r.nombre}
+                if (r := roles_por_id.get(u.rol_id))
+                else None
+            ),
+        }
+        for uid, u in usuarios_por_id.items()
+    }
+
+
+def obtener_usuario_resumen(db: Session, usuario_id: int) -> dict | None:
+    """Contrato interno para otros módulos [guía P1 §6]: resumen sin datos sensibles."""
+    return obtener_usuarios_resumen(db, [usuario_id]).get(usuario_id)
 
 
 def datos_me(usuario: UsuarioActual) -> dict:

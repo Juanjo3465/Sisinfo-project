@@ -70,7 +70,7 @@ describe('P1 T9 · Administración TI y líderes', () => {
       http.get('/api/v1/auth/me', () => HttpResponse.json(ADMIN_CON_PERMISOS)),
       http.get('/api/v1/configuracion', () =>
         HttpResponse.json({
-          parametros: [
+          elementos: [
             { clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 },
           ],
         })

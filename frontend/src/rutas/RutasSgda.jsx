@@ -281,7 +281,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                 ) : (
                   <PaginaProvisional
                     sesion={sesionTexto}
-                    rolBase={usuario.rol_base}
+                    rolBase={rolBase}
                     menu={menu}
                     rutaActual={r.ruta}
                     titulo={r.titulo}

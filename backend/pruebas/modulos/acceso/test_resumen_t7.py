@@ -172,3 +172,34 @@ def test_panel_admin_ti_devuelve_bloques(app_panel_admin):
     assert bloques["sin_actividad_30d"]["valor"] == "1"
     assert bloques["ultimos_cambios"]["valor"] == "1"
     assert bloques["ultimos_cambios"]["detalle"] == "Último: Desactivación (Fin de contrato)"
+
+
+def test_contrato_interno_resumen_usuarios(app_panel_admin, fabrica_sesion_pruebas):
+    from sqlalchemy import select
+
+    from sgda.modulos.acceso import servicio
+
+    with fabrica_sesion_pruebas() as db:
+        usuarios = db.execute(select(Usuario)).scalars().all()
+        por_nombre = {u.usuario: u for u in usuarios}
+        rgomez = por_nombre["rgomez"]
+        baja = por_nombre["baja"]
+
+        res_uno = servicio.obtener_usuario_resumen(db, rgomez.id)
+        assert res_uno == {
+            "id": rgomez.id,
+            "usuario": "rgomez",
+            "nombre_completo": "Rafael Gómez",
+            "estado": "activo",
+            "rol": {"codigo": "admin_ti", "nombre": "Administración TI"},
+        }
+        assert "contrasena_hash" not in res_uno
+        assert "documento" not in res_uno
+        assert "correo" not in res_uno
+        assert servicio.obtener_usuario_resumen(db, 999999) is None
+
+        lote = servicio.obtener_usuarios_resumen(db, [rgomez.id, baja.id, 999999])
+        assert set(lote.keys()) == {rgomez.id, baja.id}
+        assert lote[baja.id]["estado"] == "desactivado"
+        assert lote[baja.id]["rol"] == {"codigo": "nutricion", "nombre": "Nutrición"}
+        assert servicio.obtener_usuarios_resumen(db, []) == {}
