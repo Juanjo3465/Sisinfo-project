@@ -114,10 +114,33 @@ export const manejadoresBase = [
   http.patch('/api/v1/cuenta/contrasena', () => HttpResponse.json({ ok: true })),
 
   http.get('/api/v1/configuracion', () =>
-    HttpResponse.json([
-      { clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 },
-    ])
+    HttpResponse.json({
+      parametros: [{ clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 }],
+    })
   ),
+
+  http.patch('/api/v1/configuracion/:clave', async ({ request, params }) => {
+    const cuerpo = await request.json();
+    const motivo = String(cuerpo?.motivo ?? '').trim();
+    if (motivo.length < 3) {
+      return HttpResponse.json(
+        {
+          error: {
+            codigo: 'datos_invalidos',
+            mensaje: 'Ingresa un motivo de al menos 3 caracteres.',
+            campos: { motivo: 'Ingresa un motivo de al menos 3 caracteres.' },
+          },
+        },
+        { status: 400 }
+      );
+    }
+    return HttpResponse.json({
+      clave: params.clave,
+      valor: String(cuerpo?.valor ?? '10'),
+      tipo: 'entero',
+      version: Number(cuerpo?.version ?? 1) + 1,
+    });
+  }),
 
   http.get('/api/v1/panel', () =>
     HttpResponse.json({

@@ -157,7 +157,9 @@ describe('P1 T8 · Ingreso, Recuperación, Restablecimiento y Mi cuenta', () => 
     await user.type(screen.getByLabelText('Nueva contraseña'), 'ClaveSegura123');
     await user.type(screen.getByLabelText('Confirmar contraseña'), 'ClaveSegura123');
     await user.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
-    expect(await screen.findByText(/últimas 5 contraseñas/)).toBeInTheDocument();
+    expect(
+      await screen.findByText(/La contraseña nueva no puede ser igual/)
+    ).toBeInTheDocument();
 
     servidor.use(
       http.post('/api/v1/auth/restablecer-contrasena', () =>
@@ -195,5 +197,38 @@ describe('P1 T8 · Ingreso, Recuperación, Restablecimiento y Mi cuenta', () => 
     await user.type(screen.getByLabelText('Confirmar contraseña'), 'ClaveNuevaSegura1');
     await user.click(screen.getByRole('button', { name: 'Cambiar contraseña' }));
     expect(await screen.findByText('Contraseña actualizada')).toBeInTheDocument();
+  }, 15000);
+
+  it('MiCuentaPage muestra Activa desde, enlace de recuperación y maneja 409 cambio_concurrente', async () => {
+    const user = userEvent.setup();
+    servidor.use(
+      http.patch('/api/v1/cuenta', () =>
+        HttpResponse.json(
+          {
+            error: {
+              codigo: 'cambio_concurrente',
+              mensaje: 'Otra persona cambió este registro; recarga para ver sus cambios.',
+            },
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    envolver(<RutasSgda />, '/cuenta');
+    expect(await screen.findByText('Activa desde')).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: '¿Olvidaste tu contraseña?' })).toHaveAttribute(
+      'href',
+      '/recuperar-contrasena'
+    );
+
+    const tel = screen.getByLabelText(/Teléfono/);
+    await user.clear(tel);
+    await user.type(tel, '310 555 0100');
+    await user.click(screen.getByRole('button', { name: 'Guardar información' }));
+
+    expect(
+      await screen.findByText('Otra persona cambió este registro; recarga para ver sus cambios.')
+    ).toBeInTheDocument();
   }, 15000);
 });

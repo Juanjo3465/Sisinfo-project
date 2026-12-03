@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link, useNavigate } from 'react-router';
 import { api } from '../../api/cliente.js';
 import { CLAVE_SESION } from '../../api/sesion.jsx';
 import { Pantalla } from '../../components/layout/index.js';
@@ -14,20 +15,9 @@ import {
   Seccion,
 } from '../../components/ui/index.js';
 import { RequisitosContrasena } from './RequisitosContrasena.jsx';
+import { formatearFechaHora } from './fechaHora.js';
 import { cumplePoliticaContrasena } from './politicaContrasena.js';
 import estilos from './Acceso.module.css';
-
-function formatearFechaHora(iso) {
-  if (!iso) return 'Sin registro';
-  try {
-    return new Date(iso).toLocaleString('es-CO', {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    });
-  } catch {
-    return iso;
-  }
-}
 
 export function MiCuentaPage({
   sesion,
@@ -40,6 +30,7 @@ export function MiCuentaPage({
   usuarioSesion,
 }) {
   const qc = useQueryClient();
+  const navegar = useNavigate();
 
   const consulta = useQuery({
     queryKey: ['acceso', 'cuenta'],
@@ -118,6 +109,9 @@ export function MiCuentaPage({
         qc.invalidateQueries({ queryKey: ['acceso', 'cuenta'] }),
       ]);
       setExitoClave('Contraseña actualizada');
+      if (forzarCambio) {
+        navegar(usuarioSesion?.pantalla_inicio ?? '/', { replace: true });
+      }
     },
     onError: (err) => {
       setExitoClave('');
@@ -268,6 +262,7 @@ export function MiCuentaPage({
             <ParesClaveValor
               pares={[
                 { clave: 'Usuario', valor: cuenta.usuario },
+                { clave: 'Activa desde', valor: cuenta.acceso_desde ?? 'Sin registro' },
                 { clave: 'Último cambio de contraseña', valor: formatearFechaHora(cuenta.contrasena_cambiada_en) },
                 { clave: 'Último ingreso', valor: formatearFechaHora(cuenta.ultimo_ingreso) },
               ]}
@@ -283,15 +278,20 @@ export function MiCuentaPage({
             {exitoClave ? <Aviso tipo="Info" titulo={exitoClave} /> : null}
             <form onSubmit={guardarClave} className={estilos.formulario} noValidate>
               <div className={estilos.rejillaFormulario}>
-                <CampoTexto
-                  etiqueta="Contraseña actual"
-                  nombre="contrasena_actual"
-                  tipo="password"
-                  valor={contrasenaActual}
-                  alCambiar={setContrasenaActual}
-                  mensajeError={camposClave.contrasena_actual}
-                  autoComplete="current-password"
-                />
+                <div>
+                  <CampoTexto
+                    etiqueta="Contraseña actual"
+                    nombre="contrasena_actual"
+                    tipo="password"
+                    valor={contrasenaActual}
+                    alCambiar={setContrasenaActual}
+                    mensajeError={camposClave.contrasena_actual}
+                    autoComplete="current-password"
+                  />
+                  <Link to="/recuperar-contrasena" className={estilos.enlaceSecundario}>
+                    ¿Olvidaste tu contraseña?
+                  </Link>
+                </div>
                 <div />
                 <CampoTexto
                   etiqueta="Nueva contraseña"

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../api/cliente.js';
 import { CLAVE_SESION } from '../../api/sesion.jsx';
 import { Aviso, Boton, CampoTexto } from '../../components/ui/index.js';
@@ -15,8 +15,10 @@ function rutaVolverSegura(volver) {
 
 export function IngresoPage() {
   const navegar = useNavigate();
+  const ubicacion = useLocation();
   const [params] = useSearchParams();
   const qc = useQueryClient();
+  const avisoContrasenaActualizada = Boolean(ubicacion.state?.avisoContrasenaActualizada);
 
   const [usuario, setUsuario] = useState('');
   const [clave, setClave] = useState('');
@@ -80,6 +82,9 @@ export function IngresoPage() {
           </h1>
         </header>
 
+        {avisoContrasenaActualizada && !errorMsg ? (
+          <Aviso tipo="Info" titulo="Contraseña actualizada. Ya puedes ingresar." />
+        ) : null}
         {errorMsg ? <Aviso tipo={errorTipo} titulo={errorMsg} /> : null}
 
         <form onSubmit={manejarEnvio} className={estilos.formulario} noValidate>

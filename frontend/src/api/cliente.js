@@ -89,8 +89,14 @@ export async function api(
   });
 
   if (respuesta.status === 401) {
-    emitirNoAutorizado();
-    throw new ErrorApi(401, { error: { codigo: 'no_autenticado', mensaje: 'Sesión expirada' } });
+    const datos401 = await respuesta.json().catch(() => null);
+    if (ruta !== '/auth/login') {
+      emitirNoAutorizado();
+    }
+    throw new ErrorApi(
+      401,
+      datos401 ?? { error: { codigo: 'no_autenticado', mensaje: 'Sesión expirada' } }
+    );
   }
   if (respuesta.status === 204 || respuesta.status === 304) return null;
 
@@ -110,8 +116,14 @@ export async function apiDescargar(ruta, nombrePorDefecto = 'archivo') {
   });
 
   if (respuesta.status === 401) {
-    emitirNoAutorizado();
-    throw new ErrorApi(401, { error: { codigo: 'no_autenticado', mensaje: 'Sesión expirada' } });
+    const datos401 = await respuesta.json().catch(() => null);
+    if (ruta !== '/auth/login') {
+      emitirNoAutorizado();
+    }
+    throw new ErrorApi(
+      401,
+      datos401 ?? { error: { codigo: 'no_autenticado', mensaje: 'Sesión expirada' } }
+    );
   }
   if (!respuesta.ok) {
     const datos = await respuesta.json().catch(() => null);
