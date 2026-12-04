@@ -41,7 +41,7 @@ def _contrato(fabrica_sesion) -> int:
 
 
 def test_dos_patch_menu_misma_version_uno_gana(cliente, fabrica_sesion_pruebas):
-    contrato_id = _contrato(fabrica_sesion_pruebas)
+    _contrato(fabrica_sesion_pruebas)
     csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
     # Crear un adicional para editarlo.
     r = cliente.post(
