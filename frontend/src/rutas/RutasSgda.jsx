@@ -16,6 +16,13 @@ import {
   RolesPermisosPage,
   UsuariosPage,
 } from '../features/acceso/index.js';
+import {
+  IncrementoPreciosPage,
+  NuevaEditarMenuPage,
+  NuevoContratoPage,
+  ParametrosPage,
+  ReglasFranjasPage,
+} from '../features/parametros/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -269,32 +276,119 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
               </ConPermiso>
             }
           />
+          {/* P2 · Parámetros del contrato (hotelería) y Reglas de franjas (Nutrición) */}
+          <Route
+            path="/hoteleria/parametros"
+            element={
+              <ParametrosPage
+                sesion={sesionTexto}
+                rolBase={rolBase}
+                menu={menu}
+                rutaActual="/hoteleria/parametros"
+                alSalir={alSalir}
+                tema={tema}
+                alCambiarTema={alCambiarTema}
+              />
+            }
+          />
+          <Route
+            path="/hoteleria/parametros/menu/:id"
+            element={
+              <ConPermiso
+                codigo="parametros.editar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <NuevaEditarMenuPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/hoteleria/parametros/incremento"
+            element={
+              <ConPermiso
+                codigo="parametros.editar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <IncrementoPreciosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/hoteleria/parametros/contrato/nuevo"
+            element={
+              <ConPermiso
+                codigo="parametros.editar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <NuevoContratoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/nutricion/configuracion"
+            element={
+              <ConPermiso
+                codigo="configuracion.editar_nutricion"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <ReglasFranjasPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
           {rutasRol
-            .filter((r) => r.paquete !== 'P1')
+            .filter((r) => r.paquete !== 'P1' && r.paquete !== 'P2')
             .map((r) => (
-            <Route
-              key={r.ruta}
-              path={r.ruta}
-              element={
-                r.permiso && !puede(r.permiso) ? (
-                  <SinPermiso rutaInicio={rutaInicio} />
-                ) : (
-                  <PaginaProvisional
-                    sesion={sesionTexto}
-                    rolBase={rolBase}
-                    menu={menu}
-                    rutaActual={r.ruta}
-                    titulo={r.titulo}
-                    paquete={r.paquete}
-                    horario={r.horario}
-                    alSalir={alSalir}
-                    tema={tema}
-                    alCambiarTema={alCambiarTema}
-                  />
-                )
-              }
-            />
-          ))}
+              <Route
+                key={r.ruta}
+                path={r.ruta}
+                element={
+                  r.permiso && !puede(r.permiso) ? (
+                    <SinPermiso rutaInicio={rutaInicio} />
+                  ) : (
+                    <PaginaProvisional
+                      sesion={sesionTexto}
+                      rolBase={rolBase}
+                      menu={menu}
+                      rutaActual={r.ruta}
+                      titulo={r.titulo}
+                      paquete={r.paquete}
+                      horario={r.horario}
+                      alSalir={alSalir}
+                      tema={tema}
+                      alCambiarTema={alCambiarTema}
+                    />
+                  )
+                }
+              />
+            ))}
         </>
       ) : null}
 

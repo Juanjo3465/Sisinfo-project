@@ -1,0 +1,81 @@
+/* Estilos de Parámetros del contrato (P2). Solo tokens del sistema de diseño. */
+
+.pestanas {
+  display: flex;
+  gap: var(--espacio-8);
+  flex-wrap: wrap;
+  margin-bottom: var(--espacio-16);
+}
+
+.filtros {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: var(--espacio-16);
+  align-items: end;
+  margin-bottom: var(--espacio-16);
+}
+
+@media (max-width: 640px) {
+  .filtros {
+    grid-template-columns: 1fr;
+  }
+}
+
+.grupoCategoria {
+  margin-top: var(--espacio-24);
+  margin-bottom: var(--espacio-8);
+  color: var(--texto-tinta);
+}
+
+.precios {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-4) var(--espacio-12);
+}
+
+.precioFranja {
+  white-space: nowrap;
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.rejilla {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--espacio-16);
+}
+
+@media (max-width: 640px) {
+  .rejilla {
+    grid-template-columns: 1fr;
+  }
+}
+
+.filaAcciones {
+  display: flex;
+  gap: var(--espacio-12);
+  flex-wrap: wrap;
+  margin-top: var(--espacio-16);
+}
+
+.filaFranjaCosto {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: var(--espacio-12);
+  align-items: end;
+}
+
+.tablaComparativa th,
+.tablaComparativa td {
+  text-align: left;
+  padding: var(--espacio-8);
+}
+
+.flecha {
+  color: var(--texto-tinta-2);
+  padding: 0 var(--espacio-8);
+}
