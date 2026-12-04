@@ -39,3 +39,14 @@ def inicio_del_dia_local(fecha: date) -> datetime:
     """Instante en UTC correspondiente a las 00:00 de Bogotá de esa fecha."""
     inicio_local = datetime.combine(fecha, time.min, tzinfo=ZONA_LOCAL)
     return inicio_local.astimezone(UTC)
+
+
+def a_iso_utc(instante: datetime | None) -> str | None:
+    """Serializa un instante en ISO-8601 UTC con sufijo `Z` [API 1.1]."""
+    if instante is None:
+        return None
+    if instante.tzinfo is None:
+        utc = instante.replace(tzinfo=UTC)
+    else:
+        utc = instante.astimezone(UTC)
+    return utc.isoformat().replace("+00:00", "Z")
