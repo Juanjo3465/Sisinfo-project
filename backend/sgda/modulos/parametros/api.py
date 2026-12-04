@@ -12,9 +12,60 @@ from sgda.core.db import caso_de_uso, sesion_bd
 from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.parametros import servicio
-from sgda.modulos.parametros.esquemas import FiltrosPeriodos, PeriodoNuevo
+from sgda.modulos.parametros.esquemas import (
+    ContratoEditar,
+    ContratoNuevo,
+    FiltrosPeriodos,
+    PeriodoNuevo,
+)
 
 router = APIRouter(tags=["parametros"])
+
+
+# --- Contrato [API 6] -----------------------------------------------------------
+
+
+@router.get("/contrato")
+def obtener_contrato(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_contrato(db, usuario)
+
+
+@router.get("/contratos")
+def listar_contratos(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_contratos(db, usuario)
+
+
+@router.post("/contratos", status_code=201)
+@con_idempotencia
+def crear_contrato(
+    entrada: ContratoNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.crear_contrato(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.patch("/contrato")
+def editar_contrato(
+    entrada: ContratoEditar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.editar_contrato(db, usuario, entrada)
+
+    return _hacer(db)
 
 
 # --- Periodos [API 6] -----------------------------------------------------------

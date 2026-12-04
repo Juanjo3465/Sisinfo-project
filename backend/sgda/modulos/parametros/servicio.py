@@ -26,15 +26,29 @@ from sgda.core.configuracion import Parametros, valor
 from sgda.core.errores import Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.paginacion import Pagina, paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ahora_utc
+from sgda.core.tiempo import ahora_utc, fecha_local
 from sgda.modulos.parametros import dominio, repositorio
 from sgda.modulos.parametros.esquemas import (
+    ContratoEditar,
+    ContratoNuevo,
     FiltrosPeriodos,
     PeriodoNuevo,
     PeriodoSalida,
     PeriodoSalidaReducida,
 )
-from sgda.modulos.parametros.modelos import CambioPeriodo, Periodo
+from sgda.modulos.parametros.modelos import (
+    CambioPeriodo,
+    Contrato,
+    Costo,
+    Franja,
+    HorarioFranja,
+    Impuesto,
+    MenuDieta,
+    MenuFranja,
+    Periodo,
+    ReglaFranja,
+    VigenciaPresupuestal,
+)
 
 PERMISO_EDITAR = "parametros.editar"
 _MESES = (
@@ -56,6 +70,11 @@ _MESES = (
 def _instante_naive():
     """Instante actual UTC sin zona, como se guardan los `_en` en la base."""
     return ahora_utc().replace(tzinfo=None)
+
+
+def fecha_hoy() -> date:
+    """Fecha de servicio de hoy (día local de Bogotá)."""
+    return fecha_local(ahora_utc())
 
 
 def _familia(usuario: UsuarioActual) -> str:
@@ -218,3 +237,277 @@ def abrir_periodo(db: Session, usuario: UsuarioActual, datos: PeriodoNuevo) -> d
         },
     )
     return PeriodoSalida.model_validate(periodo).model_dump()
+
+
+# --- Contrato [API 6], [MD 6 `contrato`, `vigencia_presupuestal`] ---------------
+
+
+def _estado_contrato(contrato: Contrato, hoy: date) -> str:
+    if contrato.vigente_desde <= hoy <= contrato.vigente_hasta:
+        return "vigente"
+    return "terminado" if contrato.vigente_hasta < hoy else "siguiente"
+
+
+def _contrato_a_dict(db: Session, contrato: Contrato, hoy: date) -> dict:
+    vigencias = repositorio.vigencias_de(db, contrato.id)
+    return {
+        "id": contrato.id,
+        "numero": contrato.numero,
+        "contratista": contrato.contratista,
+        "nombre": contrato.nombre,
+        "vigente_desde": contrato.vigente_desde.isoformat(),
+        "vigente_hasta": contrato.vigente_hasta.isoformat(),
+        "valor_total": str(contrato.valor_total),
+        "estado": _estado_contrato(contrato, hoy),
+        "version": contrato.version,
+        "vigencias": [
+            {"anio": v.anio, "valor": str(v.valor), "motivo": v.motivo} for v in vigencias
+        ],
+    }
+
+
+def obtener_contrato(db: Session, usuario: UsuarioActual) -> dict:
+    """Contrato vigente a hoy (o el más reciente si no hay vigente) con sus
+    vigencias presupuestales [API 6]."""
+    hoy = fecha_hoy()
+    contrato = repositorio.contrato_vigente_en(db, hoy) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        raise NoEncontrado("No hay un contrato registrado.")
+    return _contrato_a_dict(db, contrato, hoy)
+
+
+def listar_contratos(db: Session, usuario: UsuarioActual) -> dict:
+    """Lista de contratos (anteriores, vigente, siguiente) [API 6]."""
+    hoy = fecha_hoy()
+    contratos = repositorio.listar_contratos(db)
+    return {"elementos": [_contrato_a_dict(db, c, hoy) for c in contratos]}
+
+
+def crear_contrato(db: Session, usuario: UsuarioActual, datos: ContratoNuevo) -> dict:
+    """Crea un contrato nuevo y sus vigencias; con `copiar_de`, copia del contrato
+    origen el catálogo, costos, franjas, horarios, reglas e impuestos (D1) [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+
+    traslape = repositorio.contratos_que_traslapan(db, datos.vigente_desde, datos.vigente_hasta)
+    if traslape is not None:
+        raise Conflicto(
+            f"La vigencia se traslapa con el contrato «{traslape.nombre}» "
+            f"({traslape.vigente_desde.isoformat()} a {traslape.vigente_hasta.isoformat()}).",
+            codigo="ya_existe",
+        )
+
+    contrato = Contrato(
+        numero=datos.numero,
+        contratista=datos.contratista,
+        nombre=datos.nombre,
+        vigente_desde=datos.vigente_desde,
+        vigente_hasta=datos.vigente_hasta,
+        valor_total=datos.valor_total,
+        version=1,
+    )
+    db.add(contrato)
+    db.flush()
+    for v in datos.vigencias:
+        db.add(
+            VigenciaPresupuestal(
+                contrato_id=contrato.id, anio=v.anio, valor=v.valor, motivo=v.motivo
+            )
+        )
+
+    if datos.copiar_de is not None:
+        _copiar_contrato(db, usuario, datos.copiar_de, contrato)
+
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="contrato",
+        registro_id=contrato.id,
+        despues={
+            "numero": datos.numero,
+            "nombre": datos.nombre,
+            "copiado_de": datos.copiar_de,
+        },
+    )
+    return _contrato_a_dict(db, contrato, fecha_hoy())
+
+
+def _copiar_contrato(db: Session, usuario: UsuarioActual, origen_id: int, nuevo: Contrato) -> None:
+    """Copia catálogo vigente, costos vigentes al fin del origen, franjas activas con
+    sus horarios y reglas vigentes, e impuestos vigentes, todo con
+    `vigente_desde = nuevo.vigente_desde` (D1). En la misma transacción."""
+    origen = repositorio.obtener_contrato_por_id(db, origen_id)
+    if origen is None:
+        raise NoEncontrado("El contrato a copiar no existe.")
+    inicio = nuevo.vigente_desde
+    fecha_costos = origen.vigente_hasta  # costos vigentes al cierre del origen
+    ahora = _instante_naive()
+
+    # Franjas: se copian primero para poder mapear ids viejos -> nuevos en costos.
+    mapa_franjas: dict[int, int] = {}
+    franjas_origen = repositorio.franjas_de_contrato(db, origen_id)
+    # Primero las normales (para que las intermedias puedan referenciar sus vecinas).
+    for f in [x for x in franjas_origen if x.tipo == "normal"]:
+        nueva_f = Franja(
+            contrato_id=nuevo.id,
+            tipo=f.tipo,
+            nombre=f.nombre,
+            orden=f.orden,
+            aplica_a=f.aplica_a,
+            activa=f.activa,
+            version=1,
+        )
+        db.add(nueva_f)
+        db.flush()
+        mapa_franjas[f.id] = nueva_f.id
+        horario = repositorio.horario_vigente(db, f.id, fecha_costos)
+        if horario is not None:
+            db.add(
+                HorarioFranja(
+                    franja_id=nueva_f.id,
+                    desde=horario.desde,
+                    hasta=horario.hasta,
+                    vigente_desde=inicio,
+                    motivo=f"Copiado de {origen.nombre}",
+                    registrado_por=usuario.id,
+                    registrado_en=ahora,
+                )
+            )
+        regla = repositorio.regla_vigente(db, f.id, fecha_costos)
+        if regla is not None and f.aplica_a == "pacientes":
+            db.add(
+                ReglaFranja(
+                    franja_id=nueva_f.id,
+                    antelacion_corte_min=regla.antelacion_corte_min,
+                    ventana_dietas_min=regla.ventana_dietas_min,
+                    vigente_desde=inicio,
+                    motivo=f"Copiado de {origen.nombre}",
+                    registrado_por=usuario.id,
+                    registrado_en=ahora,
+                )
+            )
+
+    # Catálogo vigente y sus costos vigentes al cierre del origen.
+    for item in repositorio.items_vigentes_en(db, origen_id, fecha_costos):
+        nuevo_item = MenuDieta(
+            contrato_id=nuevo.id,
+            categoria=item.categoria,
+            nombre=item.nombre,
+            codigo=item.codigo,
+            descripcion=item.descripcion,
+            cantidad_maxima=item.cantidad_maxima,
+            sin_servicio=item.sin_servicio,
+            disponible_desde=inicio,
+            disponible_hasta=None,
+            motivo=f"Copiado de {origen.nombre}",
+            version=1,
+        )
+        db.add(nuevo_item)
+        db.flush()
+        if item.categoria == "adicional":
+            # Adicional: un solo costo sin franja.
+            costo = repositorio.costo_vigente(db, item.id, None, fecha_costos)
+            if costo is not None and not item.sin_servicio:
+                db.add(
+                    Costo(
+                        menu_dieta_id=nuevo_item.id,
+                        franja_id=None,
+                        valor=costo.valor,
+                        vigente_desde=inicio,
+                        motivo=f"Copiado de {origen.nombre}",
+                        registrado_por=usuario.id,
+                        registrado_en=ahora,
+                    )
+                )
+        else:
+            for franja_id in repositorio.franjas_de_menu(db, item.id):
+                nueva_franja_id = mapa_franjas.get(franja_id)
+                if nueva_franja_id is None:
+                    continue
+                db.add(MenuFranja(menu_dieta_id=nuevo_item.id, franja_id=nueva_franja_id))
+                costo = repositorio.costo_vigente(db, item.id, franja_id, fecha_costos)
+                if costo is not None and not item.sin_servicio:
+                    db.add(
+                        Costo(
+                            menu_dieta_id=nuevo_item.id,
+                            franja_id=nueva_franja_id,
+                            valor=costo.valor,
+                            vigente_desde=inicio,
+                            motivo=f"Copiado de {origen.nombre}",
+                            registrado_por=usuario.id,
+                            registrado_en=ahora,
+                        )
+                    )
+
+    # Impuestos vigentes por concepto.
+    for imp in repositorio.impuestos_vigentes(db, fecha_costos):
+        db.add(
+            Impuesto(
+                concepto=imp.concepto,
+                nombre=imp.nombre,
+                porcentaje=imp.porcentaje,
+                vigente_desde=inicio,
+                motivo=f"Copiado de {origen.nombre}",
+                registrado_por=usuario.id,
+                registrado_en=ahora,
+            )
+        )
+
+
+def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) -> dict:
+    """Edita el contrato vigente (o el más reciente) y sus vigencias. Exige `version`
+    (409 `cambio_concurrente`) y `motivo` [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    hoy = fecha_hoy()
+    contrato = repositorio.contrato_vigente_en(db, hoy) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        raise NoEncontrado("No hay un contrato registrado.")
+    if contrato.version != datos.version:
+        raise Conflicto(
+            "Otra persona cambió este contrato; recarga para ver sus cambios.",
+            codigo="cambio_concurrente",
+        )
+
+    antes: dict = {}
+    if datos.vigente_desde or datos.vigente_hasta:
+        nuevo_desde = datos.vigente_desde or contrato.vigente_desde
+        nuevo_hasta = datos.vigente_hasta or contrato.vigente_hasta
+        dominio.rango_valido(nuevo_desde, nuevo_hasta)
+        traslape = repositorio.contratos_que_traslapan(
+            db, nuevo_desde, nuevo_hasta, excluir_id=contrato.id
+        )
+        if traslape is not None:
+            raise Conflicto(
+                f"La vigencia se traslapa con el contrato «{traslape.nombre}».",
+                codigo="ya_existe",
+            )
+
+    for campo in (
+        "numero",
+        "contratista",
+        "nombre",
+        "vigente_desde",
+        "vigente_hasta",
+        "valor_total",
+    ):
+        valor_nuevo = getattr(datos, campo)
+        if valor_nuevo is not None:
+            antes[campo] = str(getattr(contrato, campo))
+            setattr(contrato, campo, valor_nuevo)
+
+    if datos.vigencias is not None:
+        repositorio.reemplazar_vigencias(db, contrato.id, datos.vigencias)
+        antes["vigencias"] = "reemplazadas"
+
+    db.flush()  # StaleDataError -> 409 cambio_concurrente
+    bitacora.registrar(
+        db,
+        usuario,
+        "modificar",
+        tabla="contrato",
+        registro_id=contrato.id,
+        antes=antes,
+        despues={"motivo": datos.motivo},
+    )
+    return _contrato_a_dict(db, contrato, hoy)
