@@ -61,6 +61,14 @@ def obtener_contrato_por_id(db: Session, contrato_id: int) -> Contrato | None:
     return db.get(Contrato, contrato_id)
 
 
+def bloquear_contrato(db: Session, contrato_id: int) -> Contrato | None:
+    """Toma el contrato con `FOR UPDATE`: serializa la apertura de periodos del
+    contrato para que el chequeo de traslape no tenga condición de carrera [LT 7.4]."""
+    return db.execute(
+        select(Contrato).where(Contrato.id == contrato_id).with_for_update()
+    ).scalar_one_or_none()
+
+
 def listar_contratos(db: Session) -> list[Contrato]:
     """Todos los contratos ordenados por vigencia (anteriores, vigente, siguiente)."""
     return list(db.execute(select(Contrato).order_by(Contrato.vigente_desde)).scalars().all())
@@ -502,12 +510,20 @@ def periodo_de_fecha(db: Session, fecha: date) -> Periodo | None:
 
 
 def periodos_que_traslapan(
-    db: Session, desde: date, hasta: date, excluir_id: int | None = None
+    db: Session,
+    desde: date,
+    hasta: date,
+    excluir_id: int | None = None,
+    bloquear: bool = False,
 ) -> Periodo | None:
-    """Primer periodo cuyo rango se traslapa con `[desde, hasta]` (si existe)."""
+    """Primer periodo cuyo rango se traslapa con `[desde, hasta]` (si existe). Con
+    `bloquear=True` usa `FOR UPDATE` para leer el estado actual (no el snapshot de
+    REPEATABLE READ), necesario al abrir un periodo bajo concurrencia [LT 7.4]."""
     consulta = select(Periodo).where(Periodo.desde <= hasta, Periodo.hasta >= desde)
     if excluir_id is not None:
         consulta = consulta.where(Periodo.id != excluir_id)
+    if bloquear:
+        consulta = consulta.with_for_update()
     return db.execute(consulta.limit(1)).scalar_one_or_none()
 
 

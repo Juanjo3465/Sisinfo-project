@@ -183,14 +183,6 @@ def abrir_periodo(db: Session, usuario: UsuarioActual, datos: PeriodoNuevo) -> d
     bitácora [API 6], [MD 6]."""
     exigir_permiso(usuario, PERMISO_EDITAR)
 
-    traslape = repositorio.periodos_que_traslapan(db, datos.desde, datos.hasta)
-    if traslape is not None:
-        raise Conflicto(
-            f"El periodo se traslapa con «{traslape.nombre}» "
-            f"({traslape.desde.isoformat()} a {traslape.hasta.isoformat()}).",
-            codigo="ya_existe",
-        )
-
     # El periodo pertenece al contrato vigente al inicio del rango (o al más reciente).
     contrato = repositorio.contrato_vigente_en(
         db, datos.desde
@@ -198,6 +190,19 @@ def abrir_periodo(db: Session, usuario: UsuarioActual, datos: PeriodoNuevo) -> d
     if contrato is None:
         raise Conflicto(
             "No hay un contrato registrado para asociar el periodo; crea el contrato primero.",
+            codigo="ya_existe",
+        )
+    # Bloquear primero, validar después [LT 7.4]: dos aperturas simultáneas se
+    # serializan sobre el contrato, así el chequeo de traslape no tiene carrera (no
+    # hay un UNIQUE que exprese «rangos sin traslape»). El chequeo usa FOR UPDATE
+    # para leer el estado actual (no el snapshot de REPEATABLE READ).
+    repositorio.bloquear_contrato(db, contrato.id)
+
+    traslape = repositorio.periodos_que_traslapan(db, datos.desde, datos.hasta, bloquear=True)
+    if traslape is not None:
+        raise Conflicto(
+            f"El periodo se traslapa con «{traslape.nombre}» "
+            f"({traslape.desde.isoformat()} a {traslape.hasta.isoformat()}).",
             codigo="ya_existe",
         )
 
