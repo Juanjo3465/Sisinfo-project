@@ -218,10 +218,12 @@ def vigilar_transacciones(ahora: datetime, motor_vig: Engine | None = None) -> N
             dict(f)
             for f in con.execute(
                 text(
-                    "SELECT trx_mysql_thread_id AS hilo, "
-                    "TIMESTAMPDIFF(SECOND, trx_started, UTC_TIMESTAMP()) AS segundos, "
-                    "trx_rows_locked AS bloqueos, trx_query AS consulta "
-                    "FROM information_schema.innodb_trx"
+                    "SELECT t.trx_mysql_thread_id AS hilo, "
+                    "TIMESTAMPDIFF(SECOND, t.trx_started, UTC_TIMESTAMP()) AS segundos, "
+                    "t.trx_rows_locked AS bloqueos, t.trx_query AS consulta "
+                    "FROM information_schema.innodb_trx t "
+                    "JOIN information_schema.processlist p ON p.ID = t.trx_mysql_thread_id "
+                    "WHERE p.USER = 'sgda_app'"
                 )
             ).mappings()
         ]

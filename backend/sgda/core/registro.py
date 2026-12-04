@@ -118,6 +118,7 @@ class MiddlewareRegistro:
 
         cabeceras = dict(scope.get("headers") or [])
         rid = _id_peticion_valido(cabeceras.get(b"x-request-id"))
+        scope.setdefault("state", {})["id_peticion"] = rid
         token = id_peticion_var.set(rid)
         inicio = time.perf_counter()
         estado = {"codigo": 0}

@@ -15,6 +15,7 @@ def test_url_bd_escapa_la_contrasena():
         bd_usuario="sgda_app",
         bd_clave="a b/c",
         bd_host="mysql",
+        bd_puerto=3309,
         bd_nombre="sgda",
     )
-    assert ajustes.url_bd == "mysql+pymysql://sgda_app:a+b%2Fc@mysql/sgda?charset=utf8mb4"
+    assert ajustes.url_bd == "mysql+pymysql://sgda_app:a+b%2Fc@mysql:3309/sgda?charset=utf8mb4"
