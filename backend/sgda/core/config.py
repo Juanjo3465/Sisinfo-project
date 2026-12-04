@@ -37,9 +37,18 @@ class Ajustes(BaseSettings):
     # Umbrales de /salud (en el entorno, no en parametro_sistema ni en el código) [T16].
     salud_latido_max_s: int = 60  # latido más viejo que esto -> no listo
     salud_pendientes_max: int = 100  # trabajos pendientes acumulados -> no listo
-    # La configuración de almacenamiento de objetos (S3: endpoint, bucket,
-    # credenciales) la añade su dueño, el módulo `archivos` (B2); el endpoint y las
-    # credenciales de dev viven en infra/.env (ver docs/adr/007-...).
+    # Almacenamiento de objetos S3 [LT 10], [ADR 007]. Los lee solo el módulo
+    # `archivos` (B2). Los nombres coinciden con las variables que pasa
+    # `infra/docker-compose.yml` (S3_ENDPOINT, S3_REGION, ...). En dev/CI las
+    # credenciales son de juguete y van en infra/.env; en producción las define TI y
+    # pueden montarse como secreto (`/run/secrets/s3_access_key`, `s3_secret_key`),
+    # que pydantic-settings también lee. Vacías = el módulo `archivos` falla con un
+    # mensaje claro al primer uso, no al importar.
+    s3_endpoint: str = "http://minio:9000"
+    s3_region: str = "us-east-1"
+    s3_bucket: str = "sgda"
+    s3_access_key: str = ""
+    s3_secret_key: str = ""
 
     # --- Secreto (/run/secrets) ---
     # La contraseña de la base de datos se monta como secreto con destino
