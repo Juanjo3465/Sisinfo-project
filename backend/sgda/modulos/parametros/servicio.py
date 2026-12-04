@@ -17,7 +17,7 @@ transacción de quien las llama):
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -986,5 +986,390 @@ def registrar_impuesto(db: Session, usuario: UsuarioActual, datos) -> dict:
         "id": impuesto.id,
         "concepto": datos.concepto,
         "porcentaje": str(datos.porcentaje),
+        "vigente_desde": datos.vigente_desde.isoformat(),
+    }
+
+
+# --- Franjas, horarios y reglas [API 6], [MD 6], [SUP S-08, S-24, S-27] ----------
+
+PERMISO_REGLAS = "franjas.reglas_editar"
+
+
+def _regenerar_intermedias(db: Session, contrato: Contrato, fecha: date) -> None:
+    """Borra las franjas intermedias del contrato y las recrea a partir de las
+    franjas normales de pacientes activas, con sus vecinas (`anterior_id`/
+    `siguiente_id`). El horario de cada intermedia se calcula en `GET /franjas`
+    según la fecha; aquí solo se fijan nombre, orden y vecinas [guía P2 §2.7].
+
+    Las intermedias son datos generados por el sistema (no registros de negocio con
+    historial), así que se pueden borrar y recrear."""
+    for intermedia in repositorio.franjas_intermedias(db, contrato.id):
+        db.delete(intermedia)
+    db.flush()
+
+    normales = repositorio.franjas_normales_activas(db, contrato.id, aplica_a="pacientes")
+    como_dominio = []
+    for f in normales:
+        horario = repositorio.horario_vigente(db, f.id, fecha)
+        if horario is None:
+            continue
+        como_dominio.append(
+            dominio.FranjaNormal(
+                id=f.id, nombre=f.nombre, orden=f.orden, desde=horario.desde, hasta=horario.hasta
+            )
+        )
+    intermedias = dominio.calcular_intermedias(como_dominio)
+    # Orden de las intermedias: justo antes del orden de su franja siguiente; la
+    # última (Noche) va al final. Se usa orden fraccionario estable * 10.
+    for i, inter in enumerate(intermedias):
+        db.add(
+            Franja(
+                contrato_id=contrato.id,
+                tipo="intermedia",
+                nombre=inter.nombre,
+                orden=i,  # orden relativo entre intermedias; el día se arma por hora
+                aplica_a="pacientes",
+                anterior_id=inter.anterior_id,
+                siguiente_id=inter.siguiente_id,
+                activa=True,
+                version=1,
+            )
+        )
+    db.flush()
+
+
+def _hora(t) -> str:
+    return t.strftime("%H:%M")
+
+
+def _restar_min(t: time, minutos: int) -> str:
+    total = t.hour * 60 + t.minute - minutos
+    total %= 24 * 60
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def _sumar_min(t: time, minutos: int) -> str:
+    total = t.hour * 60 + t.minute + minutos
+    total %= 24 * 60
+    return f"{total // 60:02d}:{total % 60:02d}"
+
+
+def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
+    """Franjas del día en orden: normales con horario vigente, corte y ventana de
+    dietas; intermedias con el horario calculado de sus vecinas [API 6 ejemplo].
+    Público para P3/P4/P5 y la cabecera de F1."""
+    contrato = repositorio.contrato_vigente_en(db, fecha) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        return []
+
+    # Horario vigente de cada franja normal.
+    normales = [
+        f for f in repositorio.todas_las_franjas(db, contrato.id) if f.tipo == "normal" and f.activa
+    ]
+    horario_por_franja: dict[int, tuple[time, time]] = {}
+    salida_normales: dict[str, list[dict]] = {"pacientes": [], "medicos": []}
+    for f in normales:
+        horario = repositorio.horario_vigente(db, f.id, fecha)
+        if horario is None:
+            continue
+        horario_por_franja[f.id] = (horario.desde, horario.hasta)
+        datos = {
+            "id": f.id,
+            "tipo": "normal",
+            "nombre": f.nombre,
+            "desde": _hora(horario.desde),
+            "hasta": _hora(horario.hasta),
+            "aplica_a": f.aplica_a,
+        }
+        if f.aplica_a in ("pacientes", "ambos"):
+            regla = repositorio.regla_vigente(db, f.id, fecha)
+            if regla is not None:
+                datos["corte"] = _restar_min(horario.desde, regla.antelacion_corte_min)
+                datos["ventana_dietas_hasta"] = _sumar_min(horario.hasta, regla.ventana_dietas_min)
+        grupo = "medicos" if f.aplica_a == "medicos" else "pacientes"
+        salida_normales[grupo].append(datos)
+
+    # Intermedias de pacientes: su desde/hasta se calcula de las vecinas vigentes.
+    intermedias = []
+    for inter in repositorio.franjas_intermedias(db, contrato.id):
+        ant = horario_por_franja.get(inter.anterior_id) if inter.anterior_id else None
+        sig = horario_por_franja.get(inter.siguiente_id) if inter.siguiente_id else None
+        desde = _hora(ant[1]) if ant else "00:00"
+        hasta = _hora(sig[0]) if sig else "23:59"
+        intermedias.append(
+            {
+                "id": inter.id,
+                "tipo": "intermedia",
+                "nombre": inter.nombre,
+                "desde": desde,
+                "hasta": hasta,
+                "anterior": {"id": inter.anterior_id} if inter.anterior_id else None,
+                "siguiente": {"id": inter.siguiente_id} if inter.siguiente_id else None,
+            }
+        )
+
+    # Orden del día: pacientes (normales + intermedias) por hora de inicio, luego
+    # médicos por hora de inicio.
+    pacientes = salida_normales["pacientes"] + intermedias
+    pacientes.sort(key=lambda d: d["desde"])
+    medicos = sorted(salida_normales["medicos"], key=lambda d: d["desde"])
+    return pacientes + medicos
+
+
+def listar_franjas(db: Session, usuario: UsuarioActual, fecha: date | None) -> dict:
+    """`GET /franjas?fecha=`: lectura abierta a cualquier usuario autenticado."""
+    f = fecha or fecha_hoy()
+    return {"elementos": obtener_franjas_del_dia(db, f)}
+
+
+def obtener_corte_franja(db: Session, franja_id: int, fecha: date):
+    """Instante de corte de una franja de pacientes a `fecha` (hora local), o `None`
+    si no es de pacientes o no tiene regla/horario. Público para P3/P4."""
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None or franja.aplica_a == "medicos":
+        return None
+    horario = repositorio.horario_vigente(db, franja_id, fecha)
+    regla = repositorio.regla_vigente(db, franja_id, fecha)
+    if horario is None or regla is None:
+        return None
+    return _restar_min(horario.desde, regla.antelacion_corte_min)
+
+
+def _validar_sin_traslape_horario(
+    db: Session,
+    contrato: Contrato,
+    aplica_a: str,
+    desde: time,
+    hasta: time,
+    vigente_desde: date,
+    excluir_franja_id: int | None,
+) -> None:
+    """Un horario no puede traslaparse con el horario vigente (en `vigente_desde`) de
+    las demás franjas normales activas del mismo grupo (D3)."""
+    for otra in repositorio.franjas_normales_activas(db, contrato.id, aplica_a):
+        if otra.id == excluir_franja_id:
+            continue
+        horario = repositorio.horario_vigente(db, otra.id, vigente_desde)
+        if horario is None:
+            continue
+        if dominio.horarios_se_traslapan(desde, hasta, horario.desde, horario.hasta):
+            raise DatosInvalidos(
+                {
+                    "desde": f"El horario se traslapa con «{otra.nombre}» "
+                    f"({_hora(horario.desde)}–{_hora(horario.hasta)})."
+                }
+            )
+
+
+def crear_franja(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """Crea una franja normal con su horario inicial y regenera las intermedias
+    [API 6]. Valida no traslape de horarios (400)."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    contrato = _contrato_vigente_o_reciente(db)
+    dominio.exigir_horario_valido(datos.desde, datos.hasta)
+    _validar_sin_traslape_horario(
+        db, contrato, datos.aplica_a, datos.desde, datos.hasta, datos.vigente_desde, None
+    )
+
+    orden = repositorio.max_orden_normal(db, contrato.id, datos.aplica_a) + 1
+    franja = Franja(
+        contrato_id=contrato.id,
+        tipo="normal",
+        nombre=datos.nombre,
+        orden=orden,
+        aplica_a=datos.aplica_a,
+        activa=True,
+        version=1,
+    )
+    db.add(franja)
+    db.flush()
+    ahora = _instante_naive()
+    db.add(
+        HorarioFranja(
+            franja_id=franja.id,
+            desde=datos.desde,
+            hasta=datos.hasta,
+            vigente_desde=datos.vigente_desde,
+            motivo=datos.motivo,
+            registrado_por=usuario.id,
+            registrado_en=ahora,
+        )
+    )
+    db.flush()
+    if datos.aplica_a in ("pacientes", "ambos"):
+        _regenerar_intermedias(db, contrato, datos.vigente_desde)
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="franja",
+        registro_id=franja.id,
+        despues={"nombre": datos.nombre, "aplica_a": datos.aplica_a},
+    )
+    return {"id": franja.id, "nombre": franja.nombre, "aplica_a": franja.aplica_a}
+
+
+def editar_franja(db: Session, usuario: UsuarioActual, franja_id: int, datos) -> dict:
+    """Edita nombre, `aplica_a` o `activa` de una franja normal. Si cambia `activa`,
+    regenera las intermedias. Exige `version` [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    franja = repositorio.bloquear_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    if franja.tipo != "normal":
+        raise DatosInvalidos({"id": "Las franjas intermedias no se editan."})
+    if franja.version != datos.version:
+        raise Conflicto(
+            "Otra persona cambió esta franja; recarga para ver sus cambios.",
+            codigo="cambio_concurrente",
+        )
+
+    antes: dict = {}
+    if datos.nombre is not None:
+        antes["nombre"] = franja.nombre
+        franja.nombre = datos.nombre
+    if datos.aplica_a is not None:
+        antes["aplica_a"] = franja.aplica_a
+        franja.aplica_a = datos.aplica_a
+    cambia_intermedias = False
+    if datos.activa is not None and datos.activa != franja.activa:
+        antes["activa"] = franja.activa
+        franja.activa = datos.activa
+        cambia_intermedias = True
+
+    db.flush()  # StaleDataError -> 409
+    if cambia_intermedias or datos.aplica_a is not None:
+        contrato = repositorio.obtener_contrato_por_id(db, franja.contrato_id)
+        if contrato is not None:
+            _regenerar_intermedias(db, contrato, fecha_hoy())
+    bitacora.registrar(
+        db,
+        usuario,
+        "modificar",
+        tabla="franja",
+        registro_id=franja.id,
+        antes=antes,
+        despues={"motivo": datos.motivo},
+    )
+    return {"id": franja.id, "nombre": franja.nombre, "aplica_a": franja.aplica_a}
+
+
+def registrar_horario(db: Session, usuario: UsuarioActual, franja_id: int, datos) -> dict:
+    """Registra un horario nuevo de una franja normal desde una fecha. Valida no
+    traslape (D3) y periodo aprobado [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    if franja.tipo != "normal":
+        raise DatosInvalidos({"id": "Las franjas intermedias no tienen horario propio."})
+    dominio.exigir_horario_valido(datos.desde, datos.hasta)
+    validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
+    contrato = repositorio.obtener_contrato_por_id(db, franja.contrato_id)
+    _validar_sin_traslape_horario(
+        db, contrato, franja.aplica_a, datos.desde, datos.hasta, datos.vigente_desde, franja.id
+    )
+
+    db.add(
+        HorarioFranja(
+            franja_id=franja.id,
+            desde=datos.desde,
+            hasta=datos.hasta,
+            vigente_desde=datos.vigente_desde,
+            motivo=datos.motivo,
+            registrado_por=usuario.id,
+            registrado_en=_instante_naive(),
+        )
+    )
+    db.flush()
+    if franja.aplica_a in ("pacientes", "ambos"):
+        _regenerar_intermedias(db, contrato, datos.vigente_desde)
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="horario_franja",
+        registro_id=franja.id,
+        despues={
+            "desde": _hora(datos.desde),
+            "hasta": _hora(datos.hasta),
+            "vigente_desde": datos.vigente_desde.isoformat(),
+            "motivo": datos.motivo,
+        },
+    )
+    return {
+        "franja_id": franja.id,
+        "desde": _hora(datos.desde),
+        "hasta": _hora(datos.hasta),
+        "vigente_desde": datos.vigente_desde.isoformat(),
+    }
+
+
+def historial_reglas(db: Session, usuario: UsuarioActual, franja_id: int) -> dict:
+    """Historial del corte y la ventana de dietas de una franja [API 6]. Lectura
+    (nutricion, hoteleria)."""
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    reglas = repositorio.reglas_de_franja(db, franja_id)
+    return {
+        "elementos": [
+            {
+                "id": r.id,
+                "antelacion_corte_min": r.antelacion_corte_min,
+                "ventana_dietas_min": r.ventana_dietas_min,
+                "vigente_desde": r.vigente_desde.isoformat(),
+                "motivo": r.motivo,
+            }
+            for r in reglas
+        ]
+    }
+
+
+def registrar_regla(db: Session, usuario: UsuarioActual, franja_id: int, datos) -> dict:
+    """Registra el corte y la ventana de dietas de una franja normal de pacientes.
+    Exige `franjas.reglas_editar` (líder de Nutrición, S-27). Valida periodo aprobado
+    y unicidad `(franja_id, vigente_desde)` [API 6], [SUP S-27]."""
+    exigir_permiso(usuario, PERMISO_REGLAS)
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    if franja.tipo != "normal" or franja.aplica_a == "medicos":
+        raise DatosInvalidos(
+            {"id": "Las reglas de corte solo aplican a franjas normales de pacientes."}
+        )
+    validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
+    if repositorio.existe_regla_en(db, franja_id, datos.vigente_desde):
+        raise Conflicto("Ya hay una regla para esa fecha de vigencia.", codigo="ya_existe")
+
+    db.add(
+        ReglaFranja(
+            franja_id=franja_id,
+            antelacion_corte_min=datos.antelacion_corte_min,
+            ventana_dietas_min=datos.ventana_dietas_min,
+            vigente_desde=datos.vigente_desde,
+            motivo=datos.motivo,
+            registrado_por=usuario.id,
+            registrado_en=_instante_naive(),
+        )
+    )
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="regla_franja",
+        registro_id=franja_id,
+        despues={
+            "antelacion_corte_min": datos.antelacion_corte_min,
+            "ventana_dietas_min": datos.ventana_dietas_min,
+            "vigente_desde": datos.vigente_desde.isoformat(),
+            "motivo": datos.motivo,
+        },
+    )
+    return {
+        "franja_id": franja_id,
+        "antelacion_corte_min": datos.antelacion_corte_min,
+        "ventana_dietas_min": datos.ventana_dietas_min,
         "vigente_desde": datos.vigente_desde.isoformat(),
     }

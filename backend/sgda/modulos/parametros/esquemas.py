@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 from typing import Literal
 
@@ -165,6 +165,73 @@ class IncrementoPrevisualizar(BaseModel):
 class IncrementoAplicar(IncrementoPrevisualizar):
     """Cuerpo de `POST /incrementos-precio` (aplica y persiste)."""
 
+    motivo: str = Field(min_length=1, max_length=255)
+
+
+# --- Franjas, horarios y reglas [API 6], [MD 6 `franja`, `horario_franja`] -------
+
+AplicaA = Literal["pacientes", "medicos", "ambos"]
+
+
+class FiltroFranjas(BaseModel):
+    """Filtro de `GET /franjas` (solo `fecha`)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fecha: date | None = None
+
+
+class FranjaNueva(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str = Field(min_length=1, max_length=40)
+    aplica_a: AplicaA
+    # Horario inicial.
+    desde: time
+    hasta: time
+    vigente_desde: date
+    motivo: str = Field(min_length=1, max_length=255)
+
+    @model_validator(mode="after")
+    def _horario_valido(self) -> FranjaNueva:
+        if self.desde >= self.hasta:
+            raise ValueError("La hora de fin debe ser posterior a la de inicio.")
+        return self
+
+
+class FranjaEditar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str | None = Field(default=None, min_length=1, max_length=40)
+    aplica_a: AplicaA | None = None
+    activa: bool | None = None
+    version: int = Field(ge=1)
+    motivo: str = Field(min_length=1, max_length=255)
+
+
+class HorarioNuevo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    desde: time
+    hasta: time
+    vigente_desde: date
+    motivo: str = Field(min_length=1, max_length=255)
+
+    @model_validator(mode="after")
+    def _horario_valido(self) -> HorarioNuevo:
+        if self.desde >= self.hasta:
+            raise ValueError("La hora de fin debe ser posterior a la de inicio.")
+        return self
+
+
+class ReglaNueva(BaseModel):
+    """Corte y ventana de dietas de una franja de pacientes (líder de Nutrición)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    antelacion_corte_min: int = Field(ge=0, le=1440)
+    ventana_dietas_min: int = Field(ge=0, le=1440)
+    vigente_desde: date
     motivo: str = Field(min_length=1, max_length=255)
 
 

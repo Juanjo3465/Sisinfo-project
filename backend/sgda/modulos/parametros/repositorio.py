@@ -370,6 +370,108 @@ def listar_impuestos_vigentes(db: Session, fecha: date) -> list[Impuesto]:
     return impuestos_vigentes(db, fecha)
 
 
+# --- Franjas, horarios y reglas -------------------------------------------------
+
+
+def obtener_franja(db: Session, franja_id: int) -> Franja | None:
+    return db.get(Franja, franja_id)
+
+
+def bloquear_franja(db: Session, franja_id: int) -> Franja | None:
+    return db.execute(
+        select(Franja).where(Franja.id == franja_id).with_for_update()
+    ).scalar_one_or_none()
+
+
+def franjas_normales_activas(
+    db: Session, contrato_id: int, aplica_a: str | None = None
+) -> list[Franja]:
+    """Franjas normales activas del contrato (de un grupo si se indica), por orden.
+    `aplica_a='pacientes'` incluye las de `ambos`."""
+    consulta = select(Franja).where(
+        Franja.contrato_id == contrato_id,
+        Franja.tipo == "normal",
+        Franja.activa.is_(True),
+    )
+    if aplica_a is not None:
+        consulta = consulta.where(Franja.aplica_a.in_([aplica_a, "ambos"]))
+    return list(db.execute(consulta.order_by(Franja.orden)).scalars().all())
+
+
+def todas_las_franjas(db: Session, contrato_id: int) -> list[Franja]:
+    return list(
+        db.execute(
+            select(Franja)
+            .where(Franja.contrato_id == contrato_id)
+            .order_by(Franja.aplica_a, Franja.orden)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def franjas_intermedias(db: Session, contrato_id: int) -> list[Franja]:
+    return list(
+        db.execute(
+            select(Franja).where(Franja.contrato_id == contrato_id, Franja.tipo == "intermedia")
+        )
+        .scalars()
+        .all()
+    )
+
+
+def max_orden_normal(db: Session, contrato_id: int, aplica_a: str) -> int:
+    """Mayor `orden` entre las franjas normales del grupo (0 si no hay)."""
+    valor = db.execute(
+        select(Franja.orden)
+        .where(
+            Franja.contrato_id == contrato_id,
+            Franja.tipo == "normal",
+            Franja.aplica_a.in_([aplica_a, "ambos"]),
+        )
+        .order_by(Franja.orden.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    return valor or 0
+
+
+def horarios_futuros(db: Session, franja_id: int) -> list[HorarioFranja]:
+    """Horarios de la franja con `vigente_desde` en cualquier fecha, por fecha."""
+    return list(
+        db.execute(
+            select(HorarioFranja)
+            .where(HorarioFranja.franja_id == franja_id)
+            .order_by(HorarioFranja.vigente_desde)
+        )
+        .scalars()
+        .all()
+    )
+
+
+def reglas_de_franja(db: Session, franja_id: int) -> list[ReglaFranja]:
+    return list(
+        db.execute(
+            select(ReglaFranja)
+            .where(ReglaFranja.franja_id == franja_id)
+            .order_by(ReglaFranja.vigente_desde.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def existe_regla_en(db: Session, franja_id: int, vigente_desde: date) -> bool:
+    return (
+        db.execute(
+            select(ReglaFranja.id).where(
+                ReglaFranja.franja_id == franja_id,
+                ReglaFranja.vigente_desde == vigente_desde,
+            )
+        ).first()
+        is not None
+    )
+
+
 def reemplazar_menu_franjas(db: Session, menu_dieta_id: int, franja_ids: list[int]) -> None:
     """Deja las franjas del ítem exactamente como la lista dada (tabla de relación,
     no de negocio: se pueden quitar filas)."""

@@ -16,14 +16,19 @@ from sgda.modulos.parametros.esquemas import (
     ContratoEditar,
     ContratoNuevo,
     CostoNuevo,
+    FiltroFranjas,
     FiltrosMenusDietas,
     FiltrosPeriodos,
+    FranjaEditar,
+    FranjaNueva,
+    HorarioNuevo,
     ImpuestoNuevo,
     IncrementoAplicar,
     IncrementoPrevisualizar,
     MenuDietaEditar,
     MenuDietaNuevo,
     PeriodoNuevo,
+    ReglaNueva,
 )
 
 router = APIRouter(tags=["parametros"])
@@ -145,6 +150,85 @@ def registrar_impuesto(
     @caso_de_uso
     def _hacer(db: Session) -> dict:
         return servicio.registrar_impuesto(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+# --- Franjas, horarios y reglas [API 6] -----------------------------------------
+
+
+@router.get("/franjas")
+def listar_franjas(
+    filtro: Annotated[FiltroFranjas, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_franjas(db, usuario, filtro.fecha)
+
+
+@router.post("/franjas", status_code=201)
+@con_idempotencia
+def crear_franja(
+    entrada: FranjaNueva,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.crear_franja(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.patch("/franjas/{franja_id}")
+def editar_franja(
+    franja_id: int,
+    entrada: FranjaEditar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.editar_franja(db, usuario, franja_id, entrada)
+
+    return _hacer(db)
+
+
+@router.post("/franjas/{franja_id}/horarios", status_code=201)
+@con_idempotencia
+def registrar_horario(
+    franja_id: int,
+    entrada: HorarioNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.registrar_horario(db, usuario, franja_id, entrada)
+
+    return _hacer(db)
+
+
+@router.get("/franjas/{franja_id}/reglas")
+def historial_reglas(
+    franja_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.historial_reglas(db, usuario, franja_id)
+
+
+@router.post("/franjas/{franja_id}/reglas", status_code=201)
+@con_idempotencia
+def registrar_regla(
+    franja_id: int,
+    entrada: ReglaNueva,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.registrar_regla(db, usuario, franja_id, entrada)
 
     return _hacer(db)
 
