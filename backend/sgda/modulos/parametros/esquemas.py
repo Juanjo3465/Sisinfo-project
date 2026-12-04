@@ -68,6 +68,87 @@ class ContratoEditar(BaseModel):
     version: int = Field(ge=1)
 
 
+# --- Catálogo: dietas, menús y adicionales [API 6], [MD 6 `menu_dieta`, `costo`] -
+
+Categoria = Literal["dieta", "menu_medico", "adicional"]
+
+
+class FiltrosMenusDietas(FiltrosBase):
+    """Filtros de `GET /menus-dietas` (lista blanca)."""
+
+    categoria: Categoria | None = None
+    franja_id: int | None = None
+    vigente: bool | None = None
+
+
+class FranjaCostoEntrada(BaseModel):
+    """Una franja con su costo inicial, al crear una dieta o menú de médicos."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    franja_id: int
+    costo: Decimal = Field(ge=0, max_digits=14, decimal_places=5)
+
+
+class MenuDietaNuevo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    categoria: Categoria
+    nombre: str = Field(min_length=1, max_length=80)
+    codigo: str | None = Field(default=None, max_length=20)
+    descripcion: str | None = Field(default=None, max_length=255)
+    # Adicionales: un solo costo y una cantidad máxima opcional.
+    cantidad_maxima: int | None = Field(default=None, ge=1)
+    sin_servicio: bool = False
+    disponible_desde: date
+    motivo: str = Field(min_length=1, max_length=255)
+    # Dietas y menús de médicos: franjas con costo inicial cada una.
+    franjas: list[FranjaCostoEntrada] = Field(default_factory=list)
+    # Adicionales: un único costo sin franja.
+    costo: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=5)
+
+    @model_validator(mode="after")
+    def _coherencia(self) -> MenuDietaNuevo:
+        if self.sin_servicio:
+            return self  # Nada vía oral: sin costo ni franjas
+        if self.categoria == "adicional":
+            if self.costo is None:
+                raise ValueError("Un adicional necesita un costo único.")
+            if self.franjas:
+                raise ValueError("Un adicional no lleva franjas; usa un costo único.")
+        else:
+            if not self.franjas:
+                raise ValueError("Una dieta o menú necesita al menos una franja con costo.")
+            if self.cantidad_maxima is not None:
+                raise ValueError("La cantidad máxima solo aplica a adicionales.")
+        return self
+
+
+class MenuDietaEditar(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    nombre: str | None = Field(default=None, min_length=1, max_length=80)
+    codigo: str | None = Field(default=None, max_length=20)
+    descripcion: str | None = Field(default=None, max_length=255)
+    cantidad_maxima: int | None = Field(default=None, ge=1)
+    # Reemplaza el conjunto de franjas del ítem (dietas y menús de médicos).
+    franjas: list[int] | None = None
+    # "Eliminar" en la pantalla: deja de ofrecerse desde esta fecha (nunca DELETE).
+    disponible_hasta: date | None = None
+    motivo: str = Field(min_length=1, max_length=255)
+    version: int = Field(ge=1)
+
+
+class CostoNuevo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # Vacío en adicionales (un solo costo sin franja).
+    franja_id: int | None = None
+    valor: Decimal = Field(ge=0, max_digits=14, decimal_places=5)
+    vigente_desde: date
+    motivo: str = Field(min_length=1, max_length=255)
+
+
 # --- Periodos [API 6], [MD 6 `periodo`] -----------------------------------------
 
 TipoPeriodo = Literal["mensual", "quincenal", "especial"]

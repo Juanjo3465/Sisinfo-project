@@ -15,11 +15,79 @@ from sgda.modulos.parametros import servicio
 from sgda.modulos.parametros.esquemas import (
     ContratoEditar,
     ContratoNuevo,
+    CostoNuevo,
+    FiltrosMenusDietas,
     FiltrosPeriodos,
+    MenuDietaEditar,
+    MenuDietaNuevo,
     PeriodoNuevo,
 )
 
 router = APIRouter(tags=["parametros"])
+
+
+# --- Catálogo: dietas, menús y costos [API 6] -----------------------------------
+
+
+@router.get("/menus-dietas")
+def listar_menus_dietas(
+    filtros: Annotated[FiltrosMenusDietas, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_menus_dietas(db, usuario, filtros)
+
+
+@router.post("/menus-dietas", status_code=201)
+@con_idempotencia
+def crear_menu_dieta(
+    entrada: MenuDietaNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.crear_menu_dieta(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.patch("/menus-dietas/{menu_dieta_id}")
+def editar_menu_dieta(
+    menu_dieta_id: int,
+    entrada: MenuDietaEditar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.editar_menu_dieta(db, usuario, menu_dieta_id, entrada)
+
+    return _hacer(db)
+
+
+@router.get("/menus-dietas/{menu_dieta_id}/costos")
+def historial_costos(
+    menu_dieta_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.historial_costos(db, usuario, menu_dieta_id)
+
+
+@router.post("/menus-dietas/{menu_dieta_id}/costos", status_code=201)
+@con_idempotencia
+def registrar_costo(
+    menu_dieta_id: int,
+    entrada: CostoNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.registrar_costo(db, usuario, menu_dieta_id, entrada)
+
+    return _hacer(db)
 
 
 # --- Contrato [API 6] -----------------------------------------------------------

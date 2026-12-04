@@ -17,7 +17,7 @@ transacción de quien las llama):
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
@@ -51,6 +51,7 @@ from sgda.modulos.parametros.modelos import (
 )
 
 PERMISO_EDITAR = "parametros.editar"
+_UN_DIA = timedelta(days=1)
 _MESES = (
     "enero",
     "febrero",
@@ -511,3 +512,296 @@ def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) 
         despues={"motivo": datos.motivo},
     )
     return _contrato_a_dict(db, contrato, hoy)
+
+
+def _contrato_vigente_o_reciente(db: Session) -> Contrato:
+    contrato = repositorio.contrato_vigente_en(
+        db, fecha_hoy()
+    ) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        raise NoEncontrado("No hay un contrato registrado; crea el contrato primero.")
+    return contrato
+
+
+# --- Catálogo de dietas/menús [API 6], [MD 6 `menu_dieta`, `costo`] -------------
+
+
+def obtener_costo_vigente(
+    db: Session, menu_dieta_id: int, franja_id: int | None, fecha: date
+) -> Costo | None:
+    """Costo vigente de un ítem (y franja) a `fecha`. Público para P3 (dieta de mayor
+    costo, S-31) y P10 (liquidación)."""
+    return repositorio.costo_vigente(db, menu_dieta_id, franja_id, fecha)
+
+
+def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None) -> MenuDieta:
+    """Ítem del catálogo (público para P4: validar adicional). 404 si no existe o,
+    cuando se pide `vigente_en`, si no está vigente a esa fecha."""
+    item = repositorio.obtener_item(db, menu_dieta_id)
+    if item is None:
+        raise NoEncontrado("El ítem del catálogo no existe.")
+    if vigente_en is not None:
+        fin = item.disponible_hasta
+        if item.disponible_desde > vigente_en or (fin is not None and fin < vigente_en):
+            raise NoEncontrado("El ítem no está vigente en esa fecha.")
+    return item
+
+
+def _item_a_dict(db: Session, item: MenuDieta, hoy: date) -> dict:
+    """Ítem con sus franjas y el costo vigente por franja (o único si adicional)."""
+    costos: list[dict] = []
+    if item.sin_servicio:
+        pass  # Nada vía oral: sin precio
+    elif item.categoria == "adicional":
+        c = repositorio.costo_vigente(db, item.id, None, hoy)
+        if c is not None:
+            costos.append({"franja_id": None, "valor": str(c.valor)})
+    else:
+        for franja_id in repositorio.franjas_de_menu(db, item.id):
+            c = repositorio.costo_vigente(db, item.id, franja_id, hoy)
+            costos.append(
+                {"franja_id": franja_id, "valor": str(c.valor) if c is not None else None}
+            )
+    return {
+        "id": item.id,
+        "categoria": item.categoria,
+        "nombre": item.nombre,
+        "codigo": item.codigo,
+        "descripcion": item.descripcion,
+        "cantidad_maxima": item.cantidad_maxima,
+        "sin_servicio": item.sin_servicio,
+        "disponible_desde": item.disponible_desde.isoformat(),
+        "disponible_hasta": item.disponible_hasta.isoformat() if item.disponible_hasta else None,
+        "franjas": repositorio.franjas_de_menu(db, item.id),
+        "costos": costos,
+        "version": item.version,
+    }
+
+
+def listar_menus_dietas(db: Session, usuario: UsuarioActual, filtros) -> dict:
+    """Catálogo del contrato vigente con costo vigente por franja. Lectura abierta a
+    cualquier usuario autenticado (filtros con lista blanca) [API 6]."""
+    contrato = _contrato_vigente_o_reciente(db)
+    hoy = fecha_hoy()
+    consulta = repositorio.consulta_items(
+        db,
+        contrato.id,
+        categoria=filtros.categoria,
+        franja_id=filtros.franja_id,
+        vigente=filtros.vigente,
+        q=filtros.q,
+        hoy=hoy,
+    )
+    pagina = paginar(db, consulta, filtros)
+    return {
+        "elementos": [_item_a_dict(db, i, hoy) for i in pagina.elementos],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+def crear_menu_dieta(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """Crea un ítem del catálogo con sus franjas y costos iniciales [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    contrato = _contrato_vigente_o_reciente(db)
+
+    if repositorio.existe_item_con_nombre(db, contrato.id, datos.categoria, datos.nombre):
+        raise Conflicto(f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo="ya_existe")
+    if datos.codigo and repositorio.existe_item_con_codigo(db, contrato.id, datos.codigo):
+        raise Conflicto(f"Ya existe un ítem con el código «{datos.codigo}».", codigo="ya_existe")
+    # El costo inicial no puede caer en un periodo aprobado.
+    validar_fecha_no_en_periodo_aprobado(db, datos.disponible_desde)
+
+    item = MenuDieta(
+        contrato_id=contrato.id,
+        categoria=datos.categoria,
+        nombre=datos.nombre,
+        codigo=datos.codigo,
+        descripcion=datos.descripcion,
+        cantidad_maxima=datos.cantidad_maxima,
+        sin_servicio=datos.sin_servicio,
+        disponible_desde=datos.disponible_desde,
+        disponible_hasta=None,
+        motivo=datos.motivo,
+        version=1,
+    )
+    db.add(item)
+    db.flush()
+
+    ahora = _instante_naive()
+    if datos.sin_servicio:
+        pass  # Nada vía oral: sin franjas ni costo
+    elif datos.categoria == "adicional":
+        db.add(
+            Costo(
+                menu_dieta_id=item.id,
+                franja_id=None,
+                valor=datos.costo,
+                vigente_desde=datos.disponible_desde,
+                motivo=datos.motivo,
+                registrado_por=usuario.id,
+                registrado_en=ahora,
+            )
+        )
+    else:
+        for fc in datos.franjas:
+            db.add(MenuFranja(menu_dieta_id=item.id, franja_id=fc.franja_id))
+            db.add(
+                Costo(
+                    menu_dieta_id=item.id,
+                    franja_id=fc.franja_id,
+                    valor=fc.costo,
+                    vigente_desde=datos.disponible_desde,
+                    motivo=datos.motivo,
+                    registrado_por=usuario.id,
+                    registrado_en=ahora,
+                )
+            )
+
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="menu_dieta",
+        registro_id=item.id,
+        despues={"nombre": datos.nombre, "categoria": datos.categoria, "codigo": datos.codigo},
+    )
+    return _item_a_dict(db, item, fecha_hoy())
+
+
+def editar_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int, datos) -> dict:
+    """Edita metadatos y franjas de un ítem, o lo deja de ofrecer (`disponible_hasta`,
+    "Eliminar"). Exige `version` y `motivo`. Nunca borra [API 6], [LT 9.1]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    item = repositorio.bloquear_item(db, menu_dieta_id)
+    if item is None:
+        raise NoEncontrado("El ítem del catálogo no existe.")
+    if item.version != datos.version:
+        raise Conflicto(
+            "Otra persona cambió este ítem; recarga para ver sus cambios.",
+            codigo="cambio_concurrente",
+        )
+
+    antes: dict = {}
+    if datos.nombre is not None and datos.nombre != item.nombre:
+        if repositorio.existe_item_con_nombre(
+            db, item.contrato_id, item.categoria, datos.nombre, excluir_id=item.id
+        ):
+            raise Conflicto(
+                f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo="ya_existe"
+            )
+        antes["nombre"] = item.nombre
+        item.nombre = datos.nombre
+    if datos.codigo is not None and datos.codigo != item.codigo:
+        if repositorio.existe_item_con_codigo(
+            db, item.contrato_id, datos.codigo, excluir_id=item.id
+        ):
+            raise Conflicto(
+                f"Ya existe un ítem con el código «{datos.codigo}».", codigo="ya_existe"
+            )
+        antes["codigo"] = item.codigo
+        item.codigo = datos.codigo
+    if datos.descripcion is not None:
+        antes["descripcion"] = item.descripcion
+        item.descripcion = datos.descripcion
+    if datos.cantidad_maxima is not None:
+        antes["cantidad_maxima"] = item.cantidad_maxima
+        item.cantidad_maxima = datos.cantidad_maxima
+    if datos.disponible_hasta is not None:
+        antes["disponible_hasta"] = (
+            item.disponible_hasta.isoformat() if item.disponible_hasta else None
+        )
+        item.disponible_hasta = datos.disponible_hasta
+    if datos.franjas is not None and item.categoria != "adicional":
+        repositorio.reemplazar_menu_franjas(db, item.id, datos.franjas)
+        antes["franjas"] = "reemplazadas"
+
+    item.motivo = datos.motivo
+    db.flush()  # StaleDataError -> 409
+    bitacora.registrar(
+        db,
+        usuario,
+        "modificar",
+        tabla="menu_dieta",
+        registro_id=item.id,
+        antes=antes,
+        despues={"motivo": datos.motivo},
+    )
+    return _item_a_dict(db, item, fecha_hoy())
+
+
+def historial_costos(db: Session, usuario: UsuarioActual, menu_dieta_id: int) -> dict:
+    """Historial de costos de un ítem por franja, con vigencia y motivo [API 6]."""
+    item = repositorio.obtener_item(db, menu_dieta_id)
+    if item is None:
+        raise NoEncontrado("El ítem del catálogo no existe.")
+    costos = repositorio.costos_de_item(db, menu_dieta_id)
+    return {
+        "elementos": [
+            {
+                "id": c.id,
+                "franja_id": c.franja_id,
+                "valor": str(c.valor),
+                "vigente_desde": c.vigente_desde.isoformat(),
+                "vigente_hasta": c.vigente_hasta.isoformat() if c.vigente_hasta else None,
+                "motivo": c.motivo,
+            }
+            for c in costos
+        ]
+    }
+
+
+def registrar_costo(db: Session, usuario: UsuarioActual, menu_dieta_id: int, datos) -> dict:
+    """Registra un costo nuevo de una franja (o único en adicionales) desde una
+    fecha; cierra el costo anterior. Valida periodo aprobado y motivo [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    item = repositorio.obtener_item(db, menu_dieta_id)
+    if item is None:
+        raise NoEncontrado("El ítem del catálogo no existe.")
+    if item.sin_servicio:
+        raise DatosInvalidos({"valor": "Este ítem no se cobra (Nada vía oral)."})
+    validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
+
+    # Cierra el costo abierto anterior en el día previo a la nueva vigencia.
+    anterior = repositorio.costo_abierto(db, menu_dieta_id, datos.franja_id)
+    if anterior is not None:
+        if anterior.vigente_desde >= datos.vigente_desde:
+            raise DatosInvalidos(
+                {"vigente_desde": "Debe ser posterior a la vigencia del costo actual."}
+            )
+        anterior.vigente_hasta = datos.vigente_desde - _UN_DIA
+
+    costo = Costo(
+        menu_dieta_id=menu_dieta_id,
+        franja_id=datos.franja_id,
+        valor=datos.valor,
+        vigente_desde=datos.vigente_desde,
+        motivo=datos.motivo,
+        registrado_por=usuario.id,
+        registrado_en=_instante_naive(),
+    )
+    db.add(costo)
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="costo",
+        registro_id=costo.id,
+        despues={
+            "menu_dieta_id": menu_dieta_id,
+            "franja_id": datos.franja_id,
+            "valor": str(datos.valor),
+            "vigente_desde": datos.vigente_desde.isoformat(),
+            "motivo": datos.motivo,
+        },
+    )
+    return {
+        "id": costo.id,
+        "menu_dieta_id": menu_dieta_id,
+        "franja_id": datos.franja_id,
+        "valor": str(datos.valor),
+        "vigente_desde": datos.vigente_desde.isoformat(),
+    }

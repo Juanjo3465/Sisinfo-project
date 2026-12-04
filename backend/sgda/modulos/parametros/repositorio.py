@@ -207,6 +207,126 @@ def impuestos_vigentes(db: Session, fecha: date) -> list[Impuesto]:
     return list(vistos.values())
 
 
+# --- Catálogo de dietas/menús y costos ------------------------------------------
+
+
+def obtener_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
+    return db.get(MenuDieta, menu_dieta_id)
+
+
+def bloquear_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
+    """Toma el ítem con `FOR UPDATE` para editarlo [LT 7.4]."""
+    return db.execute(
+        select(MenuDieta).where(MenuDieta.id == menu_dieta_id).with_for_update()
+    ).scalar_one_or_none()
+
+
+def existe_item_con_nombre(
+    db: Session, contrato_id: int, categoria: str, nombre: str, excluir_id: int | None = None
+) -> bool:
+    consulta = select(MenuDieta.id).where(
+        MenuDieta.contrato_id == contrato_id,
+        MenuDieta.categoria == categoria,
+        MenuDieta.nombre == nombre,
+    )
+    if excluir_id is not None:
+        consulta = consulta.where(MenuDieta.id != excluir_id)
+    return db.execute(consulta.limit(1)).first() is not None
+
+
+def existe_item_con_codigo(
+    db: Session, contrato_id: int, codigo: str, excluir_id: int | None = None
+) -> bool:
+    consulta = select(MenuDieta.id).where(
+        MenuDieta.contrato_id == contrato_id,
+        MenuDieta.codigo == codigo,
+    )
+    if excluir_id is not None:
+        consulta = consulta.where(MenuDieta.id != excluir_id)
+    return db.execute(consulta.limit(1)).first() is not None
+
+
+def consulta_items(
+    db: Session,
+    contrato_id: int,
+    categoria: str | None = None,
+    franja_id: int | None = None,
+    vigente: bool | None = None,
+    q: str | None = None,
+    hoy: date | None = None,
+) -> Select:
+    """Catálogo del contrato con filtros, ordenado por categoría y nombre. El costo
+    vigente por franja lo resuelve el servicio por ítem."""
+    consulta = select(MenuDieta).where(MenuDieta.contrato_id == contrato_id)
+    if categoria is not None:
+        consulta = consulta.where(MenuDieta.categoria == categoria)
+    if franja_id is not None:
+        consulta = consulta.where(
+            MenuDieta.id.in_(
+                select(MenuFranja.menu_dieta_id).where(MenuFranja.franja_id == franja_id)
+            )
+        )
+    if vigente is not None and hoy is not None:
+        if vigente:
+            consulta = consulta.where(
+                MenuDieta.disponible_desde <= hoy,
+                (MenuDieta.disponible_hasta.is_(None)) | (MenuDieta.disponible_hasta >= hoy),
+            )
+        else:
+            consulta = consulta.where(MenuDieta.disponible_hasta < hoy)
+    if q:
+        consulta = consulta.where(MenuDieta.nombre_normalizado.like(f"{q.lower()}%"))
+    return consulta.order_by(MenuDieta.categoria, MenuDieta.nombre, MenuDieta.id)
+
+
+def costos_de_item(db: Session, menu_dieta_id: int) -> list[Costo]:
+    """Historial de costos de un ítem (todas las franjas), más reciente primero."""
+    return list(
+        db.execute(
+            select(Costo)
+            .where(Costo.menu_dieta_id == menu_dieta_id)
+            .order_by(Costo.vigente_desde.desc(), Costo.id.desc())
+        )
+        .scalars()
+        .all()
+    )
+
+
+def costo_abierto(db: Session, menu_dieta_id: int, franja_id: int | None) -> Costo | None:
+    """El costo sin fecha de fin (`vigente_hasta IS NULL`) de un ítem/franja, si lo
+    hay. Es el que se cierra al registrar un costo nuevo."""
+    consulta = select(Costo).where(
+        Costo.menu_dieta_id == menu_dieta_id,
+        Costo.vigente_hasta.is_(None),
+    )
+    consulta = (
+        consulta.where(Costo.franja_id == franja_id)
+        if franja_id is not None
+        else consulta.where(Costo.franja_id.is_(None))
+    )
+    return db.execute(consulta).scalars().first()
+
+
+def franjas_normales_de(db: Session, franja_ids: list[int]) -> list[Franja]:
+    if not franja_ids:
+        return []
+    return list(db.execute(select(Franja).where(Franja.id.in_(franja_ids))).scalars().all())
+
+
+def reemplazar_menu_franjas(db: Session, menu_dieta_id: int, franja_ids: list[int]) -> None:
+    """Deja las franjas del ítem exactamente como la lista dada (tabla de relación,
+    no de negocio: se pueden quitar filas)."""
+    actuales = set(franjas_de_menu(db, menu_dieta_id))
+    deseadas = set(franja_ids)
+    for franja_id in deseadas - actuales:
+        db.add(MenuFranja(menu_dieta_id=menu_dieta_id, franja_id=franja_id))
+    for franja_id in actuales - deseadas:
+        mf = db.get(MenuFranja, {"menu_dieta_id": menu_dieta_id, "franja_id": franja_id})
+        if mf is not None:
+            db.delete(mf)
+    db.flush()
+
+
 # --- Periodos -------------------------------------------------------------------
 
 
