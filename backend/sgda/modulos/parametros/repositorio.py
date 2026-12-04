@@ -313,6 +313,63 @@ def franjas_normales_de(db: Session, franja_ids: list[int]) -> list[Franja]:
     return list(db.execute(select(Franja).where(Franja.id.in_(franja_ids))).scalars().all())
 
 
+def costos_abiertos_del_contrato(
+    db: Session, contrato_id: int, categoria: str | None = None
+) -> list[tuple[Costo, MenuDieta]]:
+    """Costos vigentes (sin fecha de fin) de los ítems vigentes del contrato, con su
+    ítem. Para el incremento de precios. Filtra por categoría si se indica."""
+    consulta = (
+        select(Costo, MenuDieta)
+        .join(MenuDieta, Costo.menu_dieta_id == MenuDieta.id)
+        .where(
+            MenuDieta.contrato_id == contrato_id,
+            MenuDieta.disponible_hasta.is_(None),
+            MenuDieta.sin_servicio.is_(False),
+            Costo.vigente_hasta.is_(None),
+        )
+    )
+    if categoria is not None:
+        consulta = consulta.where(MenuDieta.categoria == categoria)
+    return list(
+        db.execute(consulta.order_by(MenuDieta.categoria, MenuDieta.nombre, Costo.franja_id)).all()
+    )
+
+
+# --- Impuestos ------------------------------------------------------------------
+
+
+def impuesto_vigente(db: Session, concepto: str, fecha: date) -> Impuesto | None:
+    return (
+        db.execute(
+            select(Impuesto)
+            .where(
+                Impuesto.concepto == concepto,
+                Impuesto.vigente_desde <= fecha,
+                (Impuesto.vigente_hasta.is_(None)) | (Impuesto.vigente_hasta >= fecha),
+            )
+            .order_by(Impuesto.vigente_desde.desc())
+        )
+        .scalars()
+        .first()
+    )
+
+
+def impuesto_abierto(db: Session, concepto: str) -> Impuesto | None:
+    return (
+        db.execute(
+            select(Impuesto)
+            .where(Impuesto.concepto == concepto, Impuesto.vigente_hasta.is_(None))
+            .order_by(Impuesto.vigente_desde.desc())
+        )
+        .scalars()
+        .first()
+    )
+
+
+def listar_impuestos_vigentes(db: Session, fecha: date) -> list[Impuesto]:
+    return impuestos_vigentes(db, fecha)
+
+
 def reemplazar_menu_franjas(db: Session, menu_dieta_id: int, franja_ids: list[int]) -> None:
     """Deja las franjas del ítem exactamente como la lista dada (tabla de relación,
     no de negocio: se pueden quitar filas)."""

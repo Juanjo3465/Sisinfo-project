@@ -149,6 +149,38 @@ class CostoNuevo(BaseModel):
     motivo: str = Field(min_length=1, max_length=255)
 
 
+# --- Incrementos de precio e impuestos [API 6], [MD 6] --------------------------
+
+
+class IncrementoPrevisualizar(BaseModel):
+    """Cuerpo de `POST /incrementos-precio/previsualizar` (consulta, no persiste)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    porcentaje: Decimal = Field(max_digits=7, decimal_places=4)
+    categoria: Categoria | None = None  # None = todo el catálogo
+    desde: date
+
+
+class IncrementoAplicar(IncrementoPrevisualizar):
+    """Cuerpo de `POST /incrementos-precio` (aplica y persiste)."""
+
+    motivo: str = Field(min_length=1, max_length=255)
+
+
+ConceptoImpuesto = Literal["dieta", "adicional", "menu_medico"]
+
+
+class ImpuestoNuevo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    concepto: ConceptoImpuesto
+    nombre: str = Field(min_length=1, max_length=80)
+    porcentaje: Decimal = Field(ge=0, le=100, max_digits=5, decimal_places=2)
+    vigente_desde: date
+    motivo: str = Field(min_length=1, max_length=255)
+
+
 # --- Periodos [API 6], [MD 6 `periodo`] -----------------------------------------
 
 TipoPeriodo = Literal["mensual", "quincenal", "especial"]

@@ -43,6 +43,7 @@ from sgda.modulos.parametros.modelos import (
     Franja,
     HorarioFranja,
     Impuesto,
+    IncrementoPrecio,
     MenuDieta,
     MenuFranja,
     Periodo,
@@ -803,5 +804,187 @@ def registrar_costo(db: Session, usuario: UsuarioActual, menu_dieta_id: int, dat
         "menu_dieta_id": menu_dieta_id,
         "franja_id": datos.franja_id,
         "valor": str(datos.valor),
+        "vigente_desde": datos.vigente_desde.isoformat(),
+    }
+
+
+# --- Incrementos de precio [API 6 §7.2], [guía P2 D2] ---------------------------
+
+
+def _filas_incremento(db: Session, contrato_id: int, categoria, porcentaje):
+    """Calcula (ítem, franja, costo actual, costo nuevo) para un incremento, sin
+    escribir. Lo comparten previsualizar y aplicar, así que coinciden exacto."""
+    filas = []
+    for costo, item in repositorio.costos_abiertos_del_contrato(db, contrato_id, categoria):
+        nuevo = dominio.aplicar_incremento(costo.valor, porcentaje)
+        filas.append(
+            {
+                "menu_dieta_id": item.id,
+                "nombre": item.nombre,
+                "categoria": item.categoria,
+                "franja_id": costo.franja_id,
+                "costo_actual": str(costo.valor),
+                "costo_nuevo": str(nuevo),
+                "_costo": costo,
+                "_nuevo": nuevo,
+            }
+        )
+    return filas
+
+
+def previsualizar_incremento(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """Muestra los costos nuevos de un incremento sin guardarlo [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    contrato = _contrato_vigente_o_reciente(db)
+    filas = _filas_incremento(db, contrato.id, datos.categoria, datos.porcentaje)
+    return {
+        "porcentaje": str(datos.porcentaje),
+        "categoria": datos.categoria,
+        "desde": datos.desde.isoformat(),
+        "total": len(filas),
+        "elementos": [{k: v for k, v in f.items() if not k.startswith("_")} for f in filas],
+    }
+
+
+def aplicar_incremento(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """Aplica el incremento: crea `incremento_precio` y un costo nuevo por cada ítem
+    y franja (cerrando el anterior en `desde - 1 día`), en la misma transacción.
+    Valida que `desde` no caiga en un periodo aprobado [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    contrato = _contrato_vigente_o_reciente(db)
+    validar_fecha_no_en_periodo_aprobado(db, datos.desde)
+
+    filas = _filas_incremento(db, contrato.id, datos.categoria, datos.porcentaje)
+    if not filas:
+        raise DatosInvalidos({"categoria": "No hay costos vigentes para aplicar el incremento."})
+
+    ahora = _instante_naive()
+    incremento = IncrementoPrecio(
+        contrato_id=contrato.id,
+        porcentaje=datos.porcentaje,
+        categoria=datos.categoria,
+        desde=datos.desde,
+        motivo=datos.motivo,
+        registrado_por=usuario.id,
+        registrado_en=ahora,
+    )
+    db.add(incremento)
+    db.flush()
+
+    creados = 0
+    for fila in filas:
+        anterior: Costo = fila["_costo"]
+        if anterior.vigente_desde >= datos.desde:
+            # Un costo que empieza en/después de la fecha del incremento no se toca.
+            continue
+        anterior.vigente_hasta = datos.desde - _UN_DIA
+        db.add(
+            Costo(
+                menu_dieta_id=anterior.menu_dieta_id,
+                franja_id=anterior.franja_id,
+                valor=fila["_nuevo"],
+                vigente_desde=datos.desde,
+                motivo=datos.motivo,
+                incremento_id=incremento.id,
+                registrado_por=usuario.id,
+                registrado_en=ahora,
+            )
+        )
+        creados += 1
+
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="incremento_precio",
+        registro_id=incremento.id,
+        despues={
+            "porcentaje": str(datos.porcentaje),
+            "categoria": datos.categoria,
+            "desde": datos.desde.isoformat(),
+            "costos_creados": creados,
+            "motivo": datos.motivo,
+        },
+    )
+    return {
+        "id": incremento.id,
+        "porcentaje": str(datos.porcentaje),
+        "categoria": datos.categoria,
+        "desde": datos.desde.isoformat(),
+        "costos_creados": creados,
+    }
+
+
+# --- Impuestos [API 6], [MD 6 `impuesto`], [SUP S-23] ---------------------------
+
+
+def obtener_impuesto_vigente(db: Session, concepto: str, fecha: date) -> Impuesto | None:
+    """Impuesto vigente de un concepto a `fecha`. Público para P10 (liquidación)."""
+    return repositorio.impuesto_vigente(db, concepto, fecha)
+
+
+def listar_impuestos(db: Session, usuario: UsuarioActual) -> dict:
+    """Impuestos vigentes por concepto, con vigencia [API 6]. Lectura (hotelería)."""
+    hoy = fecha_hoy()
+    impuestos = repositorio.listar_impuestos_vigentes(db, hoy)
+    return {
+        "elementos": [
+            {
+                "id": imp.id,
+                "concepto": imp.concepto,
+                "nombre": imp.nombre,
+                "porcentaje": str(imp.porcentaje),
+                "vigente_desde": imp.vigente_desde.isoformat(),
+                "vigente_hasta": imp.vigente_hasta.isoformat() if imp.vigente_hasta else None,
+                "motivo": imp.motivo,
+            }
+            for imp in impuestos
+        ]
+    }
+
+
+def registrar_impuesto(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """Registra el porcentaje de un concepto desde una fecha; cierra el anterior sin
+    traslapes y valida periodo aprobado [API 6]."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
+
+    anterior = repositorio.impuesto_abierto(db, datos.concepto)
+    if anterior is not None:
+        if anterior.vigente_desde >= datos.vigente_desde:
+            raise DatosInvalidos(
+                {"vigente_desde": "Debe ser posterior a la vigencia del impuesto actual."}
+            )
+        anterior.vigente_hasta = datos.vigente_desde - _UN_DIA
+
+    impuesto = Impuesto(
+        concepto=datos.concepto,
+        nombre=datos.nombre,
+        porcentaje=datos.porcentaje,
+        vigente_desde=datos.vigente_desde,
+        motivo=datos.motivo,
+        registrado_por=usuario.id,
+        registrado_en=_instante_naive(),
+    )
+    db.add(impuesto)
+    db.flush()
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="impuesto",
+        registro_id=impuesto.id,
+        despues={
+            "concepto": datos.concepto,
+            "porcentaje": str(datos.porcentaje),
+            "vigente_desde": datos.vigente_desde.isoformat(),
+            "motivo": datos.motivo,
+        },
+    )
+    return {
+        "id": impuesto.id,
+        "concepto": datos.concepto,
+        "porcentaje": str(datos.porcentaje),
         "vigente_desde": datos.vigente_desde.isoformat(),
     }

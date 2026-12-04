@@ -18,6 +18,9 @@ from sgda.modulos.parametros.esquemas import (
     CostoNuevo,
     FiltrosMenusDietas,
     FiltrosPeriodos,
+    ImpuestoNuevo,
+    IncrementoAplicar,
+    IncrementoPrevisualizar,
     MenuDietaEditar,
     MenuDietaNuevo,
     PeriodoNuevo,
@@ -86,6 +89,62 @@ def registrar_costo(
     @caso_de_uso
     def _hacer(db: Session) -> dict:
         return servicio.registrar_costo(db, usuario, menu_dieta_id, entrada)
+
+    return _hacer(db)
+
+
+# --- Incrementos de precio [API 6] ----------------------------------------------
+
+
+@router.post("/incrementos-precio/previsualizar")
+def previsualizar_incremento(
+    entrada: IncrementoPrevisualizar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    # Consulta sin efectos: no exige Idempotency-Key [guía P2 §2.11].
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.previsualizar_incremento(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.post("/incrementos-precio", status_code=201)
+@con_idempotencia
+def aplicar_incremento(
+    entrada: IncrementoAplicar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.aplicar_incremento(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+# --- Impuestos [API 6] ----------------------------------------------------------
+
+
+@router.get("/impuestos")
+def listar_impuestos(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_impuestos(db, usuario)
+
+
+@router.post("/impuestos", status_code=201)
+@con_idempotencia
+def registrar_impuesto(
+    entrada: ImpuestoNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session) -> dict:
+        return servicio.registrar_impuesto(db, usuario, entrada)
 
     return _hacer(db)
 
