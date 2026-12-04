@@ -172,7 +172,7 @@ def test_s08_refrigerio_medicos_separado(cliente, fabrica_sesion_pruebas):
 
 def test_crear_franja_regenera_intermedias(cliente, fabrica_sesion_pruebas):
     uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
-    contrato_id = _sembrar_franjas(fabrica_sesion_pruebas, uid)
+    _sembrar_franjas(fabrica_sesion_pruebas, uid)
     csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
     # Crear una franja nueva de pacientes dispara la regeneración de intermedias.
     r = cliente.post(
