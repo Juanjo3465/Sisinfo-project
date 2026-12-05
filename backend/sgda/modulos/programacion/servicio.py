@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from datetime import UTC
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.paginacion import paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ahora_utc
+from sgda.core.tiempo import ZONA_LOCAL, ahora_utc
 from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.auditoria.servicio import Acciones
 from sgda.modulos.programacion import dominio, repositorio
@@ -32,10 +32,16 @@ from sgda.modulos.programacion.esquemas import (
     ServicioSalida,
 )
 from sgda.modulos.programacion.modelos import (
+    Area,
+    Cama,
     CambioPrioridad,
     CriterioPrioridad,
     EquivalenciaTexto,
+    Especialidad,
+    Paciente,
+    RegistroCenso,
     Seccion,
+    Servicio,
 )
 
 PERMISO_CONSULTAR_EQUIVALENCIAS = "programacion.cargar"
@@ -499,3 +505,153 @@ def _registrar_cambio(
             motivo=motivo,
         ),
     )
+
+
+NOMBRES_AREA = {"hospitalizacion": "Hospitalización", "urgencias": "Urgencias"}
+
+
+def _a_utc(local: datetime) -> datetime:
+    return local.replace(tzinfo=ZONA_LOCAL).astimezone(UTC).replace(tzinfo=None)
+
+
+def _area(db: Session, codigo: str) -> Area:
+    return repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_area(codigo),
+        Area(codigo=codigo, nombre=NOMBRES_AREA.get(codigo, codigo.capitalize())),
+    )
+
+
+def _seccion_del_censo(db: Session, area: Area, codigo: str, nombre: str) -> Seccion:
+    existente = db.scalar(repositorio.consulta_seccion(codigo))
+    if existente is not None:
+        return existente
+    piso = dominio.piso_desde_codigo(codigo) or 0
+    servicio_piso = repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_servicio(area.id, piso),
+        Servicio(area_id=area.id, piso=piso, nombre=f"Piso {piso}" if piso else "Sin piso"),
+    )
+    return repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_seccion(codigo),
+        Seccion(
+            servicio_id=servicio_piso.id,
+            codigo=codigo,
+            nombre=nombre[:80],
+            criterio_prioridad_id=criterio_para_seccion_nueva(db, nombre),
+            asignada_a_mano=False,
+        ),
+    )
+
+
+def _especialidad(db: Session, nombre: str) -> int | None:
+    if not nombre:
+        return None
+    nombre = nombre[:120]
+    return repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_especialidad(nombre.lower()),
+        Especialidad(nombre=nombre),
+    ).id
+
+
+def _paciente(db: Session, historia: str, nombre: str, edad: int | None) -> Paciente:
+    paciente = repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_paciente(historia),
+        Paciente(historia_clinica=historia, nombre=nombre, edad=edad),
+    )
+    paciente.nombre = nombre
+    paciente.edad = edad
+    return paciente
+
+
+def registrar_fila_censo(db: Session, area_codigo: str, datos: dict, fila_carga_id: int) -> dict:
+    generado_local = datetime.fromisoformat(datos["generado_en"])
+    generado_en = _a_utc(generado_local)
+    area = _area(db, area_codigo)
+    seccion = _seccion_del_censo(db, area, datos["seccion_codigo"], datos["seccion_nombre"])
+    cama = repositorio.obtener_o_crear(
+        db,
+        repositorio.consulta_cama(seccion.id, datos["cama"]),
+        Cama(seccion_id=seccion.id, codigo=datos["cama"]),
+    )
+    edad = dominio.edad_desde_texto(datos.get("edad") or "")
+    paciente = _paciente(db, datos["historia_clinica"], datos["nombre"], edad)
+    fecha_ingreso = (
+        _a_utc(datetime.fromisoformat(datos["fecha_ingreso"]))
+        if datos.get("fecha_ingreso")
+        else None
+    )
+
+    anterior_en = repositorio.censo_anterior(db, area.id, generado_en)
+    anterior = (
+        repositorio.registro_de_paciente(db, area.id, anterior_en, paciente.id)
+        if anterior_en
+        else None
+    )
+    evento = dominio.evento_censo(
+        {"numero_ingreso": anterior.numero_ingreso, "cama_id": anterior.cama_id}
+        if anterior
+        else None,
+        anterior_en is not None,
+        {"numero_ingreso": datos["numero_ingreso"], "cama_id": cama.id},
+    )
+    hora_evento = {
+        "ingreso": fecha_ingreso or generado_en,
+        "traslado": generado_en,
+    }.get(evento)
+
+    repositorio.agregar(
+        db,
+        RegistroCenso(
+            fila_carga_id=fila_carga_id,
+            fecha=generado_local.date(),
+            paciente_id=paciente.id,
+            seccion_id=seccion.id,
+            cama_id=cama.id,
+            edad=edad,
+            numero_ingreso=datos["numero_ingreso"],
+            fecha_ingreso=fecha_ingreso,
+            especialidad_id=_especialidad(db, datos.get("especialidad") or ""),
+            generado_en=generado_en,
+            evento=evento,
+            hora_evento=hora_evento,
+        ),
+    )
+    return {
+        "seccion_id": seccion.id,
+        "paciente_id": paciente.id,
+        "cama_id": cama.id,
+        "fecha": generado_local.date(),
+        "evento": evento,
+    }
+
+
+def altas_del_censo(db: Session, area_codigo: str, generado_local: datetime) -> list[dict]:
+    area = db.scalar(repositorio.consulta_area(area_codigo))
+    if area is None:
+        return []
+    generado_en = _a_utc(generado_local)
+    anterior_en = repositorio.censo_anterior(db, area.id, generado_en)
+    if anterior_en is None:
+        return []
+    presentes = {r.paciente_id for r in repositorio.registros_del_censo(db, area.id, generado_en)}
+    altas = []
+    for registro in repositorio.registros_del_censo(db, area.id, anterior_en):
+        if registro.paciente_id in presentes:
+            continue
+        paciente = db.get(Paciente, registro.paciente_id)
+        seccion = db.get(Seccion, registro.seccion_id)
+        cama = db.get(Cama, registro.cama_id) if registro.cama_id else None
+        altas.append(
+            {
+                "paciente_id": paciente.id,
+                "historia_clinica": paciente.historia_clinica,
+                "nombre": paciente.nombre,
+                "seccion": seccion.codigo,
+                "cama": cama.codigo if cama else None,
+            }
+        )
+    return altas
