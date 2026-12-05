@@ -4,10 +4,11 @@ import { api } from './cliente.js';
 
 export const CLAVE_SESION = ['acceso', 'yo'];
 
-export function useSesion() {
+export function useSesion({ habilitado = true } = {}) {
   const consulta = useQuery({
     queryKey: CLAVE_SESION,
     queryFn: () => api('/auth/me'),
+    enabled: habilitado,
     retry: false,
   });
 

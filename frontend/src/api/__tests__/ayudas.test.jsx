@@ -54,8 +54,9 @@ describe('Ayudas de API (T6)', () => {
     expect(llamadas).toBe(conteoAlTerminar);
   });
 
-  it('useAccionConConfirmacion reutiliza clave tras 409 y limpia si falla el segundo intento', async () => {
+  it('useAccionConConfirmacion conserva clave y confirmación tras fallo y limpia al tener éxito', async () => {
     const claves = [];
+    let intentosConfirmar = 0;
     const ejecutar = vi.fn(async (_datos, { claveIdempotencia, confirmar }) => {
       claves.push(claveIdempotencia);
       if (!confirmar) {
@@ -63,7 +64,11 @@ describe('Ayudas de API (T6)', () => {
           error: { codigo: 'requiere_confirmacion', mensaje: '¿Confirmar?' },
         });
       }
-      throw new ErrorApi(500, { error: { codigo: 'error_interno', mensaje: 'Falló' } });
+      intentosConfirmar += 1;
+      if (intentosConfirmar === 1) {
+        throw new ErrorApi(503, { error: { codigo: 'servicio_no_disponible', mensaje: 'Reintenta' } });
+      }
+      return { ok: true };
     });
 
     const { result } = renderHook(() => useAccionConConfirmacion(ejecutar));
@@ -77,9 +82,15 @@ describe('Ayudas de API (T6)', () => {
     });
 
     await act(async () => {
-      await expect(result.current.confirmar()).rejects.toMatchObject({ estado: 500 });
+      await expect(result.current.confirmar()).rejects.toMatchObject({ estado: 503 });
     });
     expect(claves[0]).toBe(claves[1]);
+    expect(result.current.confirmacionPendiente).not.toBeNull();
+
+    await act(async () => {
+      await expect(result.current.confirmar()).resolves.toEqual({ ok: true });
+    });
+    expect(claves[0]).toBe(claves[2]);
     expect(result.current.confirmacionPendiente).toBeNull();
   });
 

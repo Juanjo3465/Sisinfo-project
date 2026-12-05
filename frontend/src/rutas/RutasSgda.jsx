@@ -2,7 +2,7 @@ import { useEffect } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigate, Route, Routes, useLocation, useNavigate } from 'react-router';
 import { api, EVENTO_NO_AUTORIZADO } from '../api/cliente.js';
-import { CLAVE_SESION, ConPermiso, useSesion } from '../api/sesion.jsx';
+import { ConPermiso, useSesion } from '../api/sesion.jsx';
 import { Cargando, ErrorDeCarga } from '../components/ui/EstadosComunes/EstadosComunes.jsx';
 import { useTema } from '../ContextoTema.jsx';
 import {
@@ -30,16 +30,22 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
   const navegar = useNavigate();
   const ubicacion = useLocation();
   const qc = useQueryClient();
-  const { usuario, isLoading, isError, error, errorUpdatedAt, refetch, puede } = useSesion();
+  const esRutaPublica = ['/ingreso', '/recuperar-contrasena', '/restablecer-contrasena'].includes(
+    ubicacion.pathname
+  );
+  const { usuario, isLoading, isError, error, errorUpdatedAt, refetch, puede } = useSesion({
+    habilitado: !esRutaPublica,
+  });
 
   useEffect(() => {
     const manejar401 = (e) => {
+      if (esRutaPublica) return;
       const volver = encodeURIComponent(e.detail?.volver ?? '/');
       navegar(`/ingreso?volver=${volver}`, { replace: true });
     };
     window.addEventListener(EVENTO_NO_AUTORIZADO, manejar401);
     return () => window.removeEventListener(EVENTO_NO_AUTORIZADO, manejar401);
-  }, [navegar]);
+  }, [navegar, esRutaPublica]);
 
   const alSalir = async () => {
     try {
@@ -47,13 +53,9 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
     } catch {
       // Si la sesión ya expiró en el servidor, igual limpiamos el estado local
     }
-    qc.removeQueries({ queryKey: CLAVE_SESION });
+    qc.clear();
     navegar('/ingreso', { replace: true });
   };
-
-  const esRutaPublica = ['/ingreso', '/recuperar-contrasena', '/restablecer-contrasena'].includes(
-    ubicacion.pathname
-  );
 
   if (isLoading && !esRutaPublica && ubicacion.pathname !== '/_componentes') {
     return (

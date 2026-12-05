@@ -154,4 +154,25 @@ describe('Sesión, permisos y rutas por rol (T8)', () => {
     );
     expect(logoutLlamado).toHaveBeenCalledTimes(1);
   });
+
+  it('rutas públicas (/recuperar-contrasena y /restablecer-contrasena) no redirigen a /ingreso si /auth/me da 401', async () => {
+    servidor.use(
+      http.get('/api/v1/auth/me', () =>
+        HttpResponse.json({ error: { codigo: 'sin_sesion', mensaje: 'Sin sesión' } }, { status: 401 })
+      )
+    );
+
+    const { unmount } = renderizarConRuta('/recuperar-contrasena');
+    expect(
+      await screen.findByRole('heading', { name: 'Recuperar contraseña' })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('ruta-actual').textContent).toBe('/recuperar-contrasena');
+    unmount();
+
+    renderizarConRuta('/restablecer-contrasena?token=abc');
+    expect(
+      await screen.findByRole('heading', { name: 'Crear nueva contraseña' })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('ruta-actual').textContent).toBe('/restablecer-contrasena?token=abc');
+  });
 });
