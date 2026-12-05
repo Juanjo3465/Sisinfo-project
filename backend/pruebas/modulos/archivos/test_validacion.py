@@ -220,3 +220,26 @@ def test_sanear_nombre_largo_conserva_la_extension():
 
 def test_sanear_nombre_largo_sin_extension():
     assert len(sanear_nombre("b" * 300)) == 200
+
+
+# --- disposicion_adjunto [T2] ----------------------------------------------------
+
+
+def test_disposicion_adjunto_nombre_simple():
+    assert (
+        validacion.disposicion_adjunto("lista.xlsx")
+        == "attachment; filename=\"lista.xlsx\"; filename*=UTF-8''lista.xlsx"
+    )
+
+
+def test_disposicion_adjunto_conserva_tildes_en_utf8():
+    assert validacion.disposicion_adjunto("Censo mañana.xls") == (
+        "attachment; filename=\"Censo ma_ana.xls\"; filename*=UTF-8''Censo%20ma%C3%B1ana.xls"
+    )
+
+
+def test_disposicion_adjunto_no_permite_inyectar_cabeceras():
+    valor = validacion.disposicion_adjunto('a"; filename=evil.exe\r\nX-Evil: 1.csv')
+    assert "\r" not in valor
+    assert "\n" not in valor
+    assert valor.count('"') == 2

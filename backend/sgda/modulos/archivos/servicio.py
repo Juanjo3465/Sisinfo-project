@@ -26,7 +26,6 @@ es inofensivo (otro archivo con el mismo contenido lo reutilizaría).
 
 from __future__ import annotations
 
-import itertools
 import tempfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
@@ -36,6 +35,7 @@ from typing import BinaryIO
 from sqlalchemy.orm import Session
 
 from sgda.core import bitacora
+from sgda.core.db import caso_de_uso
 from sgda.core.errores import DatosInvalidos, NoEncontrado, SinPermiso
 from sgda.core.seguridad import PERMISO_NEGADO, UsuarioActual, notificar_evento_seguridad
 from sgda.core.tiempo import ahora_utc
@@ -196,11 +196,18 @@ def _puede_descargar(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> 
     return info.subido_por == usuario.id  # sin dueño registrado: solo quien lo subió
 
 
+@caso_de_uso
 def obtener_para_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) -> InfoArchivo:
-    """Paso previo de `GET /archivos/{id}` [LT 10]: 404 si no existe, 403 (con evento de
-    seguridad) si el usuario no tiene permiso, y si lo tiene deja la descarga en la
-    bitácora (acción `descargar`) dentro de la transacción del caso de uso."""
+    """Paso previo de `GET /archivos/{id}` [LT 10]: 404 si no existe o ya venció, 403
+    (con evento de seguridad) si el usuario no tiene permiso, y si lo tiene deja la
+    descarga en la bitácora (acción `descargar`) en la misma transacción.
+
+    Un archivo vencido (exportación pasada de su `expira_en`) da 404 aunque el objeto
+    todavía no se haya depurado, y se comprueba antes del permiso: quien no puede ver
+    el archivo no se entera de que existió."""
     info = obtener_info(db, archivo_id)
+    if info.expira_en is not None and info.expira_en <= _como_utc_sin_zona(ahora_utc()):
+        raise NoEncontrado("El archivo ya venció y no está disponible.")
     if not _puede_descargar(db, usuario, info):
         notificar_evento_seguridad(usuario, PERMISO_NEGADO)
         raise SinPermiso()
@@ -242,7 +249,17 @@ def flujo_para_descarga(info: InfoArchivo) -> Iterator[bytes]:
         primero = next(iterador, b"")
     except ObjetoNoEncontrado as error:
         raise AlmacenamientoNoDisponible() from error
-    return itertools.chain([primero], iterador)
+    return _seguir(primero, iterador)
+
+
+def _seguir(primero: bytes, iterador: Iterator[bytes]) -> Iterator[bytes]:
+    """Entrega el primer bloque y el resto; al terminar o cortarse la respuesta (el
+    cliente cierra la conexión) cierra el objeto de S3."""
+    try:
+        yield primero
+        yield from iterador
+    finally:
+        iterador.close()  # type: ignore[attr-defined]
 
 
 __all__ = [
