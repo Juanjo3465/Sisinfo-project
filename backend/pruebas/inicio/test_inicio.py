@@ -133,3 +133,39 @@ def test_crear_app_monta_rutas_inicio_y_acepta_sin_rol_base() -> None:
     res = cliente.get("/api/v1/panel")
     assert res.status_code == 200
     assert res.json()["bloques"][0]["id"] == "programacion.hoy"
+
+
+def test_notificaciones_normaliza_naive_y_aisla_fallo_de_proveedor() -> None:
+    from datetime import UTC, datetime
+
+    from sgda.modulos.inicio.servicio import obtener_notificaciones, registrar_avisos
+
+    def proveedor_roto(_db, _usuario, _desde):
+        raise RuntimeError("fallo simulado")
+
+    def proveedor_naive(_db, _usuario, _desde):
+        return [
+            {
+                "id": "aviso-naive",
+                "tipo": "carga",
+                "texto": "Carga lista",
+                "ruta": "/nutricion/programacion",
+                "en": datetime(2026, 12, 1, 15, 0, 0),  # naive -> UTC
+            },
+            {
+                "id": "aviso-aware",
+                "tipo": "carga",
+                "texto": "Carga más reciente",
+                "ruta": "/nutricion/programacion",
+                "en": datetime(2026, 12, 1, 16, 0, 0, tzinfo=UTC),
+            },
+        ]
+
+    registrar_avisos("nutricion", proveedor_roto)
+    registrar_avisos("nutricion", proveedor_naive)
+
+    usuario = SimpleNamespace(id=2, rol="nutricion", rol_base=None, nombre="Natalia")
+    resp, etag = obtener_notificaciones(None, usuario, desde=datetime(2026, 12, 1, 12, 0, 0))
+    assert etag.startswith('W/"')
+    assert [e.id for e in resp.elementos] == ["aviso-aware", "aviso-naive"]
+    assert resp.marca.tzinfo is not None
