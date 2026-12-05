@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime
+
 from sqlalchemy import Select, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
@@ -7,9 +9,13 @@ from sqlalchemy.orm import Session
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos
 from sgda.modulos.programacion.modelos import (
     Area,
+    Cama,
     CambioPrioridad,
     CriterioPrioridad,
     EquivalenciaTexto,
+    Especialidad,
+    Paciente,
+    RegistroCenso,
     Seccion,
     Servicio,
 )
@@ -165,4 +171,91 @@ def reordenar_criterios(db: Session, ids_en_orden: list[int], mayor: int) -> Non
 
 def agregar_cambio(db: Session, cambio: CambioPrioridad) -> None:
     db.add(cambio)
+    db.flush()
+
+
+def obtener_o_crear[M](db: Session, consulta: Select[tuple[M]], nueva: M) -> M:
+    existente = db.scalar(consulta)
+    if existente is not None:
+        return existente
+    try:
+        with db.begin_nested():
+            db.add(nueva)
+            db.flush()
+    except IntegrityError:
+        existente = db.scalar(consulta)
+        if existente is None:
+            raise
+        return existente
+    return nueva
+
+
+def consulta_area(codigo: str) -> Select[tuple[Area]]:
+    return select(Area).where(Area.codigo == codigo)
+
+
+def consulta_servicio(area_id: int, piso: int) -> Select[tuple[Servicio]]:
+    return select(Servicio).where(Servicio.area_id == area_id, Servicio.piso == piso)
+
+
+def consulta_seccion(codigo: str) -> Select[tuple[Seccion]]:
+    return select(Seccion).where(Seccion.codigo == codigo)
+
+
+def consulta_cama(seccion_id: int, codigo: str) -> Select[tuple[Cama]]:
+    return select(Cama).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo)
+
+
+def consulta_especialidad(nombre_normalizado: str) -> Select[tuple[Especialidad]]:
+    return select(Especialidad).where(Especialidad.nombre_normalizado == nombre_normalizado)
+
+
+def consulta_paciente(historia_clinica: str) -> Select[tuple[Paciente]]:
+    return select(Paciente).where(Paciente.historia_clinica == historia_clinica)
+
+
+def _registros_del_area(area_id: int) -> Select:
+    return (
+        select(RegistroCenso)
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .where(Servicio.area_id == area_id)
+    )
+
+
+def censo_anterior(db: Session, area_id: int, generado_en: datetime) -> datetime | None:
+    return db.scalar(
+        select(func.max(RegistroCenso.generado_en))
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .where(Servicio.area_id == area_id, RegistroCenso.generado_en < generado_en)
+    )
+
+
+def registro_de_paciente(
+    db: Session, area_id: int, generado_en: datetime, paciente_id: int
+) -> RegistroCenso | None:
+    return db.scalar(
+        _registros_del_area(area_id)
+        .where(
+            RegistroCenso.generado_en == generado_en,
+            RegistroCenso.paciente_id == paciente_id,
+        )
+        .order_by(RegistroCenso.id)
+        .limit(1)
+    )
+
+
+def registros_del_censo(db: Session, area_id: int, generado_en: datetime) -> list[RegistroCenso]:
+    return list(
+        db.scalars(
+            _registros_del_area(area_id)
+            .where(RegistroCenso.generado_en == generado_en)
+            .order_by(RegistroCenso.id)
+        )
+    )
+
+
+def agregar(db: Session, fila: object) -> None:
+    db.add(fila)
     db.flush()

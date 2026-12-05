@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from datetime import datetime
 
 from sgda.core.errores import DatosInvalidos
 
@@ -107,3 +108,61 @@ def codigo_para_criterio(nombre: str, ocupados: set[str]) -> str:
 def validar_nuevo_orden(ids: list[int]) -> None:
     if len(ids) != len(set(ids)):
         raise DatosInvalidos({"ids": "Hay criterios repetidos en el orden."})
+
+
+EDAD_MAXIMA = 130
+_LARGOS_CENSO = {
+    "cama": 12,
+    "numero_ingreso": 20,
+    "historia_clinica": 20,
+    "nombre": 120,
+    "especialidad": 120,
+}
+
+
+def edad_desde_texto(texto: str) -> int | None:
+    if not texto:
+        return None
+    try:
+        return int(float(texto))
+    except ValueError:
+        return None
+
+
+def validar_fila_censo(fila: dict) -> list[dict[str, str]]:
+    observaciones = []
+    for campo, mensaje in (
+        ("nombre", "Falta el nombre del paciente."),
+        ("numero_ingreso", "Falta el número de ingreso."),
+    ):
+        if not fila.get(campo):
+            observaciones.append({"campo": campo, "mensaje": mensaje})
+    for campo, largo in _LARGOS_CENSO.items():
+        if len(fila.get(campo) or "") > largo:
+            observaciones.append({"campo": campo, "mensaje": f"Tiene más de {largo} caracteres."})
+    texto_edad = fila.get("edad") or ""
+    edad = edad_desde_texto(texto_edad)
+    if texto_edad and (edad is None or not 0 <= edad <= EDAD_MAXIMA):
+        observaciones.append({"campo": "edad", "mensaje": f"«{texto_edad}» no es una edad válida."})
+    texto_fecha = fila.get("fecha_ingreso") or ""
+    if texto_fecha:
+        try:
+            datetime.fromisoformat(texto_fecha)
+        except ValueError:
+            observaciones.append(
+                {
+                    "campo": "fecha_ingreso",
+                    "mensaje": f"«{texto_fecha}» no es una fecha válida (dd/mm/aaaa hh:mm).",
+                }
+            )
+    return observaciones
+
+
+def evento_censo(anterior: dict | None, hay_censo_anterior: bool, actual: dict) -> str:
+    if not hay_censo_anterior:
+        return "sin_cambios"
+    if anterior is None or anterior["numero_ingreso"] != actual["numero_ingreso"]:
+        return "ingreso"
+    if anterior["cama_id"] != actual["cama_id"]:
+        return "traslado"
+    return "sin_cambios"
