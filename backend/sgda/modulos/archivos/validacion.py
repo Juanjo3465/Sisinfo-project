@@ -26,6 +26,7 @@ import tempfile
 import zipfile
 from dataclasses import dataclass
 from typing import BinaryIO
+from urllib.parse import quote
 
 import xlrd
 
@@ -183,3 +184,18 @@ def sanear_nombre(nombre: str | None, *, maximo: int = 200) -> str:
         else:
             texto = texto[:maximo]
     return texto
+
+
+_ASCII_SEGURO = re.compile(r"[^A-Za-z0-9._ -]")
+
+
+def disposicion_adjunto(nombre: str | None) -> str:
+    """Valor de `Content-Disposition` para descargar `nombre` como adjunto [RFC 6266].
+
+    Lleva un `filename` solo ASCII (navegadores viejos) y un `filename*` en UTF-8 con
+    porcentajes, para conservar tildes y la ñ. El nombre se sanea otra vez aquí: el
+    valor final nunca contiene comillas, punto y coma, barras ni saltos de línea, así
+    que un nombre malicioso no puede inyectar cabeceras ni cambiar el tipo mostrado."""
+    limpio = sanear_nombre(nombre)
+    ascii_ = _ASCII_SEGURO.sub("_", limpio)
+    return f"attachment; filename=\"{ascii_}\"; filename*=UTF-8''{quote(limpio, safe='')}"

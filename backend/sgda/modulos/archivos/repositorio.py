@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from sgda.modulos.archivos.modelos import Archivo
@@ -42,3 +43,39 @@ def crear(
 
 def obtener(db: Session, archivo_id: int) -> Archivo | None:
     return db.get(Archivo, archivo_id)
+
+
+def hashes_vencidos(db: Session, *, ahora: datetime, desde: datetime, limite: int) -> list[bytes]:
+    """SHA-256 distintos de exportaciones cuyo `expira_en` cayó en `[desde, ahora)`,
+    las más recientes primero. Solo lectura: las filas no se borran (RNF-07)."""
+    filas = db.execute(
+        select(Archivo.sha256)
+        .where(
+            Archivo.clase == "exportacion",
+            Archivo.expira_en.is_not(None),
+            Archivo.expira_en >= desde,
+            Archivo.expira_en < ahora,
+        )
+        .group_by(Archivo.sha256)
+        .order_by(func.max(Archivo.expira_en).desc())
+        .limit(limite)
+    ).all()
+    return [bytes(fila[0]) for fila in filas]
+
+
+def hay_otra_referencia_vigente(db: Session, sha256: bytes, ahora: datetime) -> bool:
+    """¿Alguna fila con el mismo contenido sigue necesitando el objeto? Sí si es una
+    carga, una exportación sin vencimiento o una exportación todavía vigente."""
+    existe = db.execute(
+        select(Archivo.id)
+        .where(
+            Archivo.sha256 == sha256,
+            or_(
+                Archivo.clase != "exportacion",
+                Archivo.expira_en.is_(None),
+                Archivo.expira_en >= ahora,
+            ),
+        )
+        .limit(1)
+    ).first()
+    return existe is not None
