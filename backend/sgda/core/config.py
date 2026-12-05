@@ -30,6 +30,7 @@ class Ajustes(BaseSettings):
     # --- No secreto (entorno / .env) ---
     entorno: str = "desarrollo"
     bd_host: str = "mysql"
+    bd_puerto: int = 3306
     bd_nombre: str = "sgda"
     bd_usuario: str = "sgda_app"
     zona_horaria: str = "America/Bogota"
@@ -68,7 +69,7 @@ class Ajustes(BaseSettings):
         clave = quote_plus(self.bd_clave)
         return (
             f"mysql+pymysql://{self.bd_usuario}:{clave}"
-            f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
+            f"@{self.bd_host}:{self.bd_puerto}/{self.bd_nombre}?charset=utf8mb4"
         )
 
     @property
@@ -79,7 +80,7 @@ class Ajustes(BaseSettings):
         clave = quote_plus(self.bd_clave_vigilancia)
         return (
             f"mysql+pymysql://{self.bd_usuario_vigilancia}:{clave}"
-            f"@{self.bd_host}/{self.bd_nombre}?charset=utf8mb4"
+            f"@{self.bd_host}:{self.bd_puerto}/{self.bd_nombre}?charset=utf8mb4"
         )
 
 

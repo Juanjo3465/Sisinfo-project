@@ -15,6 +15,16 @@ describe('Formato en hora de Bogotá y es-CO (T6)', () => {
     expect(formatearFechaLarga(fecha)).toBe('8 nov 2026');
   });
 
+  it('maneja DATE puro sin retroceder día, UTC sin sufijo Z y valores nulos', () => {
+    expect(formatearFechaCorta('2026-11-08')).toBe('8 nov');
+    expect(formatearFechaLarga('2026-11-08')).toBe('8 nov 2026');
+    expect(formatearFechaHora('2026-11-08T17:41:00')).toBe('8 nov · 12:41');
+    expect(formatearFechaCorta(null)).toBe('—');
+    expect(formatearFechaLarga(undefined)).toBe('—');
+    expect(formatearFechaHora('')).toBe('—');
+    expect(formatearFechaCorta('fecha-invalida')).toBe('—');
+  });
+
   it('formatea dinero en pesos colombianos y muestra — si falta valor', () => {
     const texto = formatearPesos(12500);
     expect(texto).toContain('12.500');

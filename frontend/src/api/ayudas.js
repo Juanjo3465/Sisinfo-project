@@ -63,10 +63,10 @@ export function useAccionConConfirmacion(ejecutar) {
     setCargando(true);
     try {
       const res = await ejecutar(ultimoArgumento, { claveIdempotencia: clave, confirmar: true });
-      return res;
-    } finally {
       setConfirmacionPendiente(null);
       renovar();
+      return res;
+    } finally {
       setCargando(false);
     }
   }, [ejecutar, ultimoArgumento, clave, renovar]);

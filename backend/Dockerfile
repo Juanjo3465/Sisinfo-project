@@ -22,7 +22,6 @@ RUN uv sync --frozen --no-dev --no-install-project
 COPY alembic.ini ./
 COPY sgda ./sgda
 COPY migraciones ./migraciones
-COPY semillas ./semillas
 RUN uv sync --frozen --no-dev
 
 # ---- etapa final -----------------------------------------------------------
