@@ -6,10 +6,10 @@ import { Vacio } from '../../components/ui/EstadosComunes/EstadosComunes.jsx';
 import { useAvisos } from './useAvisos.js';
 import estilos from './Campana.module.css';
 
-export function Campana({ rolBase = 'nutricion' }) {
+export function Campana({ rolBase = 'nutricion', usuarioId = null }) {
   const [abierto, setAbierto] = useState(false);
   const habilitado = rolBase !== 'admin_ti';
-  const { elementos, cantidadNuevos, marcarTodosVistos } = useAvisos({ habilitado });
+  const { elementos, cantidadNuevos, marcarTodosVistos } = useAvisos({ habilitado, usuarioId });
 
   if (!habilitado) return null;
 

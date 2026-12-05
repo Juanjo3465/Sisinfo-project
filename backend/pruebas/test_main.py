@@ -125,3 +125,32 @@ def test_documentacion_oculta_en_produccion(monkeypatch):
     cli = TestClient(app)
     assert cli.get("/api/v1/docs").status_code == 404
     assert cli.get("/api/v1/openapi.json").status_code == 404
+
+
+def test_toda_ruta_post_fuera_de_auth_tiene_idempotencia():
+    """Red de seguridad [LT 14, Restricción #28]: todo POST de acción fuera de /auth/*
+    debe llevar `@con_idempotencia`."""
+    app = main.crear_app()
+    sin_idempotencia = [
+        path
+        for path, ruta in app.state.rutas_sgda
+        if "POST" in (ruta.methods or set())
+        and not path.startswith("/api/v1/auth/")
+        and not getattr(ruta.endpoint, "_sgda_con_idempotencia", False)
+    ]
+    assert sin_idempotencia == []
+
+
+def test_error_sin_cabecera_request_id_no_devuelve_guion():
+    app = main.crear_app()
+
+    @app.get("/api/v1/_boom_sin_id")
+    def boom_sin_id():
+        raise RuntimeError("explotó sin cabecera")
+
+    cli = TestClient(app, raise_server_exceptions=False)
+    r = cli.get("/api/v1/_boom_sin_id")
+    assert r.status_code == 500
+    mensaje = r.json()["error"]["mensaje"]
+    assert "Código para soporte: -." not in mensaje
+    assert "Código para soporte: " in mensaje
