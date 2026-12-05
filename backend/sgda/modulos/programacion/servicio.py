@@ -15,21 +15,36 @@ from sgda.modulos.auditoria.servicio import Acciones
 from sgda.modulos.programacion import dominio, repositorio
 from sgda.modulos.programacion.esquemas import (
     AreaSalida,
+    CriterioEditar,
+    CriterioNuevo,
+    CriterioSalida,
     EquivalenciaEditar,
     EquivalenciaNueva,
     EquivalenciaSalida,
     FiltrosEquivalencias,
+    OrdenCriterios,
     PrioridadSeccion,
+    RespuestaCriterios,
     RespuestaServicios,
+    SeccionDelCriterio,
+    SeccionEditar,
     SeccionSalida,
     ServicioSalida,
 )
-from sgda.modulos.programacion.modelos import CriterioPrioridad, EquivalenciaTexto, Seccion
+from sgda.modulos.programacion.modelos import (
+    CambioPrioridad,
+    CriterioPrioridad,
+    EquivalenciaTexto,
+    Seccion,
+)
 
 PERMISO_CONSULTAR_EQUIVALENCIAS = "programacion.cargar"
 PERMISO_EDITAR_EQUIVALENCIAS = "equivalencias.editar"
+PERMISO_CONFIGURAR_PRIORIDAD = "prioridad.configurar"
 
 _TABLA_EQUIVALENCIA = "equivalencia_texto"
+_TABLA_CRITERIO = "criterio_prioridad"
+_TABLA_SECCION = "seccion"
 
 
 def listar_servicios(db: Session) -> RespuestaServicios:
@@ -71,6 +86,7 @@ def _seccion(seccion: Seccion, criterios: dict[int, CriterioPrioridad]) -> Secci
         nombre=seccion.nombre,
         prioridad=_prioridad(criterio) if criterio else None,
         asignada_a_mano=seccion.asignada_a_mano,
+        version=seccion.version,
     )
 
 
@@ -242,3 +258,244 @@ def _equivalencia(equivalencia: EquivalenciaTexto) -> dict:
         creada_en=equivalencia.creada_en.replace(tzinfo=UTC),
         version=equivalencia.version,
     ).model_dump(mode="json")
+
+
+def listar_criterios(db: Session) -> RespuestaCriterios:
+    secciones: dict[int, list[SeccionDelCriterio]] = defaultdict(list)
+    for seccion in repositorio.secciones_con_criterio(db):
+        secciones[seccion.criterio_prioridad_id].append(
+            SeccionDelCriterio(
+                id=seccion.id,
+                codigo=seccion.codigo,
+                nombre=seccion.nombre,
+                asignada_a_mano=seccion.asignada_a_mano,
+                version=seccion.version,
+            )
+        )
+    return RespuestaCriterios(
+        criterios=[_criterio(c, secciones[c.id]) for c in repositorio.listar_criterios(db)]
+    )
+
+
+def crear_criterio(db: Session, usuario: UsuarioActual, entrada: CriterioNuevo) -> dict:
+    exigir_permiso(usuario, PERMISO_CONFIGURAR_PRIORIDAD)
+    criterio = CriterioPrioridad(
+        codigo=dominio.codigo_para_criterio(entrada.nombre, repositorio.codigos_de_criterios(db)),
+        nombre=entrada.nombre,
+        tipo="seccion",
+        edad_menor_que=None,
+        edad_desde=None,
+        patron_nombre=entrada.patron_nombre,
+        orden=repositorio.mayor_orden(db) + 1,
+        activo=True,
+    )
+    repositorio.guardar(db, criterio)
+    despues = _campos_criterio(criterio)
+    _registrar_cambio(db, usuario, "crear_criterio", None, despues, entrada.motivo)
+    auditoria.registrar(
+        db,
+        usuario,
+        Acciones.CREAR,
+        tabla=_TABLA_CRITERIO,
+        registro_id=criterio.id,
+        despues={**despues, "motivo": entrada.motivo},
+    )
+    return _criterio(criterio, []).model_dump(mode="json")
+
+
+def editar_criterio(
+    db: Session, usuario: UsuarioActual, criterio_id: int, entrada: CriterioEditar
+) -> dict:
+    exigir_permiso(usuario, PERMISO_CONFIGURAR_PRIORIDAD)
+    criterio = repositorio.bloquear_criterio(db, criterio_id)
+    if criterio is None:
+        raise NoEncontrado("El criterio de prioridad no existe.")
+    if criterio.version != entrada.version:
+        raise Conflicto(
+            "Otra persona cambió este criterio; recarga para ver sus cambios.",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+    if "patron_nombre" in entrada.model_fields_set and criterio.tipo == "edad":
+        raise DatosInvalidos({"patron_nombre": "Un criterio de edad no tiene patrón de nombre."})
+
+    antes = _campos_criterio(criterio)
+    if entrada.nombre is not None:
+        criterio.nombre = entrada.nombre
+    if "patron_nombre" in entrada.model_fields_set:
+        criterio.patron_nombre = entrada.patron_nombre
+    if entrada.activo is not None:
+        criterio.activo = entrada.activo
+    despues = _campos_criterio(criterio)
+    if antes == despues:
+        return _criterio(criterio, _secciones_de(db, criterio.id)).model_dump(mode="json")
+
+    repositorio.guardar(db, criterio)
+    cambio_antes, cambio_despues = auditoria.diferencias(antes, despues)
+    _registrar_cambio(
+        db,
+        usuario,
+        "editar_criterio",
+        {"id": criterio.id, **cambio_antes},
+        {"id": criterio.id, **cambio_despues},
+        entrada.motivo,
+    )
+    auditoria.registrar(
+        db,
+        usuario,
+        Acciones.MODIFICAR,
+        tabla=_TABLA_CRITERIO,
+        registro_id=criterio.id,
+        antes=cambio_antes,
+        despues={**cambio_despues, "motivo": entrada.motivo},
+    )
+    return _criterio(criterio, _secciones_de(db, criterio.id)).model_dump(mode="json")
+
+
+def ordenar_criterios(db: Session, usuario: UsuarioActual, entrada: OrdenCriterios) -> dict:
+    exigir_permiso(usuario, PERMISO_CONFIGURAR_PRIORIDAD)
+    dominio.validar_nuevo_orden(entrada.ids)
+    criterios = repositorio.bloquear_criterios(db)
+    if set(entrada.ids) != {c.id for c in criterios}:
+        raise Conflicto(
+            "La lista de criterios cambió mientras ordenabas; recarga e inténtalo de nuevo.",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+    orden_anterior = [c.id for c in sorted(criterios, key=lambda c: c.orden)]
+    if orden_anterior != entrada.ids:
+        mayor = max(c.orden for c in criterios)
+        repositorio.reordenar_criterios(db, entrada.ids, mayor)
+        _registrar_cambio(db, usuario, "ordenar", orden_anterior, entrada.ids, entrada.motivo)
+        auditoria.registrar(
+            db,
+            usuario,
+            Acciones.MODIFICAR,
+            tabla=_TABLA_CRITERIO,
+            antes={"orden": orden_anterior},
+            despues={"orden": entrada.ids, "motivo": entrada.motivo},
+        )
+    return listar_criterios(db).model_dump(mode="json")
+
+
+def editar_seccion(
+    db: Session, usuario: UsuarioActual, seccion_id: int, entrada: SeccionEditar
+) -> dict:
+    exigir_permiso(usuario, PERMISO_CONFIGURAR_PRIORIDAD)
+    seccion = repositorio.bloquear_seccion(db, seccion_id)
+    if seccion is None:
+        raise NoEncontrado("La sección no existe.")
+    if seccion.version != entrada.version:
+        raise Conflicto(
+            "Otra persona cambió esta sección; recarga para ver sus cambios.",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+    criterio = None
+    if entrada.criterio_prioridad_id is not None:
+        criterio = repositorio.obtener_criterio(db, entrada.criterio_prioridad_id)
+        if criterio is None:
+            raise DatosInvalidos({"criterio_prioridad_id": "El criterio no existe."})
+        if criterio.tipo != "seccion":
+            raise DatosInvalidos(
+                {"criterio_prioridad_id": "Solo se asignan secciones a criterios de secciones."}
+            )
+
+    antes = _campos_seccion(seccion)
+    seccion.criterio_prioridad_id = entrada.criterio_prioridad_id
+    seccion.asignada_a_mano = True
+    despues = _campos_seccion(seccion)
+    if antes != despues:
+        repositorio.guardar(db, seccion)
+        cambio_antes, cambio_despues = auditoria.diferencias(antes, despues)
+        _registrar_cambio(
+            db,
+            usuario,
+            "asignar_seccion",
+            {"seccion": seccion.codigo, **cambio_antes},
+            {"seccion": seccion.codigo, **cambio_despues},
+            entrada.motivo,
+        )
+        auditoria.registrar(
+            db,
+            usuario,
+            Acciones.MODIFICAR,
+            tabla=_TABLA_SECCION,
+            registro_id=seccion.id,
+            antes=cambio_antes,
+            despues={**cambio_despues, "motivo": entrada.motivo},
+        )
+    criterios = {criterio.id: criterio} if criterio else {}
+    return _seccion(seccion, criterios).model_dump(mode="json")
+
+
+def criterio_para_seccion_nueva(db: Session, nombre: str) -> int | None:
+    return dominio.criterio_para_seccion_nueva(nombre, repositorio.listar_criterios(db))
+
+
+def prioridad_para(db: Session, edad: int | None, seccion_id: int | None) -> tuple[int, int] | None:
+    seccion = repositorio.obtener_seccion(db, seccion_id) if seccion_id else None
+    return dominio.criterio_aplicable(
+        edad,
+        seccion.criterio_prioridad_id if seccion else None,
+        repositorio.listar_criterios(db),
+    )
+
+
+def _secciones_de(db: Session, criterio_id: int) -> list[SeccionDelCriterio]:
+    return [
+        SeccionDelCriterio(
+            id=s.id,
+            codigo=s.codigo,
+            nombre=s.nombre,
+            asignada_a_mano=s.asignada_a_mano,
+            version=s.version,
+        )
+        for s in repositorio.secciones_con_criterio(db)
+        if s.criterio_prioridad_id == criterio_id
+    ]
+
+
+def _criterio(criterio: CriterioPrioridad, secciones: list[SeccionDelCriterio]) -> CriterioSalida:
+    return CriterioSalida(
+        id=criterio.id,
+        codigo=criterio.codigo,
+        nombre=criterio.nombre,
+        tipo=criterio.tipo,
+        edad_menor_que=criterio.edad_menor_que,
+        edad_desde=criterio.edad_desde,
+        patron_nombre=criterio.patron_nombre,
+        orden=criterio.orden,
+        activo=criterio.activo,
+        version=criterio.version,
+        secciones=secciones,
+    )
+
+
+def _campos_criterio(criterio: CriterioPrioridad) -> dict:
+    return {
+        "codigo": criterio.codigo,
+        "nombre": criterio.nombre,
+        "tipo": criterio.tipo,
+        "patron_nombre": criterio.patron_nombre,
+        "orden": criterio.orden,
+        "activo": criterio.activo,
+    }
+
+
+def _campos_seccion(seccion: Seccion) -> dict:
+    return {
+        "criterio_prioridad_id": seccion.criterio_prioridad_id,
+        "asignada_a_mano": seccion.asignada_a_mano,
+    }
+
+
+def _registrar_cambio(
+    db: Session, usuario: UsuarioActual, accion: str, antes: object, despues: object, motivo: str
+) -> None:
+    repositorio.agregar_cambio(
+        db,
+        CambioPrioridad(
+            en=ahora_utc().replace(tzinfo=None),
+            usuario_id=usuario.id,
+            detalle={"accion": accion, "antes": antes, "despues": despues},
+            motivo=motivo,
+        ),
+    )

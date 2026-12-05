@@ -36,3 +36,74 @@ def validar_destino_equivalencia(
             errores["franja_id"] = "Solo aplica a las equivalencias de franja."
     if errores:
         raise DatosInvalidos(errores)
+
+
+_DIGITOS_INICIALES = re.compile(r"^(\d+)")
+_NO_ALFANUMERICO = re.compile(r"[^a-z0-9]+")
+LARGO_CODIGO_CRITERIO = 30
+
+
+def piso_desde_codigo(codigo: str) -> int | None:
+    encontrado = _DIGITOS_INICIALES.match(codigo.strip())
+    return int(encontrado.group(1)) if encontrado else None
+
+
+def patron_coincide(patron: str, nombre: str) -> bool:
+    partes = []
+    for caracter in normalizar_texto(patron):
+        if caracter == "%":
+            partes.append(".*")
+        elif caracter == "_":
+            partes.append(".")
+        else:
+            partes.append(re.escape(caracter))
+    return re.fullmatch("".join(partes), normalizar_texto(nombre)) is not None
+
+
+def criterio_para_seccion_nueva(nombre: str, criterios: list) -> int | None:
+    for criterio in sorted(criterios, key=lambda c: c.orden):
+        if (
+            criterio.activo
+            and criterio.tipo == "seccion"
+            and criterio.patron_nombre
+            and patron_coincide(criterio.patron_nombre, nombre)
+        ):
+            return criterio.id
+    return None
+
+
+def _aplica_por_edad(criterio, edad: int | None) -> bool:
+    if edad is None:
+        return False
+    if criterio.edad_menor_que is not None and edad < criterio.edad_menor_que:
+        return True
+    return criterio.edad_desde is not None and edad >= criterio.edad_desde
+
+
+def criterio_aplicable(
+    edad: int | None, criterio_de_la_seccion: int | None, criterios: list
+) -> tuple[int, int] | None:
+    for criterio in sorted(criterios, key=lambda c: c.orden):
+        if not criterio.activo:
+            continue
+        if criterio.tipo == "edad" and _aplica_por_edad(criterio, edad):
+            return criterio.orden, criterio.id
+        if criterio.tipo == "seccion" and criterio.id == criterio_de_la_seccion:
+            return criterio.orden, criterio.id
+    return None
+
+
+def codigo_para_criterio(nombre: str, ocupados: set[str]) -> str:
+    base = _NO_ALFANUMERICO.sub("_", normalizar_texto(nombre).lower()).strip("_") or "criterio"
+    base = base[:LARGO_CODIGO_CRITERIO]
+    codigo, numero = base, 2
+    while codigo in ocupados:
+        sufijo = f"_{numero}"
+        codigo = base[: LARGO_CODIGO_CRITERIO - len(sufijo)] + sufijo
+        numero += 1
+    return codigo
+
+
+def validar_nuevo_orden(ids: list[int]) -> None:
+    if len(ids) != len(set(ids)):
+        raise DatosInvalidos({"ids": "Hay criterios repetidos en el orden."})

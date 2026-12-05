@@ -10,10 +10,15 @@ from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.programacion import servicio
 from sgda.modulos.programacion.esquemas import (
+    CriterioEditar,
+    CriterioNuevo,
     EquivalenciaEditar,
     EquivalenciaNueva,
     FiltrosEquivalencias,
+    OrdenCriterios,
+    RespuestaCriterios,
     RespuestaServicios,
+    SeccionEditar,
 )
 
 router = APIRouter(tags=["programacion"])
@@ -60,5 +65,69 @@ def editar_equivalencia(
     @caso_de_uso
     def _hacer(db: Session):
         return servicio.editar_equivalencia(db, usuario, equivalencia_id, entrada)
+
+    return _hacer(db)
+
+
+@router.get("/criterios-prioridad", response_model=RespuestaCriterios)
+def listar_criterios(
+    db: Annotated[Session, Depends(sesion_bd)],
+    _usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+) -> RespuestaCriterios:
+    return servicio.listar_criterios(db)
+
+
+@router.post("/criterios-prioridad", status_code=201)
+@con_idempotencia
+def crear_criterio(
+    entrada: CriterioNuevo,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.crear_criterio(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.post("/criterios-prioridad/orden")
+@con_idempotencia
+def ordenar_criterios(
+    entrada: OrdenCriterios,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.ordenar_criterios(db, usuario, entrada)
+
+    return _hacer(db)
+
+
+@router.patch("/criterios-prioridad/{criterio_id}")
+def editar_criterio(
+    criterio_id: int,
+    entrada: CriterioEditar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.editar_criterio(db, usuario, criterio_id, entrada)
+
+    return _hacer(db)
+
+
+@router.patch("/secciones/{seccion_id}")
+def editar_seccion(
+    seccion_id: int,
+    entrada: SeccionEditar,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.editar_seccion(db, usuario, seccion_id, entrada)
 
     return _hacer(db)
