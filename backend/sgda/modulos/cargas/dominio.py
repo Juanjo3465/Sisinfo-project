@@ -81,6 +81,9 @@ INCLUIDA = "incluida"
 PUBLICADA = "publicada"
 DESCARTADA = "descartada"
 
+ESTADOS_FILA_APLICABLE = ("valida", "corregida", "novedad")
+"""Filas que `aplicar` procesa: las válidas, las corregidas y las de novedad."""
+
 ESTADOS = (VALIDANDO, RECHAZADA, POR_CORREGIR, LISTA, APLICANDO, INCLUIDA, PUBLICADA, DESCARTADA)
 
 _COMUNES: dict[str, frozenset[str]] = {
@@ -299,6 +302,7 @@ class FilaParaAplicar:
     datos: Mapping[str, Any]
     vinculos: Mapping[str, Any]
     resultado: str | None
+    correcciones: Mapping[str, str] = field(default_factory=dict)  # campo → valor corregido
 
 
 @dataclass(frozen=True)

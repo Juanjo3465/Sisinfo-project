@@ -1,4 +1,4 @@
-"""Rutas de `cargas` [API 5]: subir, consultar, revisar y descartar.
+"""Rutas de `cargas` [API 5]: subir, consultar, revisar, descartar y aplicar.
 
 Solo traduce HTTP ↔ servicio. `POST` responde 202 con `{trabajo, recurso}` [API 1.7]; el
 frontend consulta el trabajo hasta que termina."""
@@ -13,7 +13,7 @@ from sgda.core.db import sesion_bd
 from sgda.core.idempotencia import con_idempotencia
 from sgda.core.paginacion import Pagina
 from sgda.core.seguridad import UsuarioActual, usuario_actual
-from sgda.modulos.cargas import revision, servicio
+from sgda.modulos.cargas import aplicacion, revision, servicio
 from sgda.modulos.cargas.esquemas import (
     CargaDetalle,
     CargaItem,
@@ -118,3 +118,14 @@ def descartar(
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> ResultadoDescarte:
     return revision.descartar_carga(db, usuario, carga_id)
+
+
+@router.post("/{carga_id}/aplicar", status_code=202)
+@con_idempotencia
+def aplicar(
+    carga_id: Annotated[int, Path(ge=1)],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    trabajo = aplicacion.aplicar_carga(db, usuario, carga_id)
+    return trabajos.respuesta_aceptada(trabajo, f"/api/v1/cargas/{carga_id}")
