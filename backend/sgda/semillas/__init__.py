@@ -21,6 +21,8 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from sgda.core.db import cerrar_lectura
+
 _log = logging.getLogger("sgda.semillas")
 
 # Usuario de sistema (D8): se crea primero, es `creado_por` de lo demás.
@@ -127,8 +129,7 @@ def aplicar(ctx: Contexto, grupos: list[str]) -> None:
                     f"el grupo {nombre!r} depende de {dep!r}: corre primero "
                     f"`--grupo {dep}` (o `--grupo todo`)."
                 )
-        if ctx.db.in_transaction():
-            ctx.db.rollback()
+        cerrar_lectura(ctx.db)
         with ctx.db.begin():
             grupo.sembrar(ctx)
             if ctx.con_volumen and nombre in _volumen:
