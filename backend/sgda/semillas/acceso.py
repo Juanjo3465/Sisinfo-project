@@ -148,6 +148,8 @@ _ACCIONES_PERMISO: dict[str, str] = {
     "comidas_medicos.registrar": "Registrar y editar comidas de médicos",
     "cargas.biometrico": "Cargar registro biométrico de médicos",
     "cargas.contingencia_hoteleria": "Cargar contingencias de dietas y comidas",
+    "cargas.consultar": "Consultar historial y detalle de cargas de su alcance",
+    "cargas.consultar_todas": "Consultar historial y detalle de todas las cargas del sistema",
     "parametros.editar": "Editar parámetros y tarifas del contrato",
     "periodos.cerrar": "Cerrar periodo mensual manualmente",
     "novedades.resolver": "Resolver novedades abiertas del periodo",

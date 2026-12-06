@@ -127,6 +127,8 @@ def aplicar(ctx: Contexto, grupos: list[str]) -> None:
                     f"el grupo {nombre!r} depende de {dep!r}: corre primero "
                     f"`--grupo {dep}` (o `--grupo todo`)."
                 )
+        if ctx.db.in_transaction():
+            ctx.db.rollback()
         with ctx.db.begin():
             grupo.sembrar(ctx)
             if ctx.con_volumen and nombre in _volumen:

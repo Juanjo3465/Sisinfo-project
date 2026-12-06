@@ -158,6 +158,14 @@ def test_usuario_semilla_ingresa_y_me_trae_rol_y_permisos(entorno):
     assert "dietas.cancelar" in me["permisos"]  # otorgado por usuario (demo)
 
 
+def test_todos_los_permisos_tienen_accion_en_semilla():
+    from sgda.semillas.acceso import _ACCIONES_PERMISO, _PERMISOS
+
+    codigos = {fila[0] for fila in _PERMISOS}
+    faltantes = codigos - set(_ACCIONES_PERMISO)
+    assert not faltantes, f"Faltan en _ACCIONES_PERMISO: {sorted(faltantes)}"
+
+
 def test_cli_sin_secreto_falla(monkeypatch):
     from sgda.semillas import __main__
 
