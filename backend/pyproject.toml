@@ -28,6 +28,7 @@ dependencies = [
     # Almacenamiento de objetos por S3 (boto3). Se usa SOLO en el módulo
     # `archivos`; el contrato `boto3-solo-archivos` de .importlinter lo verifica.
     "boto3>=1.35,<2.0",
+    "python-multipart>=0.0.9,<1.0",
 ]
 
 [dependency-groups]

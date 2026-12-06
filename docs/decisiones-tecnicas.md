@@ -150,6 +150,13 @@ Detalle completo en el modelo de datos v1, sección 2.
 - **D8 · Usuario de sistema (id = 1).** Las semillas y el trabajador necesitan un `creado_por` válido antes de que exista cualquier usuario real. Se reserva el usuario `id = 1` como **usuario de sistema** (inactivo, sin ingreso), creado como primera semilla de `acceso` (tarea T20), antes de cualquier dato que lo referencie. El esquema lo permite: `usuario.creado_por` es FK autorreferida y admite nulo. Alternativa descartada: dejar `creado_por` en NULL en el arranque (pierde trazabilidad). Estado: Aprobado.
 - Decisiones D1–D7 de B1 (ingreso mínimo, `version` en `parametro_sistema`, catálogo de permisos, gestor de dependencias `uv`, CI, idempotencia): en la guía del paquete, `docs/guias/paquetes/b1-base-backend.md` (sección 3). Estado: Aprobado.
 
+## Decisiones de construcción (paquete B2)
+- Decisiones D1–D5 de B2 (ganchos de periodo y corte, equivalencia de dietas, permiso por tipo de carga, permiso de descarga por clase, `xlrd`): en la guía del paquete, `docs/guias/paquetes/b2-archivos-y-cargas.md` (sección 3). Estado: Aprobado.
+- **B2-D6 · Depuración de exportaciones.** Pasados 7 días se borra el **objeto** de S3, nunca la fila de `archivo` (RNF-07); `GET /archivos/{id}` responde 404 por `expira_en`. Un objeto compartido por hash no se borra mientras otra carga o exportación vigente lo use. Estado: Aprobado.
+- **B2-D7 · Campos del formulario en la carga.** `carga.campos` (JSON) guarda `mes`, `modo`, etc. para que `aplicar` los entregue al lector. Alternativa descartada: leerlos del trabajo `validar_carga` (los trabajos se depuran). Estado: Aprobado.
+- **B2-D8 · Permisos de lectura de cargas.** `cargas.consultar` (nutricion, docencia, hoteleria, contratista) y `cargas.consultar_todas` (hoteleria). El alcance de lectura son los tipos cuyo permiso de carga tiene la persona; sin él, 404; con solo lectura global, 403 al operar. Estado: Aprobado.
+- Almacén detrás de un protocolo: [ADR 014](adr/014-almacen-detras-de-un-protocolo.md).
+
 ## Pendiente de decidir
 - Supuestos por confirmar con el cliente: `docs/supuestos-por-confirmar.md`.
 - Pantallas de Figma que faltan: datos tardíos (mapa de API 12.1) y los cambios del modelo (sección 16).

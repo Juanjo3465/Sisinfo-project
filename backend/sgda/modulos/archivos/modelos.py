@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import CheckConstraint, String
+from sqlalchemy import CheckConstraint, Index, String
 from sqlalchemy.dialects.mysql import BINARY
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -28,4 +28,8 @@ class Archivo(Base):
     subido_en: Mapped[datetime] = mapped_column(InstanteUTC)
     expira_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
 
-    __table_args__ = (CheckConstraint("clase in ('carga','exportacion')", name="clase_valida"),)
+    __table_args__ = (
+        CheckConstraint("clase in ('carga','exportacion')", name="clase_valida"),
+        Index("ix_archivo_sha256", "sha256"),
+        Index("ix_archivo_clase_expira", "clase", "expira_en"),
+    )

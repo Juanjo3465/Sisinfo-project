@@ -96,7 +96,6 @@ describe('Accesibilidad, atajos y preferencias (T12)', () => {
 
     await usuario.keyboard('/');
     expect(screen.getByRole('searchbox', { name: 'Buscar cama' })).toHaveFocus();
-
     guardarFiltrosVista('programacion', { franja: 'almuerzo' });
     expect(leerPreferencias().filtrosPorVista.programacion).toEqual({ franja: 'almuerzo' });
 
