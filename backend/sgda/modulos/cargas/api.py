@@ -1,11 +1,11 @@
-"""Rutas de `cargas` [API 5]: subir (`POST /cargas`) y consultar (`GET /cargas...`).
+"""Rutas de `cargas` [API 5]: subir, consultar, revisar y descartar.
 
 Solo traduce HTTP ↔ servicio. `POST` responde 202 con `{trabajo, recurso}` [API 1.7]; el
 frontend consulta el trabajo hasta que termina."""
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, Path, Query, UploadFile
+from fastapi import APIRouter, Body, Depends, File, Form, Path, Query, UploadFile
 from sqlalchemy.orm import Session
 
 from sgda.core import trabajos
@@ -13,13 +13,17 @@ from sgda.core.db import sesion_bd
 from sgda.core.idempotencia import con_idempotencia
 from sgda.core.paginacion import Pagina
 from sgda.core.seguridad import UsuarioActual, usuario_actual
-from sgda.modulos.cargas import servicio
+from sgda.modulos.cargas import revision, servicio
 from sgda.modulos.cargas.esquemas import (
     CargaDetalle,
     CargaItem,
     FiltrosCargas,
     FiltrosObservaciones,
     ObservacionItem,
+    ResultadoDescarte,
+    ResultadoObservacion,
+    ResultadoSugerencias,
+    RevisionObservacion,
 )
 
 router = APIRouter(prefix="/cargas", tags=["cargas"])
@@ -83,3 +87,34 @@ def observaciones(
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> Pagina[ObservacionItem]:
     return servicio.listar_observaciones(db, usuario, carga_id, filtros)
+
+
+@router.patch("/{carga_id}/observaciones/{observacion_id}")
+def revisar_observacion(
+    carga_id: Annotated[int, Path(ge=1)],
+    observacion_id: Annotated[int, Path(ge=1)],
+    datos: Annotated[RevisionObservacion, Body()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> ResultadoObservacion:
+    return revision.resolver_observacion(db, usuario, carga_id, observacion_id, datos)
+
+
+@router.post("/{carga_id}/sugerencias")
+@con_idempotencia
+def aceptar_sugerencias(
+    carga_id: Annotated[int, Path(ge=1)],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> ResultadoSugerencias:
+    return revision.aceptar_sugerencias(db, usuario, carga_id)
+
+
+@router.post("/{carga_id}/descartar")
+@con_idempotencia
+def descartar(
+    carga_id: Annotated[int, Path(ge=1)],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> ResultadoDescarte:
+    return revision.descartar_carga(db, usuario, carga_id)

@@ -1,6 +1,7 @@
 """Lector sintético de pruebas: lee un CSV `cama;dieta` y marca lo que la prueba pida.
 
 - `dieta == "RARA"`  → `dieta_no_reconocida` (bloquea).
+- `dieta == "SUGERIDA"` → `dieta_no_reconocida` con sugerencia `NORMAL` (bloquea).
 - `dieta == "NADA"`  → `aviso_nada_via_oral` (no bloquea).
 - `dieta == "NUEVO"` → fila de novedad.
 - `cama` vacía       → `error` (bloquea).
@@ -61,6 +62,16 @@ class LectorFalso:
             obs.append(
                 cargas.ObservacionDetectada(
                     "dieta_no_reconocida", "dieta", "Dieta no reconocida.", valor_archivo=dieta
+                )
+            )
+        if dieta == "SUGERIDA":
+            obs.append(
+                cargas.ObservacionDetectada(
+                    "dieta_no_reconocida",
+                    "dieta",
+                    "Dieta no reconocida.",
+                    valor_archivo=dieta,
+                    sugerencia="NORMAL",
                 )
             )
         if dieta == "NADA":

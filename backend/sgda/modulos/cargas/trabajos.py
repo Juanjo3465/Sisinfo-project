@@ -178,7 +178,7 @@ def _rechazar(db: Session, carga_id: int, mensaje: str) -> dict[str, Any]:
         if carga is None or carga.estado != dominio.VALIDANDO:
             return {"estado": carga.estado if carga else "no_encontrada"}
         dominio.exigir_transicion(carga.tipo, carga.estado, dominio.RECHAZADA)
-        _poner_contadores(db, carga)
+        repositorio.poner_contadores(db, carga)
         carga.estado = dominio.RECHAZADA
         carga.mensaje_rechazo = mensaje[:255]
     return {"estado": dominio.RECHAZADA}
@@ -191,7 +191,7 @@ def _cerrar(
         carga = repositorio.obtener_bloqueada(db, carga_id)
         if carga is None or carga.estado != dominio.VALIDANDO:
             return {"estado": carga.estado if carga else "no_encontrada"}
-        _poner_contadores(db, carga)
+        repositorio.poner_contadores(db, carga)
         carga.generado_en = _sin_zona(lectura.generado_en)
         repositorio.agregar_alcance(db, carga_id, repositorio.secciones_de_las_filas(db, carga_id))
         abiertas = repositorio.contar_observaciones_abiertas(db, carga_id)
@@ -200,11 +200,3 @@ def _cerrar(
         carga.estado = destino
         archivos.registrar_filas(db, archivo_id, total)
     return {"estado": destino, "filas": total, "observaciones_abiertas": abiertas}
-
-
-def _poner_contadores(db: Session, carga: Carga) -> None:
-    por_estado = repositorio.filas_por_estado(db, carga.id)
-    carga.filas_validas = por_estado.get("valida", 0)
-    carga.filas_con_error = por_estado.get("con_error", 0)
-    carga.filas_novedad = por_estado.get("novedad", 0)
-    carga.filas_leidas = sum(por_estado.values())

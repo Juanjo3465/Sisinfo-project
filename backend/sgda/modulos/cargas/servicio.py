@@ -236,7 +236,7 @@ def _interpretar_subtipo(lector: Lector, crudo: str | None) -> str | None:
     return None
 
 
-def _como_utc_sin_zona(instante: datetime) -> datetime:
+def como_utc_sin_zona(instante: datetime) -> datetime:
     return instante if instante.tzinfo is None else instante.astimezone(UTC).replace(tzinfo=None)
 
 
@@ -293,7 +293,7 @@ def crear_carga(
         tipo=tipo,
         subtipo=subtipo,
         cargada_por=usuario.id,
-        cargada_en=_como_utc_sin_zona(ahora_utc()),
+        cargada_en=como_utc_sin_zona(ahora_utc()),
         periodo_id=periodo.id if periodo else None,
         fecha_servicio=campos.get("fecha_servicio"),
         franja_id=campos.get("franja_id"),
@@ -492,6 +492,32 @@ def obtener_carga(db: Session, usuario: UsuarioActual, carga_id: int) -> esquema
     )
 
 
+def observacion_item(
+    o: Any, numero_fila: int, nombre_corrector: str | None
+) -> esquemas.ObservacionItem:
+    """Una observación tal como la devuelve la API."""
+    return esquemas.ObservacionItem(
+        id=o.id,
+        fila=esquemas.FilaRef(id=o.fila_carga_id, numero_fila=numero_fila),
+        tipo=o.tipo,
+        campo=o.campo,
+        valor_archivo=o.valor_archivo,
+        que_corregir=o.que_corregir,
+        sugerencia=o.sugerencia,
+        guardar_equivalencia=o.guardar_equivalencia,
+        correccion=o.correccion,
+        nota=o.nota,
+        estado=o.estado,
+        bloquea=o.estado == "por_corregir" and o.tipo not in dominio.TIPOS_QUE_NO_BLOQUEAN,
+        corregida_por=(
+            esquemas.Ref(id=o.corregida_por, nombre=nombre_corrector)
+            if o.corregida_por is not None
+            else None
+        ),
+        corregida_en=_z(o.corregida_en),
+    )
+
+
 def listar_observaciones(
     db: Session,
     usuario: UsuarioActual,
@@ -507,26 +533,7 @@ def listar_observaciones(
         db, [o.corregida_por for o in pagina.elementos if o.corregida_por is not None]
     )
     elementos = [
-        esquemas.ObservacionItem(
-            id=o.id,
-            fila=esquemas.FilaRef(id=o.fila_carga_id, numero_fila=filas[o.fila_carga_id]),
-            tipo=o.tipo,
-            campo=o.campo,
-            valor_archivo=o.valor_archivo,
-            que_corregir=o.que_corregir,
-            sugerencia=o.sugerencia,
-            guardar_equivalencia=o.guardar_equivalencia,
-            correccion=o.correccion,
-            nota=o.nota,
-            estado=o.estado,
-            bloquea=o.estado == "por_corregir" and o.tipo not in dominio.TIPOS_QUE_NO_BLOQUEAN,
-            corregida_por=(
-                esquemas.Ref(id=o.corregida_por, nombre=nombres.get(o.corregida_por))
-                if o.corregida_por is not None
-                else None
-            ),
-            corregida_en=_z(o.corregida_en),
-        )
+        observacion_item(o, filas[o.fila_carga_id], nombres.get(o.corregida_por))
         for o in pagina.elementos
     ]
     return Pagina[esquemas.ObservacionItem](

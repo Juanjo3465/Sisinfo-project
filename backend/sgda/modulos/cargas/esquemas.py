@@ -124,6 +124,18 @@ class CargaDetalle(CargaItem):
     resumen: dict[str, Any]
 
 
+class RevisionObservacion(BaseModel):
+    """Cuerpo de `PATCH /cargas/{id}/observaciones/{observacion_id}`: `corregir` con un
+    valor o `aceptar` con una nota."""
+
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    accion: Literal["corregir", "aceptar"]
+    correccion: str | None = Field(default=None, max_length=255)
+    nota: str | None = Field(default=None, max_length=255)
+    guardar_equivalencia: bool = False
+
+
 class FilaRef(BaseModel):
     id: int
     numero_fila: int
@@ -144,3 +156,32 @@ class ObservacionItem(BaseModel):
     bloquea: bool
     corregida_por: Ref | None
     corregida_en: str | None
+
+
+class EstadoActualCarga(BaseModel):
+    """Estado y contadores de la carga tras una revisión."""
+
+    id: int
+    estado: str
+    observaciones_abiertas: int
+    filas_leidas: int
+    filas_validas: int
+    filas_con_error: int
+    filas_novedad: int
+
+
+class ResultadoObservacion(BaseModel):
+    observacion: ObservacionItem
+    carga: EstadoActualCarga
+
+
+class ResultadoSugerencias(BaseModel):
+    aceptadas: int
+    carga: EstadoActualCarga
+
+
+class ResultadoDescarte(BaseModel):
+    id: int
+    estado: str
+    descartada_por: Ref
+    descartada_en: str

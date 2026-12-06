@@ -453,3 +453,51 @@ def alcance_de(permisos: Collection[str], lectores: Iterable[Lector]) -> Alcance
 
 def en_alcance(alcance: Alcance, tipo: str, subtipo: str | None) -> bool:
     return (tipo, None) in alcance or (tipo, subtipo) in alcance
+
+
+# --- Revisión de observaciones [API 5 «Correcciones»], [guía B2 T6] -------------
+
+ACCION_CORREGIR = "corregir"
+ACCION_ACEPTAR = "aceptar"
+
+TIPOS_SOLO_ACEPTAR = ("fuera_del_periodo", "seccion_ya_enviada", "ya_registrado")
+"""Observaciones propias de los datos tardíos: no se corrigen para que entren, se aceptan
+con una nota y la fila queda fuera [API 12.1]."""
+
+TIPOS_CON_EQUIVALENCIA = ("dieta_no_reconocida",)
+"""Al corregirlas se puede guardar la equivalencia del texto [decisión D2]."""
+
+
+def errores_de_revision(
+    tipo_observacion: str,
+    accion: str,
+    correccion: str | None,
+    nota: str | None,
+    guardar_equivalencia: bool,
+) -> dict[str, str]:
+    """Reglas de qué puede decir quien revisa una observación. Devuelve `{campo: mensaje}`
+    (vacío si es válido): `corregir` pide un valor y `aceptar` pide una nota; las
+    observaciones de datos tardíos solo se aceptan; la equivalencia solo aplica a
+    `dieta_no_reconocida` y al corregir."""
+    errores: dict[str, str] = {}
+    hay_correccion = bool((correccion or "").strip())
+    hay_nota = bool((nota or "").strip())
+    if accion == ACCION_CORREGIR:
+        if tipo_observacion in TIPOS_SOLO_ACEPTAR:
+            errores["accion"] = "Esta observación no se corrige: acéptala con una nota."
+        elif not hay_correccion:
+            errores["correccion"] = "Escribe el valor corregido."
+        if guardar_equivalencia and tipo_observacion not in TIPOS_CON_EQUIVALENCIA:
+            errores["guardar_equivalencia"] = "Solo se guarda la equivalencia de una dieta."
+    elif accion == ACCION_ACEPTAR:
+        if not hay_nota:
+            errores["nota"] = "Escribe una nota para aceptar la observación."
+        if hay_correccion:
+            errores["correccion"] = "Al aceptar no se escribe una corrección."
+        if guardar_equivalencia:
+            errores["guardar_equivalencia"] = (
+                "La equivalencia se guarda al corregir, no al aceptar."
+            )
+    else:
+        errores["accion"] = "Debe ser «corregir» o «aceptar»."
+    return errores

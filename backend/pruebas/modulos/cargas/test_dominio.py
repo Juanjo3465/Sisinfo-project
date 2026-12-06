@@ -199,3 +199,34 @@ def test_los_literales_de_los_esquemas_coinciden_con_el_dominio():
     assert set(get_args(esquemas.TipoCarga)) == set(dominio.TIPOS)
     assert set(get_args(esquemas.EstadoCarga)) == set(dominio.ESTADOS)
     assert set(get_args(esquemas.TipoObservacion)) == set(dominio.TIPOS_OBSERVACION)
+
+
+# --- Revisión de observaciones [guía B2 T6] ---------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tipo", "accion", "correccion", "nota", "equivalencia", "campos"),
+    [
+        ("error", "corregir", "101", None, False, set()),
+        ("error", "corregir", "  ", None, False, {"correccion"}),
+        ("error", "corregir", None, None, False, {"correccion"}),
+        ("error", "aceptar", None, "se acepta así", False, set()),
+        ("error", "aceptar", None, "", False, {"nota"}),
+        ("error", "aceptar", "101", "nota", False, {"correccion"}),
+        ("dieta_no_reconocida", "corregir", "NORMAL", None, True, set()),
+        ("error", "corregir", "101", None, True, {"guardar_equivalencia"}),
+        ("dieta_no_reconocida", "aceptar", None, "nota", True, {"guardar_equivalencia"}),
+        ("ya_registrado", "corregir", "x", None, False, {"accion"}),
+        ("fuera_del_periodo", "aceptar", None, "queda fuera", False, set()),
+        ("seccion_ya_enviada", "corregir", "x", None, False, {"accion"}),
+        ("error", "borrar", None, None, False, {"accion"}),
+    ],
+)
+def test_errores_de_revision(tipo, accion, correccion, nota, equivalencia, campos):
+    errores = dominio.errores_de_revision(tipo, accion, correccion, nota, equivalencia)
+    assert set(errores) == campos
+
+
+def test_los_tipos_de_revision_existen_entre_los_tipos_de_observacion():
+    assert set(dominio.TIPOS_SOLO_ACEPTAR) <= set(dominio.TIPOS_OBSERVACION)
+    assert set(dominio.TIPOS_CON_EQUIVALENCIA) <= set(dominio.TIPOS_OBSERVACION)
