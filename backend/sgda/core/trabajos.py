@@ -238,12 +238,12 @@ def _reprogramar_o_fallar(
         valores["estado"] = "pendiente"
         valores["disponible_desde"] = _naive(ahora) + _espera(tomado.intentos)
     with FabricaSesion() as db, db.begin():
-        db.execute(
+        resultado = db.execute(
             update(Trabajo)
             .where(Trabajo.id == tomado.id, Trabajo.tomado_por == yo)
             .values(**valores)
         )
-    if agotado and al_fallar is not None:
+    if agotado and resultado.rowcount == 1 and al_fallar is not None:
         try:
             with FabricaSesion() as db, db.begin():
                 al_fallar(db, tomado, error)

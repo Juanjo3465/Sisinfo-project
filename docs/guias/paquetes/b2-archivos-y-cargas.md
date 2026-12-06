@@ -229,8 +229,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T7 · Aplicar carga (`POST /cargas/{id}/aplicar`), eventos y pruebas de concurrencia
 
 **Hacer** [API 5], [API 17], [LT 7.4], [LT 8]:
-- `POST /cargas/{id}/aplicar` (`Idempotency-Key`): aplica a `convenios`, `biometrico`, `contingencia`. Bloquea `carga` con `FOR UPDATE`; si `estado != 'lista'` → 409 `observaciones_abiertas`; si ya está `aplicando` → 409 `tarea_en_curso`. Pasa a `aplicando`, encola trabajo `aplicar_carga` y responde **202**.
-- En `trabajos.py`, `@manejador("aplicar_carga")`: recorre `fila_carga` válidas/corregidas por lotes con punto de control llamando a `lector.aplicar(db, fila_carga)`, marca filas como `incluida` y al final pasa `carga.estado` a `incluida`, publicando `carga_aplicada` (y `datos_tardios_incluidos` si `carga.tardia` y periodo `en_revision`) en la misma transacción.
+- `POST /cargas/{id}/aplicar` (`Idempotency-Key`): aplica a `convenios`, `biometrico`, `contingencia`. Bloquea `carga` con `FOR UPDATE`; devuelve 409 diferenciado según estado: `tarea_en_curso` si `aplicando`, `observaciones_abiertas` si `por_corregir`, `cambio_concurrente` si está en otro estado (`incluida`, `rechazada`, `descartada`, `validando`), y `periodo_aprobado` si el periodo ya fue aprobado. Pasa a `aplicando`, encola trabajo `aplicar_carga` y responde **202**.
+- En `trabajos.py`, `@manejador("aplicar_carga")`: recorre `fila_carga` válidas/corregidas por lotes con punto de control llamando a `lector.aplicar(db, fila_carga)`, marca filas como `incluida` y al final pasa `carga.estado` a `incluida`, publicando `carga_aplicada` (y `datos_tardios_incluidos` si `carga.tardia` y el periodo sigue `en_revision` según su resolutor/verificador) en la misma transacción.
 - Exponer en `cargas/servicio.py` las funciones públicas de la sección 6 (`marcar_publicadas`, `hay_cargas_aplicando`, `listar_filas_validas`).
 - Pruebas de concurrencia (dos procesos/hilos lanzando `POST /cargas/{id}/aplicar` a la vez: uno responde 202 y el otro 409).
 
@@ -244,8 +244,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 **Hacer** en `frontend/src/features/cargas/` [LT 4.1–4.3], [PROTO `b2/`]:
 - Hooks de TanStack Query en `api.js`: `useCargas`, `useCarga`, `useObservacionesCarga`, `useSubirCarga`, `useCorregirObservacion`, `useAceptarSugerencias`, `useDescartarCarga`, `useAplicarCarga`, `descargarArchivo`.
 - Componentes reutilizables para todos los roles que cargan archivos:
-  - `FormularioCarga`: `ZonaCarga` (validación cliente de extensión y 20 MB), campos dinámicos según `tipo`, `RielPasos`, seguimiento del trabajo 202 con `useTrabajo`.
-  - `PanelRevisarCarga`: resumen de contadores, pestañas/filtros de observaciones, `PanelDeslizante` «Corregir fila» (incluye checkbox «Guardar equivalencia» cuando `tipo === 'dieta_no_reconocida'`), diálogo «Aceptar sugerencias», «Descartar carga» y «Aplicar carga» con `DialogoConfirmacion`.
+  - `FormularioCarga`: `ZonaCarga` (validación cliente de extensión y 20 MB), campos dinámicos según `tipo` (reiniciando estado al cambiar `tipo`), `RielPasos`, seguimiento del trabajo 202 con `useTrabajo` (mostrando `ultimo_error` si falla).
+  - `PanelRevisarCarga`: resumen de contadores, pestañas/filtros de observaciones, `PanelDeslizante` «Corregir fila» (incluye checkbox «Guardar equivalencia» cuando `tipo === 'dieta_no_reconocida'`), diálogo «Aceptar sugerencias», «Descartar carga» y «Aplicar carga» con `DialogoConfirmacion` (con `Idempotency-Key` fija por decisión, conteo `filas_validas + filas_novedad` y aviso/notificación de error si `aplicar_carga` termina en `fallido`).
 
 **Aceptación**
 - Pruebas con Vitest + Testing Library + MSW cubriendo subida 202 → progreso → `por_corregir`, corrección de fila → `lista`, aplicar 202 → `incluida`, archivo inválido y error 409.

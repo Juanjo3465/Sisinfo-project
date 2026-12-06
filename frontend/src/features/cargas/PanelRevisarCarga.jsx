@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useTrabajo } from '../../api/ayudas.js';
+import { useClaveIdempotencia, useTrabajo } from '../../api/ayudas.js';
 import {
   Aviso,
   Boton,
@@ -7,6 +7,7 @@ import {
   GrupoChipsFiltro,
   ParesClaveValor,
   Seccion,
+  Selector,
   Tabla,
   Vacio,
   useDialogos,
@@ -24,7 +25,6 @@ import {
   useObservacionesCarga,
 } from './api.js';
 import { PanelCorregirFila } from './PanelCorregirFila.jsx';
-import { Selector } from './Selector.jsx';
 import {
   ESTADOS_CARGA,
   ESTADOS_OBSERVACION,
@@ -75,6 +75,10 @@ export function PanelRevisarCarga({
   const [erroresServidor, setErroresServidor] = useState({});
   const [trabajoAplicarId, setTrabajoAplicarId] = useState(null);
   const avisadaAplicada = useRef(false);
+  const avisadaFallida = useRef(null);
+  const claveSugerencias = useClaveIdempotencia();
+  const claveDescartar = useClaveIdempotencia();
+  const claveAplicar = useClaveIdempotencia();
 
   const hayObservaciones =
     Boolean(estadoCarga) && !['validando', 'rechazada', 'descartada'].includes(estadoCarga);
@@ -97,6 +101,25 @@ export function PanelRevisarCarga({
       alAplicada?.(carga.data);
     }
   }, [estadoCarga, trabajoAplicarId, notificar, alAplicada, carga.data]);
+
+  useEffect(() => {
+    if (
+      trabajoAplicar.data?.estado === 'fallido' &&
+      trabajoAplicarId &&
+      avisadaFallida.current !== trabajoAplicarId
+    ) {
+      avisadaFallida.current = trabajoAplicarId;
+      notificar({
+        mensaje: trabajoAplicar.data?.ultimo_error ?? 'No se pudo aplicar la carga',
+        esError: true,
+      });
+    }
+  }, [
+    trabajoAplicar.data?.estado,
+    trabajoAplicar.data?.ultimo_error,
+    trabajoAplicarId,
+    notificar,
+  ]);
 
   const estado = useEstadoDeConsulta(carga, {
     tituloNoEncontrado: 'Carga no encontrada',
@@ -143,7 +166,10 @@ export function PanelRevisarCarga({
     });
     if (!acepta) return;
     try {
-      const resultado = await aceptarSugerencias.mutateAsync();
+      const resultado = await aceptarSugerencias.mutateAsync({
+        claveIdempotencia: claveSugerencias.clave,
+      });
+      claveSugerencias.renovar();
       notificar({
         mensaje:
           resultado.aceptadas > 0
@@ -165,7 +191,8 @@ export function PanelRevisarCarga({
     });
     if (!acepta) return;
     try {
-      await descartar.mutateAsync();
+      await descartar.mutateAsync({ claveIdempotencia: claveDescartar.clave });
+      claveDescartar.renovar();
       notificar({ mensaje: 'Carga descartada' });
       alDescartada?.();
     } catch (error) {
@@ -174,14 +201,16 @@ export function PanelRevisarCarga({
   };
 
   const aplicarCarga = async () => {
+    const filasAplicables = (c.filas_validas ?? 0) + (c.filas_novedad ?? 0);
     const acepta = await confirmar({
       titulo: 'Aplicar carga',
-      mensaje: `Las ${c.filas_validas} filas válidas de esta carga pasarán a los registros. Mientras se aplica no se puede cerrar el periodo.`,
+      mensaje: `Las ${filasAplicables} filas aplicables de esta carga pasarán a los registros. Mientras se aplica no se puede cerrar el periodo.`,
       textoConfirmar: 'Sí, aplicar carga',
     });
     if (!acepta) return;
     try {
-      const respuesta = await aplicar.mutateAsync();
+      const respuesta = await aplicar.mutateAsync({ claveIdempotencia: claveAplicar.clave });
+      claveAplicar.renovar();
       avisadaAplicada.current = false;
       setTrabajoAplicarId(respuesta.trabajo.id);
     } catch (error) {
@@ -269,6 +298,17 @@ export function PanelRevisarCarga({
       {estadoCarga === 'descartada' ? (
         <Aviso tipo="Info" titulo="Carga descartada" detalle="Ya no entra al borrador." />
       ) : null}
+      {trabajoAplicar.data?.estado === 'fallido' ? (
+        <Aviso
+          tipo="Error"
+          titulo="No se pudo aplicar la carga"
+          detalle={
+            trabajoAplicar.data?.ultimo_error
+              ? `${trabajoAplicar.data.ultimo_error} La carga volvió a «Lista» y puedes reintentar.`
+              : 'La carga volvió a «Lista» y puedes reintentar.'
+          }
+        />
+      ) : null}
 
       <Seccion titulo="Resumen de la carga">
         <ParesClaveValor pares={resumen} />
@@ -305,6 +345,7 @@ export function PanelRevisarCarga({
               etiqueta="Tipo de observación"
               valor={filtroTipo}
               opciones={OPCIONES_TIPO}
+              placeholder="Elige una opción"
               alCambiar={(valor) => {
                 setFiltroTipo(valor);
                 setPagina(1);

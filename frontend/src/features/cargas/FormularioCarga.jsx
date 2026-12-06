@@ -5,11 +5,11 @@ import {
   Boton,
   CampoTexto,
   RielPasos,
+  Selector,
   ZonaCarga,
   useNotificaciones,
 } from '../../components/ui/index.js';
 import { useCarga, useSubirCarga } from './api.js';
-import { Selector } from './Selector.jsx';
 import {
   FORMATOS_PERMITIDOS,
   MODOS_CONVENIOS,
@@ -40,7 +40,11 @@ const VALORES_INICIALES = {
  * - `alTerminar(carga)`: la carga quedó `por_corregir` o `lista`; la pantalla lleva a revisarla.
  * - `alCancelar`: botón Cancelar (se oculta si no se pasa).
  */
-export function FormularioCarga({
+export function FormularioCarga(props) {
+  return <FormularioCargaInterno key={props.tipo} {...props} />;
+}
+
+function FormularioCargaInterno({
   tipo,
   franjas = [],
   subtipos = SUBTIPOS_CONTINGENCIA,
@@ -150,6 +154,7 @@ export function FormularioCarga({
           etiqueta="Tipo de contingencia"
           valor={valores.subtipo}
           opciones={subtipos}
+          placeholder="Elige una opción"
           alCambiar={cambiar('subtipo')}
           mensajeError={error('subtipo')}
           deshabilitado={ocupado}
@@ -173,6 +178,7 @@ export function FormularioCarga({
               etiqueta="Franja"
               valor={valores.franja_id}
               opciones={franjas.map((f) => ({ valor: String(f.id), etiqueta: f.nombre }))}
+              placeholder="Elige una opción"
               alCambiar={cambiar('franja_id')}
               mensajeError={error('franja_id')}
               deshabilitado={ocupado}
@@ -193,6 +199,7 @@ export function FormularioCarga({
               etiqueta="Modo"
               valor={valores.modo}
               opciones={MODOS_CONVENIOS}
+              placeholder="Elige una opción"
               alCambiar={cambiar('modo')}
               mensajeError={error('modo')}
               deshabilitado={ocupado}
@@ -251,7 +258,11 @@ export function FormularioCarga({
         <Aviso
           tipo="Error"
           titulo="No se pudo validar el archivo"
-          detalle="Intenta de nuevo en unos minutos. Si sigue fallando, avisa a Administración TI."
+          detalle={
+            trabajo.data?.ultimo_error
+              ? `${trabajo.data.ultimo_error} Intenta de nuevo en unos minutos.`
+              : 'Intenta de nuevo en unos minutos. Si sigue fallando, avisa a Administración TI.'
+          }
         >
           <Boton tipo="Secundario" texto="Subir otro archivo" alHacerClic={reiniciar} />
         </Aviso>

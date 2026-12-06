@@ -462,4 +462,64 @@ describe('PanelRevisarCarga (T8)', () => {
 
     expect(await screen.findByText('Carga no encontrada')).toBeInTheDocument();
   });
+
+  it('muestra ultimo_error cuando falla validar_carga en FormularioCarga', async () => {
+    servidor.use(
+      http.post('/api/v1/cargas', () =>
+        HttpResponse.json(
+          {
+            trabajo: { id: 777, tipo: 'validar_carga', estado: 'pendiente' },
+            recurso: '/api/v1/cargas/92',
+          },
+          { status: 202 }
+        )
+      ),
+      http.get('/api/v1/trabajos/777', () =>
+        HttpResponse.json({
+          id: 777,
+          tipo: 'validar_carga',
+          estado: 'fallido',
+          ultimo_error: 'Error temporal en el lector.',
+        })
+      )
+    );
+    renderizar(<FormularioCarga tipo="convenios" />);
+
+    elegir(archivoCsv());
+    fireEvent.change(screen.getByLabelText('Mes'), { target: { value: '2026-11' } });
+    await userEvent.click(screen.getByRole('button', { name: 'Revisar archivo' }));
+
+    expect(await screen.findByText('No se pudo validar el archivo')).toBeInTheDocument();
+    expect(screen.getByText(/Error temporal en el lector\./)).toBeInTheDocument();
+  });
+
+  it('muestra aviso y notificación cuando falla aplicar_carga en PanelRevisarCarga', async () => {
+    servidorDeCarga({ estadoInicial: 'lista' });
+    servidor.use(
+      http.post('/api/v1/cargas/92/aplicar', () =>
+        HttpResponse.json(
+          {
+            trabajo: { id: 888, tipo: 'aplicar_carga', estado: 'pendiente' },
+            recurso: '/api/v1/cargas/92',
+          },
+          { status: 202 }
+        )
+      ),
+      http.get('/api/v1/trabajos/888', () =>
+        HttpResponse.json({
+          id: 888,
+          tipo: 'aplicar_carga',
+          estado: 'fallido',
+          ultimo_error: 'Fallo al guardar lote.',
+        })
+      )
+    );
+    renderizar(<PanelRevisarCarga cargaId={92} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Aplicar carga' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Sí, aplicar carga' }));
+
+    expect(await screen.findByText('No se pudo aplicar la carga')).toBeInTheDocument();
+    expect(screen.getByText(/La carga volvió a «Lista» y puedes reintentar\./)).toBeInTheDocument();
+  });
 });

@@ -30,11 +30,20 @@ def aplicar_carga(db: Session, usuario: UsuarioActual, carga_id: int) -> Trabajo
         )
     if carga.estado == dominio.APLICANDO:
         raise Conflicto("Esta carga ya se está aplicando.", Codigos.TAREA_EN_CURSO)
+    if carga.estado == dominio.POR_CORREGIR:
+        raise Conflicto(
+            "La carga tiene observaciones abiertas. Resuélvelas antes de aplicarla.",
+            Codigos.OBSERVACIONES_ABIERTAS,
+        )
     if carga.estado != dominio.LISTA:
         raise Conflicto(
-            f"La carga no está lista para aplicarse: está {carga.estado}. "
-            "Resuelve las observaciones abiertas primero.",
-            Codigos.OBSERVACIONES_ABIERTAS,
+            f"La carga no puede aplicarse porque está en estado «{carga.estado}».",
+            Codigos.CAMBIO_CONCURRENTE,
+        )
+    if servicio.estado_periodo_de_carga(db, carga) == "aprobado":
+        raise Conflicto(
+            "El periodo de esta carga ya está aprobado y no admite cambios.",
+            Codigos.PERIODO_APROBADO,
         )
     dominio.exigir_transicion(carga.tipo, carga.estado, dominio.APLICANDO)
     carga.estado = dominio.APLICANDO

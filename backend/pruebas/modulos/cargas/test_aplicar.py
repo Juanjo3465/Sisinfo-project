@@ -516,14 +516,15 @@ def test_aplicar_carga_al_fallar_definitivo_vuelve_a_lista_y_deja_bitacora(
 def test_aplicar_no_entrega_filas_descartadas(cliente, fabrica_sesion_pruebas, operador, lector):
     from sgda.modulos.cargas.modelos import ObservacionCarga
 
-    creada = servicio.crear_carga(
-        fabrica_sesion_pruebas(),
-        operador,
-        tipo="convenios",
-        nombre_archivo="c.csv",
-        flujo=io.BytesIO(csv_de([("101", "NORMAL"), ("102", "MAL")])),
-        campos_crudos={"mes": "2026-11", "modo": "reemplazar"},
-    )
+    with fabrica_sesion_pruebas() as db:
+        creada = servicio.crear_carga(
+            db,
+            operador,
+            tipo="convenios",
+            nombre_archivo="c.csv",
+            flujo=io.BytesIO(csv_de([("101", "NORMAL"), ("102", "MAL")])),
+            campos_crudos={"mes": "2026-11", "modo": "reemplazar"},
+        )
     assert trabajos.procesar_uno(YO, None)
     carga_id = creada.carga_id
 
@@ -536,13 +537,62 @@ def test_aplicar_no_entrega_filas_descartadas(cliente, fabrica_sesion_pruebas, o
         obs.tipo = "ya_registrado"
         obs_id = obs.id
 
-    r = cliente(operador).post(
+    r = cliente(operador).patch(
         f"/api/v1/cargas/{carga_id}/observaciones/{obs_id}",
         json={"accion": "aceptar", "nota": "ya existía"},
-        headers={"Idempotency-Key": "cccccccc-0000-0000-0000-000000000099"},
     )
     assert r.status_code == 200
 
     _aplicar_y_correr(cliente(operador), fabrica_sesion_pruebas, carga_id)
     assert len(lector.lotes) == 1
     assert [f.datos["cama"] for f in lector.lotes[0]] == ["101"]
+
+
+def test_aplicar_carga_ya_incluida_da_409_cambio_concurrente(
+    cliente, fabrica_sesion_pruebas, operador
+):
+    carga_id = _lista(fabrica_sesion_pruebas, operador)
+    _aplicar_y_correr(cliente(operador), fabrica_sesion_pruebas, carga_id)
+    assert _cargar(fabrica_sesion_pruebas, carga_id).estado == "incluida"
+
+    r = _aplicar(cliente(operador), carga_id, 77)
+    assert r.status_code == 409
+    assert _error(r) == "cambio_concurrente"
+
+
+def test_aplicar_con_periodo_aprobado_da_409(
+    cliente, fabrica_sesion_pruebas, operador, monkeypatch
+):
+    carga_id = _lista(fabrica_sesion_pruebas, operador)
+    with fabrica_sesion_pruebas() as db, db.begin():
+        carga = db.get(Carga, carga_id)
+        carga.periodo_id = 5
+    monkeypatch.setattr(
+        servicio,
+        "_resolutores",
+        {"periodo": lambda db, ids: {5: {"nombre": "2026-11", "estado": "aprobado"}}},
+    )
+
+    r = _aplicar(cliente(operador), carga_id, 78)
+    assert r.status_code == 409
+    assert _error(r) == "periodo_aprobado"
+
+
+def test_datos_tardios_solo_se_publica_si_periodo_sigue_en_revision(
+    cliente, fabrica_sesion_pruebas, operador, monkeypatch
+):
+    carga_id = _lista(fabrica_sesion_pruebas, operador)
+    with fabrica_sesion_pruebas() as db, db.begin():
+        carga = db.get(Carga, carga_id)
+        carga.tardia = True
+        carga.periodo_id = 9
+    monkeypatch.setattr(
+        servicio,
+        "_resolutores",
+        {"periodo": lambda db, ids: {9: {"nombre": "2026-11", "estado": "abierto"}}},
+    )
+
+    _aplicar_y_correr(cliente(operador), fabrica_sesion_pruebas, carga_id)
+    nombres = [nombre for nombre, _ in _eventos(fabrica_sesion_pruebas)]
+    assert "carga_aplicada" in nombres
+    assert "datos_tardios_incluidos" not in nombres

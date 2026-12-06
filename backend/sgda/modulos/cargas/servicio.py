@@ -385,6 +385,23 @@ def _resolver(db: Session, clase: str, ids: set[int | None]) -> dict[int, dict[s
     return _resolutores[clase](db, limpios)
 
 
+def estado_periodo_de_carga(db: Session, carga: Any) -> str | None:
+    """Estado actual del periodo de `carga` (`abierto`, `en_revision`, `aprobado`),
+    consultando el resolutor de `periodo` o el verificador de periodo."""
+    if carga.periodo_id is not None and "periodo" in _resolutores:
+        info = _resolutores["periodo"](db, [carga.periodo_id]).get(carga.periodo_id)
+        if info is not None and "estado" in info:
+            return str(info["estado"])
+    if _verificador_periodo is not None:
+        campos = dominio.campos_desde_json(carga.campos or {})
+        referencia = carga.fecha_servicio or campos.get("fecha_servicio") or campos.get("mes")
+        if referencia is not None:
+            periodo = _verificador_periodo(db, referencia)
+            if periodo is not None:
+                return periodo.estado
+    return None
+
+
 def _alcance(usuario: UsuarioActual) -> dominio.Alcance | None:
     """`None` = ve todas (`cargas.consultar_todas`); si no, los tipos que puede subir.
     Sin `cargas.consultar` es 403."""

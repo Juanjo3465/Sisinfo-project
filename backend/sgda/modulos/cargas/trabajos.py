@@ -326,6 +326,11 @@ def _terminar_aplicacion(db: Session, carga_id: int, detalle: dict[str, int]) ->
         if carga.periodo_id is not None:
             datos["periodo_id"] = carga.periodo_id
         eventos.publicar(db, eventos.Evento.CARGA_APLICADA, {**datos, "tardia": carga.tardia})
-        if carga.tardia and carga.periodo_id is not None:
+        estado_periodo = servicio.estado_periodo_de_carga(db, carga)
+        if (
+            carga.tardia
+            and carga.periodo_id is not None
+            and (estado_periodo is None or estado_periodo == "en_revision")
+        ):
             eventos.publicar(db, eventos.Evento.DATOS_TARDIOS_INCLUIDOS, datos)
     return {"estado": dominio.INCLUIDA, **detalle}
