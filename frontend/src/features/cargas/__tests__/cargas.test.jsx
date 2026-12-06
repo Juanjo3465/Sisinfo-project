@@ -432,7 +432,8 @@ describe('PanelRevisarCarga (T8)', () => {
     await waitFor(() => expect(alDescartada).toHaveBeenCalledTimes(1));
     expect(
       await screen.findByText('Carga descartada', {
-      selector: 'span',}) 
+        selector: 'span',
+      })
     ).toBeInTheDocument();
   });
 

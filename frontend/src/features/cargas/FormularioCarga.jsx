@@ -36,10 +36,17 @@ const VALORES_INICIALES = {
  * Formulario de subida de una carga, común a todos los roles que cargan archivos.
  * - `tipo`: uno de `TIPOS_CARGA`; define los campos que se piden.
  * - `franjas`: `[{ id, nombre }]` para los tipos que piden franja.
+ * - `subtipos`: opciones de contingencia que puede subir quien usa la pantalla.
  * - `alTerminar(carga)`: la carga quedó `por_corregir` o `lista`; la pantalla lleva a revisarla.
  * - `alCancelar`: botón Cancelar (se oculta si no se pasa).
  */
-export function FormularioCarga({ tipo, franjas = [], alTerminar, alCancelar }) {
+export function FormularioCarga({
+  tipo,
+  franjas = [],
+  subtipos = SUBTIPOS_CONTINGENCIA,
+  alTerminar,
+  alCancelar,
+}) {
   const config = TIPOS_CARGA[tipo];
   const { notificar } = useNotificaciones();
   const { clave, renovar } = useClaveIdempotencia();
@@ -142,7 +149,7 @@ export function FormularioCarga({ tipo, franjas = [], alTerminar, alCancelar }) 
         <Selector
           etiqueta="Tipo de contingencia"
           valor={valores.subtipo}
-          opciones={SUBTIPOS_CONTINGENCIA}
+          opciones={subtipos}
           alCambiar={cambiar('subtipo')}
           mensajeError={error('subtipo')}
           deshabilitado={ocupado}
