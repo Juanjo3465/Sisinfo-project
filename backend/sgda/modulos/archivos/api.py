@@ -26,8 +26,13 @@ def descargar(
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> StreamingResponse:
-    info = servicio.obtener_para_descarga(db, archivo_id, usuario)
+    info = servicio.verificar_descarga(db, archivo_id, usuario)
     flujo = servicio.flujo_para_descarga(info)
+    try:
+        servicio.registrar_descarga(db, usuario, info)
+    except BaseException:
+        flujo.close()  # type: ignore[attr-defined]
+        raise
     return StreamingResponse(
         flujo,
         media_type=info.tipo_mime,

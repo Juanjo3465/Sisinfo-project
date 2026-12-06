@@ -34,26 +34,23 @@ def depurar_exportaciones(ahora: datetime) -> None:
     momento = ahora.astimezone(UTC).replace(tzinfo=None) if ahora.tzinfo else ahora
     desde = momento - VENTANA_REPROCESO
     borrados = 0
-    compartidos = 0
     fallos = 0
     ultimo_error: Exception | None = None
 
     with FabricaSesion() as db:
-        hashes = repositorio.hashes_vencidos(db, ahora=momento, desde=desde, limite=LOTE)
-        for sha256 in hashes:
-            if repositorio.hay_otra_referencia_vigente(db, sha256, momento):
-                compartidos += 1
-                continue
-            try:
-                almacenamiento.almacen().eliminar_objeto(sha256.hex())
-                borrados += 1
-            except almacenamiento.AlmacenamientoNoDisponible as error:
-                fallos += 1
-                ultimo_error = error
+        hashes = repositorio.hashes_depurables(db, ahora=momento, desde=desde, limite=LOTE)
+
+    for sha256 in hashes:
+        try:
+            almacenamiento.almacen().eliminar_objeto(sha256.hex())
+            borrados += 1
+        except almacenamiento.AlmacenamientoNoDisponible as error:
+            fallos += 1
+            ultimo_error = error
 
     _log.info(
         "depuración de exportaciones",
-        extra={"borrados": borrados, "compartidos": compartidos, "fallos": fallos},
+        extra={"borrados": borrados, "fallos": fallos},
     )
     if ultimo_error is not None:
         raise ultimo_error

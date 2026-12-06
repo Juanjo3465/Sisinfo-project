@@ -138,3 +138,4 @@ def test_objeto_ausente_da_503(cliente, fabrica_sesion_pruebas, almacen_s3, dos_
     _como(app, quien_sube)
 
     assert http.get(f"/api/v1/archivos/{info.id}").status_code == 503
+    assert "descargar" not in _acciones(fabrica_sesion_pruebas)

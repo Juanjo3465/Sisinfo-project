@@ -41,6 +41,12 @@ from sgda.core.seguridad import PERMISO_NEGADO, UsuarioActual, notificar_evento_
 from sgda.core.tiempo import ahora_utc
 from sgda.modulos.archivos import almacenamiento, repositorio, validacion
 from sgda.modulos.archivos.almacenamiento import AlmacenamientoNoDisponible, ObjetoNoEncontrado
+from sgda.modulos.archivos.excel import (
+    FormulaSinValorCacheado,
+    leer_celdas_excel,
+    leer_celdas_xls,
+    leer_celdas_xlsx,
+)
 from sgda.modulos.archivos.modelos import Archivo
 
 CLASE_CARGA = "carga"
@@ -213,6 +219,35 @@ def registrar_filas(db: Session, archivo_id: int, filas: int) -> None:
     repositorio.actualizar_filas(db, archivo_id, filas)
 
 
+def verificar_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) -> InfoArchivo:
+    """Valida existencia, vigencia y permiso de descarga para `GET /archivos/{id}` [LT 10].
+
+    Lanza 404 si no existe o ya venció, y 403 (con evento de seguridad) si el usuario
+    no tiene permiso. No registra en bitácora; el llamador debe abrir primero el flujo
+    en S3 y luego llamar a `registrar_descarga` para no dejar trazas si S3 falla.
+    """
+    info = obtener_info(db, archivo_id)
+    if info.expira_en is not None and info.expira_en <= _como_utc_sin_zona(ahora_utc()):
+        raise NoEncontrado("El archivo ya venció y no está disponible.")
+    if not _puede_descargar(db, usuario, info):
+        notificar_evento_seguridad(usuario, PERMISO_NEGADO)
+        raise SinPermiso()
+    return info
+
+
+@caso_de_uso
+def registrar_descarga(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> None:
+    """Registra la descarga en bitácora (acción `descargar`) en su propia transacción."""
+    bitacora.registrar(
+        db,
+        usuario,
+        ACCION_DESCARGAR,
+        tabla="archivo",
+        registro_id=info.id,
+        despues={"clase": info.clase, "tipo": info.tipo, "tamano_bytes": info.tamano_bytes},
+    )
+
+
 @caso_de_uso
 def obtener_para_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) -> InfoArchivo:
     """Paso previo de `GET /archivos/{id}` [LT 10]: 404 si no existe o ya venció, 403
@@ -222,20 +257,8 @@ def obtener_para_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) 
     Un archivo vencido (exportación pasada de su `expira_en`) da 404 aunque el objeto
     todavía no se haya depurado, y se comprueba antes del permiso: quien no puede ver
     el archivo no se entera de que existió."""
-    info = obtener_info(db, archivo_id)
-    if info.expira_en is not None and info.expira_en <= _como_utc_sin_zona(ahora_utc()):
-        raise NoEncontrado("El archivo ya venció y no está disponible.")
-    if not _puede_descargar(db, usuario, info):
-        notificar_evento_seguridad(usuario, PERMISO_NEGADO)
-        raise SinPermiso()
-    bitacora.registrar(
-        db,
-        usuario,
-        ACCION_DESCARGAR,
-        tabla="archivo",
-        registro_id=info.id,
-        despues={"clase": info.clase, "tipo": info.tipo, "tamano_bytes": info.tamano_bytes},
-    )
+    info = verificar_descarga(db, archivo_id, usuario)
+    registrar_descarga(db, usuario, info)
     return info
 
 
@@ -286,14 +309,20 @@ __all__ = [
     "VIGENCIA_EXPORTACION",
     "AlmacenamientoNoDisponible",
     "ContenidoArchivo",
+    "FormulaSinValorCacheado",
     "InfoArchivo",
     "abrir_archivo",
     "flujo_para_descarga",
     "guardar_archivo",
     "ids_por_nombre",
+    "leer_celdas_excel",
+    "leer_celdas_xls",
+    "leer_celdas_xlsx",
     "obtener_info",
     "obtener_infos",
     "obtener_para_descarga",
+    "registrar_descarga",
     "registrar_filas",
     "registrar_verificador_acceso",
+    "verificar_descarga",
 ]

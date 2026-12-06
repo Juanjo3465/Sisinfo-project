@@ -28,6 +28,7 @@ from dataclasses import dataclass
 from typing import BinaryIO
 from urllib.parse import quote
 
+import openpyxl
 import xlrd
 
 TAMANO_MAXIMO_MB = 20
@@ -52,6 +53,7 @@ _FIRMA_ZIP = b"PK\x03\x04"
 # Controles que no aparecen en un texto delimitado (se permiten \t, \n y \r).
 _CONTROL_BINARIO = re.compile(rb"[\x00-\x08\x0b\x0c\x0e-\x1f]")
 _SEPARADORES_CSV = (",", ";", "\t", "|")
+_PREFIJOS_HTML_XML = ("<!doctype", "<html", "<svg", "<?xml", "<script")
 
 
 class ArchivoNoValido(Exception):
@@ -149,6 +151,16 @@ def _revisar_xlsx(copia: BinaryIO) -> None:
     if descomprimido > DESCOMPRIMIDO_MAXIMO_BYTES:
         raise ArchivoNoValido("El archivo Excel es demasiado grande al descomprimirlo.")
 
+    copia.seek(0)
+    libro = None
+    try:
+        libro = openpyxl.load_workbook(copia, read_only=True, data_only=True)
+    except Exception as error:
+        raise ArchivoNoValido(mensaje) from error
+    finally:
+        if libro is not None:
+            libro.close()
+
 
 def _revisar_csv(copia: BinaryIO) -> None:
     mensaje = "El archivo no es un CSV válido."
@@ -156,12 +168,20 @@ def _revisar_csv(copia: BinaryIO) -> None:
     muestra = copia.read(_MUESTRA_CSV)
     if _CONTROL_BINARIO.search(muestra):
         raise ArchivoNoValido(mensaje)
+    while True:
+        bloque = copia.read(_BLOQUE)
+        if not bloque:
+            break
+        if b"\x00" in bloque:
+            raise ArchivoNoValido(mensaje)
     # Decodificador incremental: un carácter UTF-8 partido justo al final de la muestra
     # no cuenta como error. Si no es UTF-8 válido se acepta como Latin-1 (siempre decodifica).
     try:
         texto = codecs.getincrementaldecoder("utf-8-sig")().decode(muestra, final=False)
     except UnicodeDecodeError:
         texto = muestra.decode("latin-1")
+    if texto.lstrip().lower().startswith(_PREFIJOS_HTML_XML):
+        raise ArchivoNoValido(mensaje)
     primera = next((linea for linea in texto.splitlines() if linea.strip()), "")
     if not any(separador in primera for separador in _SEPARADORES_CSV):
         raise ArchivoNoValido(

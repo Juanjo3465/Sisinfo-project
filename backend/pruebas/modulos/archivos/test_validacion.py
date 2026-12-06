@@ -148,6 +148,39 @@ def test_csv_con_bytes_nulos_se_rechaza():
         _validar(b"a,b\n1,\x002\n")
 
 
+def test_csv_con_bytes_nulos_despues_de_muestra_se_rechaza():
+    contenido = b"a,b\n" + (b"1,2\n" * 20_000) + b"1,\x002\n"
+    assert len(contenido) > validacion._MUESTRA_CSV
+    with pytest.raises(ArchivoNoValido):
+        _validar(contenido)
+
+
+@pytest.mark.parametrize(
+    "contenido",
+    [
+        pytest.param(b"<!DOCTYPE html><html><body>a,b</body></html>", id="doctype"),
+        pytest.param(b"  <html><body>a,b</body></html>", id="html"),
+        pytest.param(b"<svg xmlns='http://www.w3.org/2000/svg'>a,b</svg>", id="svg"),
+        pytest.param(b'<?xml version="1.0"?><root>a,b</root>', id="xml"),
+        pytest.param(b"\xef\xbb\xbf<script>alert(1),2</script>", id="script-con-bom"),
+    ],
+)
+def test_csv_con_cabecera_html_o_xml_se_rechaza(contenido):
+    with pytest.raises(ArchivoNoValido):
+        _validar(contenido)
+
+
+def test_xlsx_con_xml_mal_formado_se_rechaza():
+    mal_formado = _zip(
+        **{
+            "[Content_Types].xml": b"<Types/>",
+            "xl__workbook.xml": b"<workbook><sin-cerrar></workbook>",
+        }
+    )
+    with pytest.raises(ArchivoNoValido):
+        _validar(mal_formado)
+
+
 def test_texto_sin_columnas_se_rechaza():
     with pytest.raises(ArchivoNoValido, match="separadas"):
         _validar(b"esto es solo un texto sin columnas\nni separadores\n")
