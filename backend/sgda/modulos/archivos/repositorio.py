@@ -45,6 +45,14 @@ def obtener(db: Session, archivo_id: int) -> Archivo | None:
     return db.get(Archivo, archivo_id)
 
 
+def actualizar_filas(db: Session, archivo_id: int, filas: int) -> None:
+    """Guarda cuántas filas tiene el archivo (lo sabe quien lo lee, después de subirlo)."""
+    archivo = db.get(Archivo, archivo_id)
+    if archivo is not None:
+        archivo.filas = filas
+        db.flush()
+
+
 def hashes_vencidos(db: Session, *, ahora: datetime, desde: datetime, limite: int) -> list[bytes]:
     """SHA-256 distintos de exportaciones cuyo `expira_en` cayó en `[desde, ahora)`,
     las más recientes primero. Solo lectura: las filas no se borran (RNF-07)."""

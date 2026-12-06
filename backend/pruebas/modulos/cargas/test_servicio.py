@@ -25,6 +25,9 @@ class LectorDePrueba:
     def permiso_cargar(self, subtipo):
         return "convenios.cargar"
 
+    def validar_campos(self, db, campos):
+        return {}
+
     def leer(self, flujo, tipo_archivo):
         return servicio.Lectura(filas=[])
 
@@ -87,6 +90,11 @@ def test_solo_contingencia_tiene_subtipos():
     servicio.registrar_lector(LectorDePrueba("contingencia", subtipos=("pc01", "pc02", "pc03")))
 
 
+def test_campo_de_formulario_desconocido_es_error():
+    with pytest.raises(ValueError, match="desconocidos"):
+        servicio.registrar_lector(LectorDePrueba(campos=("mes", "color")))
+
+
 def test_campos_requeridos_repetidos_es_error():
     with pytest.raises(ValueError, match="repite"):
         servicio.registrar_lector(LectorDePrueba(campos=("mes", "mes")))
@@ -109,8 +117,8 @@ def test_gancho_opcional_de_correccion_se_detecta():
 
 
 def test_verificador_de_periodo_se_registra_una_vez():
-    servicio.registrar_verificador_periodo(lambda db, fecha: "en_revision")
-    assert servicio.estado_del_periodo(None, date(2026, 5, 1)) == "en_revision"
+    servicio.registrar_verificador_periodo(lambda db, fecha: servicio.PeriodoInfo(7, "en_revision"))
+    assert servicio.periodo_de(None, date(2026, 5, 1)) == servicio.PeriodoInfo(7, "en_revision")
     with pytest.raises(ValueError, match="periodo"):
         servicio.registrar_verificador_periodo(lambda db, fecha: None)
 
@@ -126,7 +134,7 @@ def test_verificador_de_corte_se_registra_una_vez():
 
 def test_sin_verificadores_registrados_falla_fuerte():
     with pytest.raises(RuntimeError, match="periodo"):
-        servicio.estado_del_periodo(None, date(2026, 5, 1))
+        servicio.periodo_de(None, date(2026, 5, 1))
     with pytest.raises(RuntimeError, match="corte"):
         servicio.corte_pasado(None, date(2026, 5, 1), 1, datetime(2026, 5, 1))
 

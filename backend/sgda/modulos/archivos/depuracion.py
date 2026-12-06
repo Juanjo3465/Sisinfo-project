@@ -19,7 +19,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from sgda.core.db import FabricaSesion
-from sgda.modulos.archivos import repositorio, s3
+from sgda.modulos.archivos import almacenamiento, repositorio
 
 _log = logging.getLogger("sgda.archivos")
 
@@ -45,9 +45,9 @@ def depurar_exportaciones(ahora: datetime) -> None:
                 compartidos += 1
                 continue
             try:
-                s3.eliminar_objeto(sha256.hex())
+                almacenamiento.almacen().eliminar_objeto(sha256.hex())
                 borrados += 1
-            except s3.AlmacenamientoNoDisponible as error:
+            except almacenamiento.AlmacenamientoNoDisponible as error:
                 fallos += 1
                 ultimo_error = error
 

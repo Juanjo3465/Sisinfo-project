@@ -9,7 +9,8 @@ por estos ganchos.
 from __future__ import annotations
 
 from sgda.core import salud, tareas
-from sgda.modulos.archivos import depuracion, s3
+from sgda.modulos.archivos import almacenamiento, depuracion, s3
 
+almacenamiento.registrar_almacen(s3.ALMACEN)
 salud.registrar_chequeo_almacenamiento(s3.comprobar_bucket)
 tareas.registrar_gancho_exportaciones(depuracion.depurar_exportaciones)

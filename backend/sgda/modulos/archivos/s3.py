@@ -26,29 +26,11 @@ from botocore.client import Config
 from botocore.exceptions import BotoCoreError, ClientError
 
 from sgda.core.config import ajustes
-from sgda.core.errores import Codigos, ErrorDominio
+from sgda.modulos.archivos.almacenamiento import AlmacenamientoNoDisponible, ObjetoNoEncontrado
 
 _log = logging.getLogger("sgda.archivos")
 
 _CODIGOS_NO_ENCONTRADO = frozenset({"404", "NoSuchKey", "NotFound"})
-
-
-class AlmacenamientoNoDisponible(ErrorDominio):
-    """503: el almacenamiento no responde o no está configurado. No es un bug del
-    usuario: reintenta [API 1.9]."""
-
-    http = 503
-    codigo = Codigos.SERVICIO_NO_DISPONIBLE
-
-    def __init__(self, mensaje: str | None = None) -> None:
-        super().__init__(
-            mensaje
-            or "El almacenamiento de archivos no está disponible por el momento; intenta más tarde."
-        )
-
-
-class ObjetoNoEncontrado(Exception):
-    """La fila de `archivo` existe pero el objeto no está en S3 (inconsistencia)."""
 
 
 def _crear_cliente(conexion_s: int, lectura_s: int, intentos: int) -> Any:
@@ -194,3 +176,28 @@ def eliminar_objeto(sha256_hex: str) -> None:
         cliente.delete_object(Bucket=ajustes.s3_bucket, Key=sha256_hex)
     except (BotoCoreError, ClientError) as error:
         raise _fallo("eliminar", sha256_hex, error) from error
+
+
+class AlmacenS3:
+    """Adaptador de `almacenamiento.Almacen` sobre las funciones de este módulo. Cada
+    método busca la función al llamarla, así las pruebas pueden sustituirla."""
+
+    def comprobar_bucket(self) -> bool:
+        return comprobar_bucket()
+
+    def subir_objeto(
+        self, sha256_hex: str, flujo: BinaryIO, tamano: int, content_type: str
+    ) -> None:
+        subir_objeto(sha256_hex, flujo, tamano, content_type)
+
+    def descargar_a(self, sha256_hex: str, destino: BinaryIO) -> None:
+        descargar_a(sha256_hex, destino)
+
+    def iterar_objeto(self, sha256_hex: str, tamano_bloque: int = 64 * 1024) -> Iterator[bytes]:
+        return iterar_objeto(sha256_hex, tamano_bloque)
+
+    def eliminar_objeto(self, sha256_hex: str) -> None:
+        eliminar_objeto(sha256_hex)
+
+
+ALMACEN = AlmacenS3()

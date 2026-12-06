@@ -51,6 +51,13 @@ SUBTIPOS_CONTINGENCIA = ("pc01", "pc02", "pc03")  # [API 5]: dietas, envíos, co
 
 TIPOS_ARCHIVO = ("xls", "xlsx", "csv")
 
+MAX_FILAS = 5000  # [API 5]: más filas que esto y la carga se rechaza
+
+# Campos del formulario de `POST /cargas` que un lector puede pedir en `campos_requeridos`
+# [API 5, tabla de tipos]. `tipo` y `archivo` van siempre.
+CAMPOS_CONOCIDOS = ("fecha_servicio", "franja_id", "mes", "modo", "subtipo", "motivo")
+MODOS_CONVENIOS = ("novedades", "reemplazar")
+
 
 def se_aplica(tipo: str) -> bool:
     """¿La carga de este tipo pasa por `/aplicar`?"""
@@ -260,6 +267,14 @@ class ResultadoFila:
 
 
 @dataclass(frozen=True)
+class PeriodoInfo:
+    """Lo que `parametros` responde al verificador de periodo [decisión D1]."""
+
+    id: int
+    estado: str  # 'abierto' | 'cerrando' | 'en_revision' | 'aprobado' [MD 5]
+
+
+@dataclass(frozen=True)
 class ContextoCarga:
     """Datos de la carga que el lector necesita para validar y aplicar."""
 
@@ -331,6 +346,13 @@ class Lector(Protocol):
         """Código del permiso que exige subir, revisar y aplicar este tipo [decisión D3]."""
         ...
 
+    def validar_campos(self, db: Session, campos: Mapping[str, Any]) -> Mapping[str, str]:
+        """Revisa los campos del formulario que solo el dueño puede juzgar (p. ej. que la
+        franja exista y sea «normal»). `campos` ya viene con sus tipos (`fecha_servicio`
+        como `date`, `franja_id` como `int`, `mes` como `date` del día 1). Devuelve
+        `{campo: mensaje}`; vacío si todo está bien."""
+        ...
+
     def leer(self, flujo: BinaryIO, tipo_archivo: str) -> Lectura:
         """Interpreta el archivo (`tipo_archivo`: `xls`, `xlsx` o `csv`, ya validado por
         contenido). Lanza `ArchivoIlegible` si no corresponde al formato. Las celdas con
@@ -375,5 +397,31 @@ def validar_declaracion(lector: object) -> None:
             raise ValueError(f"Subtipos de contingencia desconocidos: {sorted(invalidos)}")
     elif subtipos:
         raise ValueError(f"Solo `contingencia` tiene subtipos, no {lector.tipo!r}.")
-    if len(set(lector.campos_requeridos)) != len(tuple(lector.campos_requeridos)):
+    campos = tuple(lector.campos_requeridos)
+    if len(set(campos)) != len(campos):
         raise ValueError("`campos_requeridos` repite un campo.")
+    desconocidos_campos = set(campos) - set(CAMPOS_CONOCIDOS)
+    if desconocidos_campos:
+        raise ValueError(f"Campos de formulario desconocidos: {sorted(desconocidos_campos)}")
+
+
+# --- Campos del formulario [API 5] ----------------------------------------------
+
+_CAMPOS_FECHA = ("fecha_servicio", "mes")
+
+
+def campos_a_json(campos: Mapping[str, Any]) -> dict[str, Any]:
+    """Pasa los campos ya tipados (fechas como `date`) a valores JSON para guardarlos en
+    el `datos` del trabajo."""
+    return {
+        nombre: valor.isoformat() if isinstance(valor, date) else valor
+        for nombre, valor in campos.items()
+    }
+
+
+def campos_desde_json(datos: Mapping[str, Any]) -> dict[str, Any]:
+    """Inverso de `campos_a_json`."""
+    return {
+        nombre: date.fromisoformat(valor) if nombre in _CAMPOS_FECHA and valor else valor
+        for nombre, valor in datos.items()
+    }

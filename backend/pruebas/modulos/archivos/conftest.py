@@ -26,7 +26,7 @@ from botocore.exceptions import ClientError
 from sgda.core.config import ajustes
 from sgda.core.seguridad import UsuarioActual
 from sgda.modulos.acceso.modelos import Rol, Usuario
-from sgda.modulos.archivos import s3
+from sgda.modulos.archivos import almacenamiento, s3
 
 
 @pytest.fixture
@@ -45,6 +45,7 @@ def almacen_s3(monkeypatch):
     monkeypatch.setattr(ajustes, "s3_secret_key", secreto)
     monkeypatch.setattr(ajustes, "s3_bucket", bucket)
     s3.reiniciar_cliente()
+    monkeypatch.setattr(almacenamiento, "_almacen", s3.ALMACEN)
 
     cliente = boto3.client(
         "s3",
