@@ -29,19 +29,21 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, BinaryIO
 
 from sqlalchemy.orm import Session
 
 from sgda.core import bitacora, trabajos
 from sgda.core.db import caso_de_uso
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, ErrorDominio
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, ErrorDominio, NoEncontrado
 from sgda.core.modelos import Trabajo
+from sgda.core.paginacion import Pagina, paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ahora_utc
+from sgda.core.tiempo import ZONA_LOCAL, ahora_utc
+from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.archivos import servicio as archivos
-from sgda.modulos.cargas import dominio, repositorio
+from sgda.modulos.cargas import dominio, esquemas, repositorio
 from sgda.modulos.cargas.dominio import (
     ESTADOS,
     TIPOS,
@@ -322,11 +324,227 @@ def crear_carga(
     return CargaCreada(carga_id=carga.id, trabajo=trabajo)
 
 
+# --- Consultas: `GET /cargas...` [API 5], [guía B2 T5] ----------------------------
+
+PERMISO_CONSULTAR = "cargas.consultar"
+PERMISO_CONSULTAR_TODAS = "cargas.consultar_todas"
+
+Resolutor = Callable[[Session, list[int]], dict[int, dict[str, Any]]]
+CLASES_RESOLUTOR = ("periodo", "franja", "seccion")
+_resolutores: dict[str, Resolutor] = {}
+
+
+def registrar_resolutor(clase: str, funcion: Resolutor) -> None:
+    """El dueño de periodos (`parametros`), franjas (`parametros`) o secciones
+    (`programacion`) dice cómo mostrar un id: `fn(db, ids) -> {id: {"nombre": ...}}`
+    (`periodo` también `estado`; `seccion` también `codigo`). `cargas` no puede leer
+    esas tablas. Sin resolutor, la respuesta lleva solo el `id`."""
+    if clase not in CLASES_RESOLUTOR:
+        raise ValueError(f"Clase de referencia desconocida: {clase!r}")
+    if clase in _resolutores:
+        raise ValueError(f"Ya hay un resolutor registrado para {clase!r}")
+    _resolutores[clase] = funcion
+
+
+def _resolver(db: Session, clase: str, ids: set[int | None]) -> dict[int, dict[str, Any]]:
+    limpios = sorted(i for i in ids if i is not None)
+    if not limpios or clase not in _resolutores:
+        return {}
+    return _resolutores[clase](db, limpios)
+
+
+def _z(instante: datetime | None) -> str | None:
+    """Instante UTC sin zona -> texto ISO con `Z` [API 1]."""
+    return None if instante is None else instante.isoformat() + "Z"
+
+
+def _alcance(usuario: UsuarioActual) -> dominio.Alcance | None:
+    """`None` = ve todas (`cargas.consultar_todas`); si no, los tipos que puede subir.
+    Sin `cargas.consultar` es 403."""
+    exigir_permiso(usuario, PERMISO_CONSULTAR)
+    if PERMISO_CONSULTAR_TODAS in usuario.permisos:
+        return None
+    return dominio.alcance_de(usuario.permisos, _lectores.values())
+
+
+def _visible(alcance: dominio.Alcance | None, tipo: str, subtipo: str | None) -> bool:
+    return alcance is None or dominio.en_alcance(alcance, tipo, subtipo)
+
+
+def _limites_utc(desde: date | None, hasta: date | None) -> tuple[datetime | None, datetime | None]:
+    """Rango de fechas **locales** -> `[inicio, fin)` en UTC sin zona, para comparar con
+    `cargada_en` sin perder el índice."""
+
+    def a_utc(dia: date) -> datetime:
+        local = datetime.combine(dia, time.min, tzinfo=ZONA_LOCAL)
+        return local.astimezone(UTC).replace(tzinfo=None)
+
+    return (
+        a_utc(desde) if desde else None,
+        a_utc(hasta + timedelta(days=1)) if hasta else None,
+    )
+
+
+def _items(db: Session, cargas: list[Any]) -> list[esquemas.CargaItem]:
+    archivo_de = repositorio.archivo_por_carga(db, [c.id for c in cargas])
+    infos = archivos.obtener_infos(db, archivo_de.values())
+    usuarios = acceso.nombres_de_usuarios(db, [c.cargada_por for c in cargas])
+    periodos = _resolver(db, "periodo", {c.periodo_id for c in cargas})
+    franjas = _resolver(db, "franja", {c.franja_id for c in cargas})
+    items = []
+    for c in cargas:
+        info = infos.get(archivo_de.get(c.id, 0))
+        items.append(
+            esquemas.CargaItem(
+                id=c.id,
+                tipo=c.tipo,
+                subtipo=c.subtipo,
+                estado=c.estado,
+                fecha_servicio=c.fecha_servicio,
+                franja=_ref(c.franja_id, franjas),
+                archivo=(
+                    esquemas.ArchivoRef(id=info.id, nombre=info.nombre_original, filas=info.filas)
+                    if info
+                    else None
+                ),
+                cargada_por=esquemas.Ref(id=c.cargada_por, nombre=usuarios.get(c.cargada_por)),
+                cargada_en=_z(c.cargada_en) or "",
+                tardia=c.tardia,
+                periodo=(
+                    esquemas.PeriodoRef(id=c.periodo_id, **periodos.get(c.periodo_id, {}))
+                    if c.periodo_id is not None
+                    else None
+                ),
+                filas_leidas=c.filas_leidas,
+                filas_validas=c.filas_validas,
+                filas_con_error=c.filas_con_error,
+                filas_novedad=c.filas_novedad,
+                mensaje_rechazo=c.mensaje_rechazo,
+            )
+        )
+    return items
+
+
+def _ref(id_: int | None, resueltos: dict[int, dict[str, Any]]) -> esquemas.Ref | None:
+    if id_ is None:
+        return None
+    return esquemas.Ref(id=id_, nombre=resueltos.get(id_, {}).get("nombre"))
+
+
+def listar_cargas(
+    db: Session, usuario: UsuarioActual, filtros: esquemas.FiltrosCargas
+) -> Pagina[esquemas.CargaItem]:
+    """`GET /cargas`: historial paginado, lo más reciente primero. Cada persona ve solo
+    los tipos de su alcance (`cargas.consultar_todas` ve todos)."""
+    alcance = _alcance(usuario)
+    desde_utc, hasta_utc = _limites_utc(filtros.desde, filtros.hasta)
+    por_q: set[int] | None = None
+    usuarios_q: set[int] | None = None
+    if filtros.q:
+        por_q = repositorio.cargas_de_archivos(db, archivos.ids_por_nombre(db, filtros.q))
+        usuarios_q = set(acceso.ids_de_usuarios_por_nombre(db, filtros.q))
+    consulta = repositorio.consulta_cargas(
+        alcance=alcance,
+        tipo=filtros.tipo,
+        estado=filtros.estado,
+        periodo_id=filtros.periodo_id,
+        fecha_servicio=filtros.fecha_servicio,
+        franja_id=filtros.franja_id,
+        tardia=filtros.tardia,
+        desde_utc=desde_utc,
+        hasta_utc=hasta_utc,
+        carga_ids_por_q=por_q,
+        cargada_por_ids=usuarios_q,
+    )
+    pagina = paginar(db, consulta, filtros)
+    return Pagina[esquemas.CargaItem](
+        elementos=_items(db, pagina.elementos),
+        total=pagina.total,
+        pagina=pagina.pagina,
+        tamano=pagina.tamano,
+    )
+
+
+def _carga_visible(db: Session, usuario: UsuarioActual, carga_id: int) -> Any:
+    """La carga si existe **y** está en el alcance de la persona; si no, 404 (no se
+    revela que existe)."""
+    alcance = _alcance(usuario)
+    carga = repositorio.obtener(db, carga_id)
+    if carga is None or not _visible(alcance, carga.tipo, carga.subtipo):
+        raise NoEncontrado()
+    return carga
+
+
+def obtener_carga(db: Session, usuario: UsuarioActual, carga_id: int) -> esquemas.CargaDetalle:
+    """`GET /cargas/{id}`: la carga con archivo, secciones, periodo, contadores y el
+    `resumen` propio del tipo (lo arma su lector)."""
+    carga = _carga_visible(db, usuario, carga_id)
+    base = _items(db, [carga])[0]
+    secciones_ids = repositorio.secciones_del_alcance(db, carga_id)
+    resueltas = _resolver(db, "seccion", set(secciones_ids))
+    lector = _lectores.get(carga.tipo)
+    return esquemas.CargaDetalle(
+        **base.model_dump(),
+        motivo=carga.motivo,
+        generado_en=_z(carga.generado_en),
+        secciones=[esquemas.SeccionRef(id=i, **resueltas.get(i, {})) for i in secciones_ids],
+        resumen=dict(lector.resumen(db, carga_id)) if lector else {},
+    )
+
+
+def listar_observaciones(
+    db: Session,
+    usuario: UsuarioActual,
+    carga_id: int,
+    filtros: esquemas.FiltrosObservaciones,
+) -> Pagina[esquemas.ObservacionItem]:
+    """`GET /cargas/{id}/observaciones`: por fila y campo, en el orden del archivo."""
+    _carga_visible(db, usuario, carga_id)
+    consulta = repositorio.consulta_observaciones(carga_id, filtros.tipo, filtros.estado)
+    pagina = paginar(db, consulta, filtros)  # type: ignore[arg-type]  # mismos atributos
+    filas = repositorio.numeros_de_fila(db, [o.fila_carga_id for o in pagina.elementos])
+    nombres = acceso.nombres_de_usuarios(
+        db, [o.corregida_por for o in pagina.elementos if o.corregida_por is not None]
+    )
+    elementos = [
+        esquemas.ObservacionItem(
+            id=o.id,
+            fila=esquemas.FilaRef(id=o.fila_carga_id, numero_fila=filas[o.fila_carga_id]),
+            tipo=o.tipo,
+            campo=o.campo,
+            valor_archivo=o.valor_archivo,
+            que_corregir=o.que_corregir,
+            sugerencia=o.sugerencia,
+            guardar_equivalencia=o.guardar_equivalencia,
+            correccion=o.correccion,
+            nota=o.nota,
+            estado=o.estado,
+            bloquea=o.estado == "por_corregir" and o.tipo not in dominio.TIPOS_QUE_NO_BLOQUEAN,
+            corregida_por=(
+                esquemas.Ref(id=o.corregida_por, nombre=nombres.get(o.corregida_por))
+                if o.corregida_por is not None
+                else None
+            ),
+            corregida_en=_z(o.corregida_en),
+        )
+        for o in pagina.elementos
+    ]
+    return Pagina[esquemas.ObservacionItem](
+        elementos=elementos, total=pagina.total, pagina=pagina.pagina, tamano=pagina.tamano
+    )
+
+
 __all__ = [
     "CargaCreada",
+    "PERMISO_CONSULTAR",
+    "PERMISO_CONSULTAR_TODAS",
     "TRABAJO_VALIDAR",
     "crear_carga",
     "interpretar_campos",
+    "listar_cargas",
+    "listar_observaciones",
+    "obtener_carga",
+    "registrar_resolutor",
     "ESTADOS",
     "TIPOS",
     "TIPOS_CON_APLICAR",

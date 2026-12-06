@@ -10,10 +10,10 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import Select, and_, false, func, or_, select
 from sqlalchemy.orm import Session
 
-from sgda.modulos.cargas.dominio import TIPOS_QUE_NO_BLOQUEAN
+from sgda.modulos.cargas.dominio import TIPOS_QUE_NO_BLOQUEAN, Alcance
 from sgda.modulos.cargas.modelos import (
     Carga,
     CargaAlcance,
@@ -187,7 +187,113 @@ def agregar_alcance(db: Session, carga_id: int, secciones: Iterable[int]) -> Non
     db.flush()
 
 
+def consulta_cargas(
+    *,
+    alcance: Alcance | None,
+    tipo: str | None,
+    estado: str | None,
+    periodo_id: int | None,
+    fecha_servicio: date | None,
+    franja_id: int | None,
+    tardia: bool | None,
+    desde_utc: datetime | None,
+    hasta_utc: datetime | None,
+    carga_ids_por_q: set[int] | None,
+    cargada_por_ids: set[int] | None,
+) -> Select:
+    """Consulta del historial, ordenada: lo más reciente primero y `id` para desempatar
+    [API 1.5]. `alcance=None` ve todo; un `alcance` vacío no ve nada. `desde_utc` incluye
+    y `hasta_utc` excluye (rango semiabierto: usa el índice `(tipo, cargada_en)`).
+    `carga_ids_por_q` y `cargada_por_ids` se combinan con O (texto libre `q`)."""
+    consulta = select(Carga)
+    if alcance is not None:
+        if not alcance:
+            consulta = consulta.where(false())
+        else:
+            pares = [
+                and_(Carga.tipo == t, Carga.subtipo == s) if s is not None else Carga.tipo == t
+                for t, s in sorted(alcance, key=lambda par: (par[0], par[1] or ""))
+            ]
+            consulta = consulta.where(or_(*pares))
+    for columna, valor in (
+        (Carga.tipo, tipo),
+        (Carga.estado, estado),
+        (Carga.periodo_id, periodo_id),
+        (Carga.fecha_servicio, fecha_servicio),
+        (Carga.franja_id, franja_id),
+        (Carga.tardia, tardia),
+    ):
+        if valor is not None:
+            consulta = consulta.where(columna == valor)
+    if desde_utc is not None:
+        consulta = consulta.where(Carga.cargada_en >= desde_utc)
+    if hasta_utc is not None:
+        consulta = consulta.where(Carga.cargada_en < hasta_utc)
+    if carga_ids_por_q is not None or cargada_por_ids is not None:
+        opciones = []
+        if carga_ids_por_q:
+            opciones.append(Carga.id.in_(carga_ids_por_q))
+        if cargada_por_ids:
+            opciones.append(Carga.cargada_por.in_(cargada_por_ids))
+        consulta = consulta.where(or_(*opciones) if opciones else false())
+    return consulta.order_by(Carga.cargada_en.desc(), Carga.id.desc())
+
+
+def cargas_de_archivos(db: Session, archivo_ids: Iterable[int]) -> set[int]:
+    ids = set(archivo_ids)
+    if not ids:
+        return set()
+    return set(db.scalars(select(CargaArchivo.carga_id).where(CargaArchivo.archivo_id.in_(ids))))
+
+
+def archivo_por_carga(db: Session, carga_ids: Iterable[int]) -> dict[int, int]:
+    ids = set(carga_ids)
+    if not ids:
+        return {}
+    filas = db.execute(
+        select(CargaArchivo.carga_id, CargaArchivo.archivo_id).where(CargaArchivo.carga_id.in_(ids))
+    ).all()
+    return dict(filas)
+
+
+def secciones_del_alcance(db: Session, carga_id: int) -> list[int]:
+    return sorted(
+        db.scalars(select(CargaAlcance.seccion_id).where(CargaAlcance.carga_id == carga_id))
+    )
+
+
+def consulta_observaciones(carga_id: int, tipo: str | None, estado: str | None) -> Select:
+    """Observaciones de una carga por fila y campo. Entra por `fila_carga`
+    `(carga_id, estado, id)` y ordena por `numero_fila` (índice único `carga_numero`)."""
+    consulta = (
+        select(ObservacionCarga)
+        .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+        .where(FilaCarga.carga_id == carga_id)
+    )
+    if tipo is not None:
+        consulta = consulta.where(ObservacionCarga.tipo == tipo)
+    if estado is not None:
+        consulta = consulta.where(ObservacionCarga.estado == estado)
+    return consulta.order_by(FilaCarga.numero_fila, ObservacionCarga.id)
+
+
+def numeros_de_fila(db: Session, fila_ids: Iterable[int]) -> dict[int, int]:
+    ids = set(fila_ids)
+    if not ids:
+        return {}
+    filas = db.execute(
+        select(FilaCarga.id, FilaCarga.numero_fila).where(FilaCarga.id.in_(ids))
+    ).all()
+    return dict(filas)
+
+
 __all__ = [
+    "archivo_por_carga",
+    "cargas_de_archivos",
+    "consulta_cargas",
+    "consulta_observaciones",
+    "numeros_de_fila",
+    "secciones_del_alcance",
     "agregar_alcance",
     "archivo_id_de",
     "contar_observaciones_abiertas",

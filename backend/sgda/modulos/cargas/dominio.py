@@ -23,7 +23,7 @@ Qué hace cada pieza del lector
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from typing import TYPE_CHECKING, Any, BinaryIO, Protocol, runtime_checkable
@@ -425,3 +425,31 @@ def campos_desde_json(datos: Mapping[str, Any]) -> dict[str, Any]:
         nombre: date.fromisoformat(valor) if nombre in _CAMPOS_FECHA and valor else valor
         for nombre, valor in datos.items()
     }
+
+
+# --- Alcance de lectura por rol [API 5], [API 1.4] ------------------------------
+
+Alcance = frozenset[tuple[str, str | None]]
+"""Pares `(tipo, subtipo)` que una persona puede ver. `subtipo` es `None` en los tipos
+que no tienen subtipos (se ven completos)."""
+
+
+def alcance_de(permisos: Collection[str], lectores: Iterable[Lector]) -> Alcance:
+    """Tipos de carga que ve quien tiene `permisos`: los mismos que puede subir (el
+    permiso de cada lector, decisión D3). Así el contratista solo ve su contingencia
+    `pc02` sin escribir el nombre de ningún rol [LT 11.3]."""
+    resultado: set[tuple[str, str | None]] = set()
+    for lector in lectores:
+        if lector.subtipos:
+            resultado.update(
+                (lector.tipo, subtipo)
+                for subtipo in lector.subtipos
+                if lector.permiso_cargar(subtipo) in permisos
+            )
+        elif lector.permiso_cargar(None) in permisos:
+            resultado.add((lector.tipo, None))
+    return frozenset(resultado)
+
+
+def en_alcance(alcance: Alcance, tipo: str, subtipo: str | None) -> bool:
+    return (tipo, None) in alcance or (tipo, subtipo) in alcance

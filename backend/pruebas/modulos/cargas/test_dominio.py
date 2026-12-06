@@ -141,3 +141,61 @@ def test_fila_leida_empieza_en_1():
     assert dominio.FilaLeida(numero_fila=1, datos={}).seccion is None
     with pytest.raises(ValueError):
         dominio.FilaLeida(numero_fila=0, datos={})
+
+
+# --- Alcance de lectura [T5] ------------------------------------------------------
+
+
+class _Lector:
+    def __init__(self, tipo, permisos_por_subtipo=None, permiso=None, subtipos=()):
+        self.tipo = tipo
+        self.subtipos = subtipos
+        self._por_subtipo = permisos_por_subtipo or {}
+        self._permiso = permiso
+
+    def permiso_cargar(self, subtipo):
+        return self._por_subtipo.get(subtipo, self._permiso)
+
+
+LECTORES = [
+    _Lector("convenios", permiso="convenios.cargar"),
+    _Lector("biometrico", permiso="cargas.biometrico"),
+    _Lector(
+        "contingencia",
+        subtipos=("pc01", "pc02", "pc03"),
+        permisos_por_subtipo={
+            "pc01": "cargas.contingencia_hoteleria",
+            "pc02": "cargas.contingencia_envios",
+            "pc03": "cargas.contingencia_hoteleria",
+        },
+    ),
+]
+
+
+def test_el_alcance_son_los_tipos_que_el_rol_puede_subir():
+    docencia = dominio.alcance_de({"convenios.cargar"}, LECTORES)
+    assert docencia == {("convenios", None)}
+    hoteleria = dominio.alcance_de({"cargas.biometrico", "cargas.contingencia_hoteleria"}, LECTORES)
+    assert hoteleria == {("biometrico", None), ("contingencia", "pc01"), ("contingencia", "pc03")}
+
+
+def test_el_contratista_solo_ve_la_contingencia_pc02():
+    alcance = dominio.alcance_de({"cargas.contingencia_envios"}, LECTORES)
+    assert alcance == {("contingencia", "pc02")}
+    assert dominio.en_alcance(alcance, "contingencia", "pc02")
+    assert not dominio.en_alcance(alcance, "contingencia", "pc01")
+    assert not dominio.en_alcance(alcance, "convenios", None)
+
+
+def test_sin_permisos_el_alcance_es_vacio():
+    assert dominio.alcance_de(set(), LECTORES) == frozenset()
+
+
+def test_los_literales_de_los_esquemas_coinciden_con_el_dominio():
+    from typing import get_args
+
+    from sgda.modulos.cargas import esquemas
+
+    assert set(get_args(esquemas.TipoCarga)) == set(dominio.TIPOS)
+    assert set(get_args(esquemas.EstadoCarga)) == set(dominio.ESTADOS)
+    assert set(get_args(esquemas.TipoObservacion)) == set(dominio.TIPOS_OBSERVACION)
