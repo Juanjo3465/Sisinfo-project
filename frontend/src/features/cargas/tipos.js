@@ -125,3 +125,29 @@ export function cargaIdDeRecurso(recurso) {
   );
   return Number.isInteger(id) && id > 0 ? id : null;
 }
+
+// Permiso que da operar (cargar, corregir, aplicar) una carga: el mismo que el servidor
+// pide en `permiso_cargar` de su lector [D3].
+export function permisoDeCarga(tipo, subtipo) {
+  if (tipo === 'convenios') return 'convenios.cargar';
+  if (tipo === 'biometrico') return 'cargas.biometrico';
+  if (tipo === 'contingencia') {
+    return subtipo === 'pc02' ? 'cargas.contingencia_envios' : 'cargas.contingencia_hoteleria';
+  }
+  return 'programacion.cargar'; // listas de Dinámica y censo
+}
+
+// Tipos que ve cada rol en sus historiales y de dónde se abre su revisión.
+export const HISTORIAL_POR_ROL = {
+  nutricion: {
+    tipos: [
+      'dinamica_hospitalizacion',
+      'dinamica_urgencias',
+      'censo_hospitalizacion',
+      'censo_urgencias',
+    ],
+    rutaRevision: '/nutricion/cargas',
+  },
+  hoteleria: { tipos: Object.keys(TIPOS_CARGA), rutaRevision: '/hoteleria/cargas' },
+  docencia: { tipos: ['convenios'], rutaRevision: '/docencia/cargas' },
+};

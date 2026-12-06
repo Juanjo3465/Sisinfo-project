@@ -131,3 +131,17 @@ export function useAplicarCarga(cargaId) {
 export function descargarArchivo(archivoId, nombre = 'archivo') {
   return apiDescargar(`/archivos/${archivoId}`, nombre);
 }
+
+// Franjas para los formularios que las piden (`GET /franjas`, de Parámetros). Acepta una lista
+// o `{ elementos }`; devuelve `[{ id, nombre }]`.
+export function useFranjas() {
+  return useQuery({
+    queryKey: ['parametros', 'franjas', {}],
+    queryFn: () => api('/franjas'),
+    staleTime: 5 * 60_000,
+    select: (datos) => {
+      const lista = Array.isArray(datos) ? datos : (datos?.elementos ?? []);
+      return lista.map((f) => ({ id: f.id, nombre: f.nombre }));
+    },
+  });
+}
