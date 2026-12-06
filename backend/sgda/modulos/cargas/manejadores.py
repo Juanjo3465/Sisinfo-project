@@ -5,4 +5,10 @@ La web y el trabajador importan este archivo solos (`main._cargar_modulos`,
 
 from __future__ import annotations
 
-from sgda.modulos.cargas import trabajos  # noqa: F401 - registra @manejador("validar_carga")
+from sgda.modulos.archivos import servicio as archivos
+from sgda.modulos.cargas import (  # noqa: F401 - registra @manejador("validar_carga")
+    servicio,
+    trabajos,
+)
+
+archivos.registrar_verificador_acceso(archivos.CLASE_CARGA, servicio.puede_descargar_archivo_carga)

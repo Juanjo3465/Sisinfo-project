@@ -83,6 +83,8 @@ class ArchivoValidado:
 def validar_flujo(flujo: BinaryIO, *, tamano_maximo: int = TAMANO_MAXIMO_BYTES) -> ArchivoValidado:
     """Lee `flujo` por bloques (sin cargarlo entero en memoria), calcula su SHA-256 y
     comprueba tamaño y contenido. Lanza `ArchivoNoValido` si no cumple."""
+    if flujo.seekable():
+        flujo.seek(0)
     copia = tempfile.SpooledTemporaryFile(max_size=_MEMORIA_MAXIMA)  # noqa: SIM115
     try:
         huella = hashlib.sha256()

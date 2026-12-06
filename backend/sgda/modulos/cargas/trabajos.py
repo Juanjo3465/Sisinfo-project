@@ -85,18 +85,20 @@ def validar_carga(db: Session, trabajo: TrabajoTomado, yo: str) -> dict[str, Any
         archivo_id = repositorio.archivo_id_de(db, carga_id)
         if archivo_id is None:
             raise RuntimeError("La carga no tiene archivo.")
-        try:
-            contenido = archivos.abrir_archivo(db, archivo_id)
-        except archivos.AlmacenamientoNoDisponible:
-            raise  # S3 caído: se reintenta; no es culpa del archivo
-        tipo_archivo = contenido.info.tipo
+        info_archivo = archivos.obtener_info(db, archivo_id)
+        tipo_archivo = info_archivo.tipo
         contexto = _contexto(carga, campos, None)
+
+    try:
+        contenido = archivos.abrir_desde_info(info_archivo)
+    except archivos.AlmacenamientoNoDisponible:
+        raise  # S3 caído: se reintenta; no es culpa del archivo
 
     with contenido:
         try:
             lectura = lector.leer(contenido.flujo, tipo_archivo)
             filas = list(islice(lectura.filas, dominio.MAX_FILAS + 1))
-        except ArchivoIlegible as error:
+        except (ArchivoIlegible, archivos.FormulaSinValorCacheado) as error:
             return _rechazar(db, carga_id, error.mensaje)
         except Exception:  # noqa: BLE001 - un archivo roto que pasó la validación de formato
             _log.exception("el lector no pudo leer el archivo", extra={"carga": carga_id})

@@ -132,6 +132,79 @@ def _como_utc_sin_zona(instante: datetime) -> datetime:
     return instante.astimezone(UTC).replace(tzinfo=None)
 
 
+@dataclass(frozen=True)
+class ArchivoSubido:
+    """Metadatos de un archivo ya validado y subido a S3, listo para registrarse en BD."""
+
+    tipo: str
+    tipo_mime: str
+    tamano_bytes: int
+    sha256: bytes
+
+
+def subir_archivo_s3(flujo: BinaryIO) -> ArchivoSubido:
+    """Valida el contenido del flujo y lo sube a S3 sin tocar la base de datos.
+
+    Lanza `DatosInvalidos` (400, campo `archivo`) si el contenido no es válido o pesa
+    más de 20 MB, y `AlmacenamientoNoDisponible` (503) si S3 falla."""
+    try:
+        validado = validacion.validar_flujo(flujo)
+    except validacion.ArchivoNoValido as error:
+        raise DatosInvalidos({"archivo": error.mensaje}, error.mensaje) from error
+
+    try:
+        almacenamiento.almacen().subir_objeto(
+            validado.sha256_hex, validado.flujo, validado.tamano_bytes, validado.tipo_mime
+        )
+    finally:
+        validado.flujo.close()
+
+    return ArchivoSubido(
+        tipo=validado.tipo,
+        tipo_mime=validado.tipo_mime,
+        tamano_bytes=validado.tamano_bytes,
+        sha256=validado.sha256,
+    )
+
+
+def registrar_archivo_subido(
+    db: Session,
+    *,
+    nombre_original: str,
+    clase: str,
+    subido: ArchivoSubido,
+    subido_por: int,
+    expira_en: datetime | None = None,
+    filas: int | None = None,
+) -> InfoArchivo:
+    """Inserta en BD la fila de un archivo ya subido a S3 (dentro de la transacción del
+    llamador)."""
+    if clase not in CLASES:
+        raise ValueError(f"Clase de archivo desconocida: {clase!r}")
+
+    ahora = _como_utc_sin_zona(ahora_utc())
+    if expira_en is not None:
+        vence = _como_utc_sin_zona(expira_en)
+    elif clase == CLASE_EXPORTACION:
+        vence = ahora + VIGENCIA_EXPORTACION
+    else:
+        vence = None  # solo las exportaciones expiran [MD 5]
+
+    archivo = repositorio.crear(
+        db,
+        nombre_original=validacion.sanear_nombre(nombre_original),
+        clase=clase,
+        tipo_mime=subido.tipo_mime,
+        tamano_bytes=subido.tamano_bytes,
+        sha256=subido.sha256,
+        filas=filas,
+        subido_por=subido_por,
+        subido_en=ahora,
+        expira_en=vence,
+    )
+    return _info(archivo)
+
+
 def guardar_archivo(
     db: Session,
     *,
@@ -150,40 +223,16 @@ def guardar_archivo(
     """
     if clase not in CLASES:
         raise ValueError(f"Clase de archivo desconocida: {clase!r}")
-
-    try:
-        validado = validacion.validar_flujo(flujo)
-    except validacion.ArchivoNoValido as error:
-        raise DatosInvalidos({"archivo": error.mensaje}, error.mensaje) from error
-
-    try:
-        almacenamiento.almacen().subir_objeto(
-            validado.sha256_hex, validado.flujo, validado.tamano_bytes, validado.tipo_mime
-        )
-    finally:
-        validado.flujo.close()
-
-    ahora = _como_utc_sin_zona(ahora_utc())
-    if expira_en is not None:
-        vence = _como_utc_sin_zona(expira_en)
-    elif clase == CLASE_EXPORTACION:
-        vence = ahora + VIGENCIA_EXPORTACION
-    else:
-        vence = None  # solo las exportaciones expiran [MD 5]
-
-    archivo = repositorio.crear(
+    subido = subir_archivo_s3(flujo)
+    return registrar_archivo_subido(
         db,
-        nombre_original=validacion.sanear_nombre(nombre_original),
+        nombre_original=nombre_original,
         clase=clase,
-        tipo_mime=validado.tipo_mime,
-        tamano_bytes=validado.tamano_bytes,
-        sha256=validado.sha256,
-        filas=filas,
+        subido=subido,
         subido_por=subido_por,
-        subido_en=ahora,
-        expira_en=vence,
+        expira_en=expira_en,
+        filas=filas,
     )
-    return _info(archivo)
 
 
 def obtener_info(db: Session, archivo_id: int) -> InfoArchivo:
@@ -235,9 +284,7 @@ def verificar_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) -> 
     return info
 
 
-@caso_de_uso
-def registrar_descarga(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> None:
-    """Registra la descarga en bitácora (acción `descargar`) en su propia transacción."""
+def _registrar_descarga_en_tx(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> None:
     bitacora.registrar(
         db,
         usuario,
@@ -246,6 +293,12 @@ def registrar_descarga(db: Session, usuario: UsuarioActual, info: InfoArchivo) -
         registro_id=info.id,
         despues={"clase": info.clase, "tipo": info.tipo, "tamano_bytes": info.tamano_bytes},
     )
+
+
+@caso_de_uso
+def registrar_descarga(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> None:
+    """Registra la descarga en bitácora (acción `descargar`) en su propia transacción."""
+    _registrar_descarga_en_tx(db, usuario, info)
 
 
 @caso_de_uso
@@ -258,15 +311,14 @@ def obtener_para_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) 
     todavía no se haya depurado, y se comprueba antes del permiso: quien no puede ver
     el archivo no se entera de que existió."""
     info = verificar_descarga(db, archivo_id, usuario)
-    registrar_descarga(db, usuario, info)
+    _registrar_descarga_en_tx(db, usuario, info)
     return info
 
 
-def abrir_archivo(db: Session, archivo_id: int) -> ContenidoArchivo:
-    """Descarga el archivo a un temporal con búsqueda, para los lectores de `cargas`
-    (xlsx y xls necesitan poder buscar dentro del archivo). Sin comprobar permisos. El
-    llamador debe cerrar el flujo (usa `with`)."""
-    info = obtener_info(db, archivo_id)
+def abrir_desde_info(info: InfoArchivo) -> ContenidoArchivo:
+    """Descarga a un temporal con búsqueda un archivo ya consultado en BD.
+    Permite leer `InfoArchivo` dentro de una transacción corta y descargar de S3 fuera
+    de ella. El llamador debe cerrar el flujo (usa `with`)."""
     destino = tempfile.SpooledTemporaryFile(max_size=_MEMORIA_LECTURA)  # noqa: SIM115
     try:
         almacenamiento.almacen().descargar_a(info.sha256_hex, destino)
@@ -278,6 +330,13 @@ def abrir_archivo(db: Session, archivo_id: int) -> ContenidoArchivo:
         raise
     destino.seek(0)
     return ContenidoArchivo(info=info, flujo=destino)
+
+
+def abrir_archivo(db: Session, archivo_id: int) -> ContenidoArchivo:
+    """Descarga el archivo a un temporal con búsqueda, para los lectores de `cargas`
+    (xlsx y xls necesitan poder buscar dentro del archivo). Sin comprobar permisos. El
+    llamador debe cerrar el flujo (usa `with`)."""
+    return abrir_desde_info(obtener_info(db, archivo_id))
 
 
 def flujo_para_descarga(info: InfoArchivo) -> Iterator[bytes]:
@@ -308,10 +367,12 @@ __all__ = [
     "CLASE_EXPORTACION",
     "VIGENCIA_EXPORTACION",
     "AlmacenamientoNoDisponible",
+    "ArchivoSubido",
     "ContenidoArchivo",
     "FormulaSinValorCacheado",
     "InfoArchivo",
     "abrir_archivo",
+    "abrir_desde_info",
     "flujo_para_descarga",
     "guardar_archivo",
     "ids_por_nombre",
@@ -321,8 +382,10 @@ __all__ = [
     "obtener_info",
     "obtener_infos",
     "obtener_para_descarga",
+    "registrar_archivo_subido",
     "registrar_descarga",
     "registrar_filas",
     "registrar_verificador_acceso",
+    "subir_archivo_s3",
     "verificar_descarga",
 ]

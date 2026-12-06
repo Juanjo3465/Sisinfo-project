@@ -230,3 +230,15 @@ def test_errores_de_revision(tipo, accion, correccion, nota, equivalencia, campo
 def test_los_tipos_de_revision_existen_entre_los_tipos_de_observacion():
     assert set(dominio.TIPOS_SOLO_ACEPTAR) <= set(dominio.TIPOS_OBSERVACION)
     assert set(dominio.TIPOS_CON_EQUIVALENCIA) <= set(dominio.TIPOS_OBSERVACION)
+
+
+def test_validar_declaracion_rechaza_subtipo_en_campos_requeridos():
+    from .lector_falso import LectorFalso
+
+    lector = LectorFalso(tipo="contingencia", permiso="cargas.contingencia")
+    lector.subtipos = ("pc01",)
+    lector.campos_requeridos = ("subtipo", "fecha_servicio")
+
+    assert "subtipo" not in dominio.CAMPOS_CONOCIDOS
+    with pytest.raises(ValueError, match="subtipo"):
+        dominio.validar_declaracion(lector)

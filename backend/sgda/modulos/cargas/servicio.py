@@ -242,7 +242,6 @@ def como_utc_sin_zona(instante: datetime) -> datetime:
     return instante if instante.tzinfo is None else instante.astimezone(UTC).replace(tzinfo=None)
 
 
-@caso_de_uso
 def crear_carga(
     db: Session,
     usuario: UsuarioActual,
@@ -253,9 +252,9 @@ def crear_carga(
     subtipo: str | None = None,
     campos_crudos: Mapping[str, str | None] | None = None,
 ) -> CargaCreada:
-    """`POST /cargas`: comprueba permiso y datos, guarda el archivo, crea la carga en
-    `validando`, la deja en la bitácora y encola `validar_carga`. Todo en una
-    transacción; el trabajo lo toma el trabajador después de confirmar.
+    """`POST /cargas`: comprueba permiso y datos, sube el archivo a S3 fuera de la
+    transacción de escritura y luego crea la carga en `validando`, la deja en la
+    bitácora y encola `validar_carga` en una transacción corta.
 
     Orden de las comprobaciones: tipo → permiso (un 403 no revela nada más) → datos del
     formulario → periodo → contenido del archivo. Un periodo `aprobado` da 409
@@ -282,12 +281,43 @@ def crear_carga(
                 Codigos.PERIODO_APROBADO,
             )
     tardia = periodo is not None and periodo.estado == "en_revision"
+    periodo_id = periodo.id if periodo else None
 
-    info = archivos.guardar_archivo(
+    if db.in_transaction():
+        db.rollback()
+
+    subido = archivos.subir_archivo_s3(flujo)
+    return _persistir_carga(
+        db,
+        usuario,
+        tipo=tipo,
+        subtipo=subtipo,
+        nombre_archivo=nombre_archivo,
+        subido=subido,
+        periodo_id=periodo_id,
+        campos=campos,
+        tardia=tardia,
+    )
+
+
+@caso_de_uso
+def _persistir_carga(
+    db: Session,
+    usuario: UsuarioActual,
+    *,
+    tipo: str,
+    subtipo: str | None,
+    nombre_archivo: str | None,
+    subido: archivos.ArchivoSubido,
+    periodo_id: int | None,
+    campos: Mapping[str, Any],
+    tardia: bool,
+) -> CargaCreada:
+    info = archivos.registrar_archivo_subido(
         db,
         nombre_original=nombre_archivo or "archivo",
         clase=archivos.CLASE_CARGA,
-        flujo=flujo,
+        subido=subido,
         subido_por=usuario.id,
     )
     carga = repositorio.crear_carga(
@@ -296,7 +326,7 @@ def crear_carga(
         subtipo=subtipo,
         cargada_por=usuario.id,
         cargada_en=como_utc_sin_zona(ahora_utc()),
-        periodo_id=periodo.id if periodo else None,
+        periodo_id=periodo_id,
         fecha_servicio=campos.get("fecha_servicio"),
         franja_id=campos.get("franja_id"),
         tardia=tardia,
@@ -372,6 +402,22 @@ def _alcance(usuario: UsuarioActual) -> dominio.Alcance | None:
 
 def _visible(alcance: dominio.Alcance | None, tipo: str, subtipo: str | None) -> bool:
     return alcance is None or dominio.en_alcance(alcance, tipo, subtipo)
+
+
+def puede_descargar_archivo_carga(
+    db: Session, usuario: UsuarioActual, info: archivos.InfoArchivo
+) -> bool:
+    """Verificador de acceso (D4) para archivos `clase='carga'`: permite descargar
+    a Hotelería (`cargas.consultar_todas`) o a quien tenga el permiso del `(tipo, subtipo)`."""
+    carga = repositorio.carga_de_archivo(db, info.id)
+    if carga is None:
+        return False
+    if PERMISO_CONSULTAR_TODAS in usuario.permisos:
+        return True
+    lector = _lectores.get(carga.tipo)
+    if lector is None:
+        return False
+    return lector.permiso_cargar(carga.subtipo) in usuario.permisos
 
 
 def _limites_utc(desde: date | None, hasta: date | None) -> tuple[datetime | None, datetime | None]:
@@ -630,6 +676,7 @@ __all__ = [
     "listar_cargas",
     "listar_observaciones",
     "obtener_carga",
+    "puede_descargar_archivo_carga",
     "registrar_resolutor",
     "ESTADOS",
     "TIPOS",

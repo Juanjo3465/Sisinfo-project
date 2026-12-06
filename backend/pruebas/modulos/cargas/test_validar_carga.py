@@ -298,3 +298,18 @@ def test_validar_dos_veces_no_cambia_una_carga_ya_resuelta(fabrica_sesion_prueba
         assert trabajos_cargas.validar_carga(db, tomado, YO) == {"estado": "lista"}
     with fabrica_sesion_pruebas() as db:
         assert db.scalar(select(func.count()).select_from(FilaCarga)) == 1
+
+
+def test_formula_sin_valor_cacheado_conserva_mensaje_al_rechazar(
+    fabrica_sesion_pruebas, quien_carga, lector, monkeypatch
+):
+    from sgda.modulos.archivos import servicio as archivos_servicio
+
+    def _fallar_formula(flujo, tipo):
+        raise archivos_servicio.FormulaSinValorCacheado(fila=2, columna=3)
+
+    monkeypatch.setattr(lector, "leer", _fallar_formula)
+    _, carga = _validar(fabrica_sesion_pruebas, quien_carga[0], csv_de([("1", "A")]))
+    assert carga.estado == "rechazada"
+    assert "fila 2, columna 3" in carga.mensaje_rechazo
+    assert "Abre el archivo en Excel, guárdalo y vuelve a subirlo" in carga.mensaje_rechazo

@@ -55,7 +55,7 @@ MAX_FILAS = 5000  # [API 5]: más filas que esto y la carga se rechaza
 
 # Campos del formulario de `POST /cargas` que un lector puede pedir en `campos_requeridos`
 # [API 5, tabla de tipos]. `tipo` y `archivo` van siempre.
-CAMPOS_CONOCIDOS = ("fecha_servicio", "franja_id", "mes", "modo", "subtipo", "motivo")
+CAMPOS_CONOCIDOS = ("fecha_servicio", "franja_id", "mes", "modo", "motivo")
 MODOS_CONVENIOS = ("novedades", "reemplazar")
 
 
@@ -404,6 +404,10 @@ def validar_declaracion(lector: object) -> None:
     campos = tuple(lector.campos_requeridos)
     if len(set(campos)) != len(campos):
         raise ValueError("`campos_requeridos` repite un campo.")
+    if "subtipo" in campos:
+        raise ValueError(
+            "`subtipo` se declara en `subtipos` (para `contingencia`), no en `campos_requeridos`."
+        )
     desconocidos_campos = set(campos) - set(CAMPOS_CONOCIDOS)
     if desconocidos_campos:
         raise ValueError(f"Campos de formulario desconocidos: {sorted(desconocidos_campos)}")

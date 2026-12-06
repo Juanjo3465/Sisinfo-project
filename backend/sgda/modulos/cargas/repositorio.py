@@ -150,6 +150,14 @@ def archivo_id_de(db: Session, carga_id: int) -> int | None:
     return db.scalar(select(CargaArchivo.archivo_id).where(CargaArchivo.carga_id == carga_id))
 
 
+def carga_de_archivo(db: Session, archivo_id: int) -> Carga | None:
+    return db.scalar(
+        select(Carga)
+        .join(CargaArchivo, CargaArchivo.carga_id == Carga.id)
+        .where(CargaArchivo.archivo_id == archivo_id)
+    )
+
+
 def guardar_fila(
     db: Session,
     *,
@@ -440,6 +448,7 @@ __all__ = [
     "poner_contadores",
     "reclasificar_filas_corregidas",
     "archivo_por_carga",
+    "carga_de_archivo",
     "cargas_de_archivos",
     "consulta_cargas",
     "consulta_observaciones",

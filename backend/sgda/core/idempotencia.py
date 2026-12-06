@@ -51,6 +51,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
+from starlette.datastructures import UploadFile
 from starlette.responses import Response
 
 from sgda.core.db import FabricaSesion
@@ -85,11 +86,62 @@ def _instante() -> Any:
     return ahora_utc().replace(tzinfo=None)
 
 
-def _huella_cuerpo(peticion: Request) -> str:
+def _huella_archivo(archivo: UploadFile) -> dict[str, Any]:
+    huella = hashlib.sha256()
+    tamano = 0
+    f = archivo.file
+    f.seek(0)
+    try:
+        while True:
+            bloque = f.read(64 * 1024)
+            if not bloque:
+                break
+            tamano += len(bloque)
+            huella.update(bloque)
+    finally:
+        f.seek(0)
+    return {
+        "nombre": archivo.filename or "",
+        "tamano": tamano,
+        "sha256": huella.hexdigest(),
+    }
+
+
+def _huella_cuerpo(peticion: Request, kwargs: dict[str, Any] | None = None) -> str:
     # El cuerpo ya lo leyó FastAPI para armar los parámetros; queda cacheado en la
     # petición. SHA-256 sobre esos bytes: misma clave con otro cuerpo -> otra huella.
     cuerpo = getattr(peticion, "_body", b"") or b""
-    return hashlib.sha256(cuerpo).hexdigest()
+    if cuerpo:
+        return hashlib.sha256(cuerpo).hexdigest()
+
+    tipo_contenido = (peticion.headers.get("content-type") or "").lower()
+    if "multipart/form-data" in tipo_contenido:
+        campos: list[tuple[str, str]] = []
+        archivos: list[tuple[str, dict[str, Any]]] = []
+        formulario = getattr(peticion, "_form", None)
+        if formulario is not None:
+            pares = list(formulario.multi_items())
+        elif kwargs:
+            pares = [(k, v) for k, v in kwargs.items() if k != "usuario" and v is not None]
+        else:
+            pares = []
+
+        for clave, valor in pares:
+            if isinstance(valor, UploadFile):
+                archivos.append((clave, _huella_archivo(valor)))
+            else:
+                campos.append((clave, str(valor)))
+
+        campos.sort()
+        archivos.sort(key=lambda par: (par[0], par[1]["nombre"], par[1]["sha256"]))
+        resumen = json.dumps(
+            {"campos": campos, "archivos": archivos},
+            sort_keys=True,
+            ensure_ascii=False,
+        ).encode("utf-8")
+        return hashlib.sha256(resumen).hexdigest()
+
+    return hashlib.sha256(b"").hexdigest()
 
 
 def _reservar(usuario_id: int, clave: str, ruta: str, huella: str) -> ClaveIdempotencia | None:
@@ -246,7 +298,7 @@ def con_idempotencia[F: Callable[..., Any]](funcion: F) -> F:
         if usuario is None:
             raise RuntimeError("con_idempotencia requiere el parámetro 'usuario'.")
         ruta = f"{peticion.method} {peticion.url.path}"
-        huella = _huella_cuerpo(peticion)
+        huella = _huella_cuerpo(peticion, kwargs)
 
         fila = _reservar(usuario.id, clave, ruta, huella)
         reservada = fila is None

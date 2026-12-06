@@ -4,6 +4,8 @@ Requieren `SGDA_TEST_BD_URL` y `SGDA_TEST_S3_*`, y `python-multipart` instalado.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -13,8 +15,11 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.modelos import Trabajo
 from sgda.core.seguridad import usuario_actual
+from sgda.modulos.archivos import servicio as archivos_servicio
+from sgda.modulos.archivos.api import router as router_archivos
 from sgda.modulos.archivos.modelos import Archivo
 from sgda.modulos.auditoria.modelos import Bitacora
+from sgda.modulos.cargas import servicio as cargas_servicio
 from sgda.modulos.cargas.api import router
 from sgda.modulos.cargas.modelos import Carga
 
@@ -139,3 +144,55 @@ def test_un_fallo_no_cachea_la_clave_y_el_reintento_funciona(
     assert malo.status_code == 400
     assert bueno.status_code == 202
     assert _contar(fabrica_sesion_pruebas, Carga) == 1
+
+
+def test_misma_clave_con_distinto_archivo_o_tipo_da_400(cliente, quien_carga):
+    app, http = cliente
+    app.dependency_overrides[usuario_actual] = lambda: quien_carga[0]
+
+    primera = _subir(http, contenido=csv_de([("101", "NORMAL")]))
+    assert primera.status_code == 202
+
+    otro_archivo = _subir(http, contenido=csv_de([("102", "BLANDA")]))
+    assert otro_archivo.status_code == 400
+    assert otro_archivo.json()["error"]["codigo"] == "datos_invalidos"
+
+    otro_tipo = _subir(
+        http,
+        formulario={"tipo": "biometrico", "mes": "2026-11", "modo": "novedades"},
+    )
+    assert otro_tipo.status_code == 400
+    assert otro_tipo.json()["error"]["codigo"] == "datos_invalidos"
+
+
+def test_descarga_archivo_carga_permisos_por_rol(
+    cliente, fabrica_sesion_pruebas, quien_carga, monkeypatch
+):
+    app, http = cliente
+    app.include_router(router_archivos, prefix="/api/v1")
+    monkeypatch.setattr(
+        archivos_servicio,
+        "_verificadores",
+        {archivos_servicio.CLASE_CARGA: cargas_servicio.puede_descargar_archivo_carga},
+    )
+    monkeypatch.setattr("sgda.core.seguridad.notificar_evento_seguridad", lambda *a, **k: None)
+
+    creador, otro_usuario = quien_carga
+    app.dependency_overrides[usuario_actual] = lambda: creador
+    assert _subir(http).status_code == 202
+
+    with fabrica_sesion_pruebas() as db:
+        archivo_id = db.scalar(select(Archivo.id))
+
+    colega = replace(otro_usuario, permisos=creador.permisos)
+    hoteleria = replace(otro_usuario, permisos=frozenset({cargas_servicio.PERMISO_CONSULTAR_TODAS}))
+    otro_rol = replace(otro_usuario, permisos=frozenset({"otro.permiso"}))
+
+    app.dependency_overrides[usuario_actual] = lambda: hoteleria
+    assert http.get(f"/api/v1/archivos/{archivo_id}").status_code == 200
+
+    app.dependency_overrides[usuario_actual] = lambda: colega
+    assert http.get(f"/api/v1/archivos/{archivo_id}").status_code == 200
+
+    app.dependency_overrides[usuario_actual] = lambda: otro_rol
+    assert http.get(f"/api/v1/archivos/{archivo_id}").status_code == 403
