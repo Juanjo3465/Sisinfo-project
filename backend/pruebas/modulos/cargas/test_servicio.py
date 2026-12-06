@@ -46,6 +46,7 @@ def registros_limpios(monkeypatch):
     monkeypatch.setattr(servicio, "_lectores", {})
     monkeypatch.setattr(servicio, "_verificador_periodo", None)
     monkeypatch.setattr(servicio, "_verificador_corte", None)
+    monkeypatch.setattr(servicio, "_resolutores", {})
 
 
 def test_registra_y_obtiene_un_lector():

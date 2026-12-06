@@ -22,6 +22,7 @@ class LectorFalso:
         self.subtipos = subtipos
         self.campos_requeridos: tuple[str, ...] = ("mes", "modo") if tipo == "convenios" else ()
         self._permiso = permiso
+        self.permisos_por_subtipo: dict[str, str] = {}
         self.fallar_en: int | None = None  # número de fila donde `validar` lanza una vez
         self.errores_de_campos: dict[str, str] = {}
         self.al_leer: Callable[[], None] | None = None
@@ -29,7 +30,7 @@ class LectorFalso:
         self.filas_validadas: list[int] = []
 
     def permiso_cargar(self, subtipo):
-        return self._permiso
+        return self.permisos_por_subtipo.get(subtipo, self._permiso)
 
     def validar_campos(self, db, campos):
         return self.errores_de_campos
@@ -72,7 +73,7 @@ class LectorFalso:
         return cargas.ResultadoAplicacion(filas_aplicadas=len(filas))
 
     def resumen(self, db, carga_id):
-        return {}
+        return {"propio_del_tipo": self.tipo}
 
 
 def csv_de(filas: list[tuple[str, str]], cabecera: str = "cama;dieta") -> bytes:

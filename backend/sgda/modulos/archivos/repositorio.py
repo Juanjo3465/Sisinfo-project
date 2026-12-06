@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import datetime
 
 from sqlalchemy import func, or_, select
@@ -43,6 +44,25 @@ def crear(
 
 def obtener(db: Session, archivo_id: int) -> Archivo | None:
     return db.get(Archivo, archivo_id)
+
+
+def obtener_varios(db: Session, ids: Iterable[int]) -> list[Archivo]:
+    ids = set(ids)
+    if not ids:
+        return []
+    return list(db.scalars(select(Archivo).where(Archivo.id.in_(ids))))
+
+
+def ids_por_prefijo_de_nombre(db: Session, prefijo: str, limite: int) -> list[int]:
+    patron = prefijo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return list(
+        db.scalars(
+            select(Archivo.id)
+            .where(Archivo.nombre_original.like(patron, escape="\\"))
+            .order_by(Archivo.id.desc())
+            .limit(limite)
+        )
+    )
 
 
 def actualizar_filas(db: Session, archivo_id: int, filas: int) -> None:

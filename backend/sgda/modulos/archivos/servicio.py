@@ -27,7 +27,7 @@ es inofensivo (otro archivo con el mismo contenido lo reutilizaría).
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import BinaryIO
@@ -189,6 +189,17 @@ def obtener_info(db: Session, archivo_id: int) -> InfoArchivo:
     return _info(archivo)
 
 
+def obtener_infos(db: Session, ids: Iterable[int]) -> dict[int, InfoArchivo]:
+    """Metadatos de varios archivos de una vez (para listas de otros módulos), sin
+    comprobar permisos. Los ids que no existen no aparecen."""
+    return {a.id: _info(a) for a in repositorio.obtener_varios(db, ids)}
+
+
+def ids_por_nombre(db: Session, prefijo: str, limite: int = 200) -> list[int]:
+    """Ids de archivos cuyo nombre original empieza por `prefijo` (filtro `q` de listas)."""
+    return repositorio.ids_por_prefijo_de_nombre(db, prefijo, limite)
+
+
 def _puede_descargar(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> bool:
     verificador = _verificadores.get(info.clase)
     if verificador is not None:
@@ -279,7 +290,9 @@ __all__ = [
     "abrir_archivo",
     "flujo_para_descarga",
     "guardar_archivo",
+    "ids_por_nombre",
     "obtener_info",
+    "obtener_infos",
     "obtener_para_descarga",
     "registrar_filas",
     "registrar_verificador_acceso",

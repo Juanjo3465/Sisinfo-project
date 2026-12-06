@@ -22,6 +22,7 @@ def lector(monkeypatch):
     monkeypatch.setattr(servicio, "_lectores", {})
     monkeypatch.setattr(servicio, "_verificador_periodo", None)
     monkeypatch.setattr(servicio, "_verificador_corte", None)
+    monkeypatch.setattr(servicio, "_resolutores", {})
     falso = LectorFalso("convenios", PERMISO)
     servicio.registrar_lector(falso)
     servicio.registrar_verificador_periodo(lambda db, fecha: None)

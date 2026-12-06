@@ -78,6 +78,8 @@ _PERMISOS = (
     ("comidas_medicos.registrar", False, False, None),
     ("cargas.biometrico", False, False, None),
     ("cargas.contingencia_hoteleria", False, False, None),
+    ("cargas.consultar", False, False, None),
+    ("cargas.consultar_todas", False, False, None),
     ("parametros.editar", True, False, None),
     ("periodos.cerrar", True, False, None),
     ("novedades.resolver", True, False, None),
@@ -120,6 +122,9 @@ _ASIGNACIONES: dict[str, tuple[str, ...]] = {
     "comidas_medicos.registrar": ("hoteleria",),
     "cargas.biometrico": ("hoteleria",),
     "cargas.contingencia_hoteleria": ("hoteleria",),
+    # B2: ver el historial de cargas de su propio tipo / ver las de todos los tipos [API 5].
+    "cargas.consultar": ("nutricion", "docencia", "hoteleria", "contratista"),
+    "cargas.consultar_todas": ("hoteleria",),
     "parametros.editar": ("hoteleria_lider",),
     "periodos.cerrar": ("hoteleria_lider",),
     "novedades.resolver": ("hoteleria_lider",),
