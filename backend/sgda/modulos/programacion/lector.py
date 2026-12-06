@@ -300,3 +300,208 @@ LECTORES_CENSO = (
     LectorCenso("censo_hospitalizacion", "hospitalizacion"),
     LectorCenso("censo_urgencias", "urgencias"),
 )
+
+
+_ETIQUETA_SECCION = re.compile(r"^TRIANGULO\s*:?\s*(.*)$")
+_ETIQUETAS_PACIENTE = {
+    "CAMA": "cama",
+    "PACIENTE": "paciente",
+    "AREA DE SERVICIO": "area_servicio",
+    "FECHA": "fecha",
+}
+_COLUMNAS_DIETA = {
+    "DIETA": "dieta_texto",
+    "OBSERVACIONES": "observaciones_texto",
+    "RESTRICCIONES": "restricciones",
+}
+
+
+@dataclass
+class RegistroLeido:
+    numero_fila: int
+    registro: int
+    ordenada_texto: str
+    dieta_texto: str = ""
+    observaciones_texto: str = ""
+    restricciones: str = ""
+
+
+@dataclass
+class PacienteDeLista:
+    numero_fila: int
+    cama: str = ""
+    paciente: str = ""
+    area_servicio: str = ""
+    registros: list[RegistroLeido] = field(default_factory=list)
+
+
+@dataclass
+class SeccionDeLista:
+    codigo: str
+    nombre: str
+    pacientes: list[PacienteDeLista] = field(default_factory=list)
+
+
+@dataclass
+class ListaLeida:
+    secciones: list[SeccionDeLista]
+
+    def filas(self) -> list[dict[str, Any]]:
+        filas = []
+        for seccion in self.secciones:
+            for paciente in seccion.pacientes:
+                for registro in paciente.registros:
+                    ordenada = dominio.fecha_de_orden(registro.ordenada_texto)
+                    filas.append(
+                        {
+                            "numero_fila": registro.numero_fila,
+                            "seccion_codigo": seccion.codigo,
+                            "seccion_nombre": seccion.nombre,
+                            "cama": paciente.cama,
+                            "paciente": paciente.paciente,
+                            "area_servicio": paciente.area_servicio,
+                            "registro": registro.registro,
+                            "ordenada_en": ordenada.isoformat(timespec="minutes")
+                            if ordenada
+                            else None,
+                            "ordenada_texto": registro.ordenada_texto,
+                            "dieta_texto": registro.dieta_texto,
+                            "observaciones_texto": registro.observaciones_texto,
+                            "restricciones": registro.restricciones,
+                        }
+                    )
+        return filas
+
+
+def _texto_celda(valor: Any) -> str:
+    if valor is None:
+        return ""
+    if isinstance(valor, float) and valor.is_integer():
+        return str(int(valor))
+    if isinstance(valor, datetime):
+        return valor.strftime("%d/%m/%Y %H:%M")
+    renglones = [re.sub(r"[ \t]+", " ", r).strip() for r in str(valor).splitlines()]
+    return "\n".join(r for r in renglones if r)
+
+
+def _etiqueta(texto: str) -> str:
+    return dominio.normalizar_texto(texto).rstrip(":").strip()
+
+
+def _valor_tras_etiqueta(fila: list[Any], columna: int) -> str:
+    for valor in fila[columna + 1 :]:
+        texto = _texto_celda(valor)
+        if texto:
+            return texto
+    return ""
+
+
+def _pares_etiqueta_valor(fila: list[Any]) -> list[tuple[str, str]]:
+    pares = []
+    for j, valor in enumerate(fila):
+        campo = _ETIQUETAS_PACIENTE.get(_etiqueta(_texto_celda(valor)))
+        if campo is None:
+            continue
+        siguiente = ""
+        for otro in fila[j + 1 :]:
+            texto = _texto_celda(otro)
+            if not texto:
+                continue
+            if _ETIQUETAS_PACIENTE.get(_etiqueta(texto)) is None:
+                siguiente = texto
+            break
+        pares.append((campo, siguiente))
+    return pares
+
+
+def _columnas_de_dieta(fila: list[Any]) -> dict[str, int] | None:
+    columnas = {}
+    for j, valor in enumerate(fila):
+        nombre = _COLUMNAS_DIETA.get(_etiqueta(_texto_celda(valor)))
+        if nombre:
+            columnas[nombre] = j
+    return columnas if "dieta_texto" in columnas else None
+
+
+def leer_lista_dinamica(ruta: str | Path, nombre_archivo: str | None = None) -> ListaLeida:
+    ruta = Path(ruta)
+    nombre = nombre_archivo or ruta.name
+    tabla = leer_tabla(ruta)
+    secciones: list[SeccionDeLista] = []
+    seccion: SeccionDeLista | None = None
+    paciente: PacienteDeLista | None = None
+    columnas: dict[str, int] | None = None
+    esperando_valores = False
+
+    for i, fila in enumerate(tabla, start=1):
+        celdas = [(j, _texto_celda(v)) for j, v in enumerate(fila) if _texto_celda(v)]
+        if not celdas:
+            continue
+        primera_columna, primer_texto = celdas[0]
+        etiqueta = _etiqueta(primer_texto)
+
+        encabezado = _ETIQUETA_SECCION.match(etiqueta)
+        if encabezado:
+            resto = encabezado.group(1) or _etiqueta(_valor_tras_etiqueta(fila, primera_columna))
+            titulo = _TITULO_SECCION.match(resto)
+            if not titulo or not any(c.isdigit() for c in titulo.group(1)):
+                raise _rechazo(
+                    f"La fila {i} dice «TRIANGULO» pero no trae el código de la sección."
+                )
+            seccion = SeccionDeLista(codigo=titulo.group(1), nombre=titulo.group(2).strip())
+            secciones.append(seccion)
+            paciente, esperando_valores = None, False
+            continue
+
+        pares = _pares_etiqueta_valor(fila)
+        if pares:
+            for campo, valor in pares:
+                if campo == "cama":
+                    if seccion is None:
+                        raise _rechazo(
+                            f"La fila {i} tiene una cama que no está debajo de ningún «TRIANGULO»."
+                        )
+                    paciente = PacienteDeLista(numero_fila=i, cama=valor)
+                    seccion.pacientes.append(paciente)
+                elif paciente is None:
+                    raise _rechazo(f"La fila {i} dice «{primer_texto}» antes de la cama.")
+                elif campo == "fecha":
+                    paciente.registros.append(
+                        RegistroLeido(
+                            numero_fila=i,
+                            registro=len(paciente.registros) + 1,
+                            ordenada_texto=valor,
+                        )
+                    )
+                else:
+                    setattr(paciente, campo, valor)
+            esperando_valores = False
+            continue
+
+        nuevas = _columnas_de_dieta(fila)
+        if nuevas:
+            columnas, esperando_valores = nuevas, True
+            if paciente is not None and not paciente.registros:
+                paciente.registros.append(
+                    RegistroLeido(numero_fila=i, registro=1, ordenada_texto="")
+                )
+            continue
+
+        if esperando_valores and paciente is not None and columnas:
+            registro = paciente.registros[-1]
+            registro.numero_fila = i
+            for nombre_campo, j in columnas.items():
+                setattr(registro, nombre_campo, _texto_celda(fila[j]) if j < len(fila) else "")
+            esperando_valores = False
+
+    if not secciones:
+        raise _rechazo(f"No se pudo leer «{nombre}»: no trae ninguna fila «TRIANGULO».")
+    for seccion_leida in secciones:
+        for paciente_leido in seccion_leida.pacientes:
+            if not paciente_leido.cama:
+                raise _rechazo(f"La fila {paciente_leido.numero_fila} tiene «Cama» sin número.")
+            if not paciente_leido.registros:
+                raise _rechazo(
+                    f"La cama {paciente_leido.cama} de {seccion_leida.nombre} no trae dieta."
+                )
+    return ListaLeida(secciones=secciones)
