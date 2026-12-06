@@ -162,3 +162,47 @@ def vaciar_base(motor) -> None:
         for nombre in _nombres_tablas_en_bd(motor):
             con.execute(text(f"DROP TABLE IF EXISTS `{nombre}`"))
         con.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
+@pytest.fixture
+def sesion_de(fabrica_sesion_pruebas):
+    """Crea una sesión directa en BD para `usuario` (código o modelo), coloca las
+    cookies `sgda_sesion` y `sgda_csrf` en `cliente` y devuelve el token CSRF [guía B1 §6]."""
+    import secrets
+    from datetime import timedelta
+
+    from sqlalchemy import select
+
+    from sgda.core.seguridad import hash_token
+    from sgda.core.tiempo import ahora_utc
+    from sgda.modulos.acceso.modelos import Sesion, Usuario
+
+    def _crear(cliente, usuario) -> str:
+        token_plano = secrets.token_urlsafe(32)
+        csrf_plano = secrets.token_urlsafe(32)
+        ahora = ahora_utc().replace(tzinfo=None)
+        with fabrica_sesion_pruebas() as db:
+            if isinstance(usuario, str):
+                u = db.execute(select(Usuario).where(Usuario.usuario == usuario)).scalar_one()
+                uid = u.id
+            elif isinstance(usuario, int):
+                uid = usuario
+            else:
+                uid = usuario.id
+            db.add(
+                Sesion(
+                    token_hash=hash_token(token_plano),
+                    csrf_hash=hash_token(csrf_plano),
+                    usuario_id=uid,
+                    creada_en=ahora,
+                    ultima_actividad_en=ahora,
+                    vence_en=ahora + timedelta(hours=8),
+                    ip="127.0.0.1",
+                )
+            )
+            db.commit()
+        cliente.cookies.set("sgda_sesion", token_plano)
+        cliente.cookies.set("sgda_csrf", csrf_plano)
+        return csrf_plano
+
+    return _crear
