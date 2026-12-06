@@ -18,7 +18,7 @@ Subir a S3 dentro de un `@caso_de_uso`
 --------------------------------------
 La regla general prohíbe efectos externos dentro de `@caso_de_uso`, porque un deadlock
 repite la función. Aquí es seguro: el objeto se nombra por su hash y es inmutable, así
-que repetir la subida no cambia nada (`s3.subir_objeto` no vuelve a subir si ya existe).
+que repetir la subida no cambia nada (`subir_objeto` no vuelve a subir si ya existe).
 Primero se sube y después se inserta la fila, para que nunca haya una fila que apunte a
 un objeto inexistente. Si la transacción se revierte puede quedar un objeto sin fila:
 es inofensivo (otro archivo con el mismo contenido lo reutilizaría).
@@ -39,9 +39,9 @@ from sgda.core.db import caso_de_uso
 from sgda.core.errores import DatosInvalidos, NoEncontrado, SinPermiso
 from sgda.core.seguridad import PERMISO_NEGADO, UsuarioActual, notificar_evento_seguridad
 from sgda.core.tiempo import ahora_utc
-from sgda.modulos.archivos import repositorio, s3, validacion
+from sgda.modulos.archivos import almacenamiento, repositorio, validacion
+from sgda.modulos.archivos.almacenamiento import AlmacenamientoNoDisponible, ObjetoNoEncontrado
 from sgda.modulos.archivos.modelos import Archivo
-from sgda.modulos.archivos.s3 import AlmacenamientoNoDisponible, ObjetoNoEncontrado
 
 CLASE_CARGA = "carga"
 CLASE_EXPORTACION = "exportacion"
@@ -151,7 +151,7 @@ def guardar_archivo(
         raise DatosInvalidos({"archivo": error.mensaje}, error.mensaje) from error
 
     try:
-        s3.subir_objeto(
+        almacenamiento.almacen().subir_objeto(
             validado.sha256_hex, validado.flujo, validado.tamano_bytes, validado.tipo_mime
         )
     finally:
@@ -196,6 +196,12 @@ def _puede_descargar(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> 
     return info.subido_por == usuario.id  # sin dueño registrado: solo quien lo subió
 
 
+def registrar_filas(db: Session, archivo_id: int, filas: int) -> None:
+    """Anota el número de filas de un archivo ya guardado. Lo llama quien lo lee
+    (`cargas`, al validar), dentro de su propia transacción."""
+    repositorio.actualizar_filas(db, archivo_id, filas)
+
+
 @caso_de_uso
 def obtener_para_descarga(db: Session, archivo_id: int, usuario: UsuarioActual) -> InfoArchivo:
     """Paso previo de `GET /archivos/{id}` [LT 10]: 404 si no existe o ya venció, 403
@@ -229,7 +235,7 @@ def abrir_archivo(db: Session, archivo_id: int) -> ContenidoArchivo:
     info = obtener_info(db, archivo_id)
     destino = tempfile.SpooledTemporaryFile(max_size=_MEMORIA_LECTURA)  # noqa: SIM115
     try:
-        s3.descargar_a(info.sha256_hex, destino)
+        almacenamiento.almacen().descargar_a(info.sha256_hex, destino)
     except ObjetoNoEncontrado as error:
         destino.close()
         raise AlmacenamientoNoDisponible() from error
@@ -244,7 +250,7 @@ def flujo_para_descarga(info: InfoArchivo) -> Iterator[bytes]:
     """Bytes exactos del archivo, por bloques, para una respuesta HTTP en streaming.
     Abre el objeto **antes** de devolver: si falta o S3 falla, el error sale ahora
     (503) y no a mitad de la respuesta."""
-    iterador = s3.iterar_objeto(info.sha256_hex, _BLOQUE_LECTURA)
+    iterador = almacenamiento.almacen().iterar_objeto(info.sha256_hex, _BLOQUE_LECTURA)
     try:
         primero = next(iterador, b"")
     except ObjetoNoEncontrado as error:
@@ -275,5 +281,6 @@ __all__ = [
     "guardar_archivo",
     "obtener_info",
     "obtener_para_descarga",
+    "registrar_filas",
     "registrar_verificador_acceso",
 ]
