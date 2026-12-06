@@ -26,7 +26,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from sgda.core import trabajos
+from sgda.core import eventos, trabajos
 from sgda.core.trabajos import TrabajoTomado
 from sgda.modulos.archivos import servicio as archivos
 from sgda.modulos.cargas import dominio, repositorio, servicio
@@ -200,3 +200,82 @@ def _cerrar(
         carga.estado = destino
         archivos.registrar_filas(db, archivo_id, total)
     return {"estado": destino, "filas": total, "observaciones_abiertas": abiertas}
+
+
+# --- aplicar_carga [guía B2 T7] -------------------------------------------------
+
+
+@trabajos.manejador("aplicar_carga", reanudable=True)
+def aplicar_carga(db: Session, trabajo: TrabajoTomado, yo: str) -> dict[str, Any]:
+    """Aplica las filas válidas, corregidas y de novedad con el lector del tipo, por
+    lotes. Cada lote es una transacción: lo que hace el lector, las filas marcadas
+    `incluida` y el punto de control van juntos, así que un reintento retoma donde quedó
+    sin repetir filas. Al final, en una última transacción, la carga pasa a `incluida` y
+    se publican los eventos."""
+    carga_id = int(trabajo.datos["carga_id"])
+    with db.begin():
+        carga = repositorio.obtener(db, carga_id)
+        if carga is None:
+            return {"estado": "no_encontrada"}
+        if carga.estado != dominio.APLICANDO:
+            return {"estado": carga.estado}  # ya terminó (reintento tras confirmar)
+        lector = servicio.obtener_lector(carga.tipo)
+        contexto = _contexto(
+            carga, dominio.campos_desde_json(carga.campos or {}), carga.generado_en
+        )
+        por_estado = repositorio.filas_por_estado(db, carga_id)
+        total = sum(por_estado.get(e, 0) for e in (*dominio.ESTADOS_FILA_APLICABLE, "incluida"))
+
+    pendientes = sum(por_estado.get(e, 0) for e in dominio.ESTADOS_FILA_APLICABLE)
+    detalle = _aplicar_por_lotes(db, trabajo, yo, lector, contexto, total - pendientes, total)
+    return _terminar_aplicacion(db, carga_id, detalle)
+
+
+def _aplicar_por_lotes(
+    db: Session,
+    trabajo: TrabajoTomado,
+    yo: str,
+    lector: dominio.Lector,
+    contexto: ContextoCarga,
+    hechas: int,
+    total: int,
+) -> dict[str, int]:
+    detalle: dict[str, int] = {"filas_aplicadas": 0, "filas_omitidas": 0}
+    ultimo_id = 0
+    while True:
+        with db.begin():
+            filas = servicio.listar_filas_validas(
+                db, contexto.carga_id, despues_de_id=ultimo_id, limite=LOTE
+            )
+            if not filas:
+                return detalle
+            resultado = lector.aplicar(db, contexto, filas)
+            repositorio.marcar_filas_incluidas(db, [f.id for f in filas])
+            ultimo_id = filas[-1].id
+            hechas += len(filas)
+            trabajos.guardar_punto_control(db, trabajo.id, filas[-1].numero_fila)
+            trabajos.avanzar(db, trabajo.id, hechas, total)
+            detalle["filas_aplicadas"] += resultado.filas_aplicadas
+            detalle["filas_omitidas"] += resultado.filas_omitidas
+            for concepto, cantidad in resultado.detalle.items():
+                detalle[concepto] = detalle.get(concepto, 0) + cantidad
+        trabajos.renovar(trabajo.id, yo)
+
+
+def _terminar_aplicacion(db: Session, carga_id: int, detalle: dict[str, int]) -> dict[str, Any]:
+    """La carga pasa a `incluida` y se publican `carga_aplicada` y, si es tardía,
+    `datos_tardios_incluidos`: todo en la misma transacción. Los eventos llevan solo
+    identificadores [LT 6]."""
+    with db.begin():
+        carga = repositorio.obtener_bloqueada(db, carga_id)
+        if carga is None or carga.estado != dominio.APLICANDO:
+            return {"estado": carga.estado if carga else "no_encontrada"}
+        dominio.exigir_transicion(carga.tipo, carga.estado, dominio.INCLUIDA)
+        carga.estado = dominio.INCLUIDA
+        datos: dict[str, Any] = {"carga_id": carga.id}
+        if carga.periodo_id is not None:
+            datos["periodo_id"] = carga.periodo_id
+        eventos.publicar(db, eventos.Evento.CARGA_APLICADA, {**datos, "tardia": carga.tardia})
+        if carga.tardia and carga.periodo_id is not None:
+            eventos.publicar(db, eventos.Evento.DATOS_TARDIOS_INCLUIDOS, datos)
+    return {"estado": dominio.INCLUIDA, **detalle}

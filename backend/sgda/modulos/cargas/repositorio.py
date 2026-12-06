@@ -13,7 +13,7 @@ from typing import Any
 from sqlalchemy import Select, and_, false, func, or_, select, update
 from sqlalchemy.orm import Session
 
-from sgda.modulos.cargas.dominio import TIPOS_QUE_NO_BLOQUEAN, Alcance
+from sgda.modulos.cargas.dominio import ESTADOS_FILA_APLICABLE, TIPOS_QUE_NO_BLOQUEAN, Alcance
 from sgda.modulos.cargas.modelos import (
     Carga,
     CargaAlcance,
@@ -35,6 +35,7 @@ def crear_carga(
     franja_id: int | None,
     tardia: bool,
     motivo: str | None,
+    campos: dict[str, Any] | None = None,
 ) -> Carga:
     """Inserta la carga en `validando` con los contadores en cero y hace `flush`."""
     carga = Carga(
@@ -47,6 +48,7 @@ def crear_carga(
         franja_id=franja_id,
         tardia=tardia,
         motivo=motivo,
+        campos=campos,
         filas_leidas=0,
         filas_validas=0,
         filas_con_error=0,
@@ -56,6 +58,76 @@ def crear_carga(
     db.add(carga)
     db.flush()
     return carga
+
+
+def obtener_bloqueadas(db: Session, carga_ids: Iterable[int]) -> list[Carga]:
+    """Varias cargas con `FOR UPDATE`, siempre en orden de `id`: dos procesos que
+    bloquean los mismos conjuntos no se esperan en círculo."""
+    ids = sorted(set(carga_ids))
+    if not ids:
+        return []
+    return list(
+        db.scalars(select(Carga).where(Carga.id.in_(ids)).order_by(Carga.id).with_for_update())
+    )
+
+
+def hay_cargas_en_estado(db: Session, estado: str, periodo_id: int | None) -> bool:
+    consulta = select(Carga.id).where(Carga.estado == estado)
+    if periodo_id is not None:
+        consulta = consulta.where(Carga.periodo_id == periodo_id)
+    return db.execute(consulta.limit(1)).first() is not None
+
+
+def filas_aplicables(
+    db: Session, carga_id: int, *, despues_de_id: int, limite: int
+) -> list[FilaCarga]:
+    """Filas por aplicar (válidas, corregidas o de novedad) con `id` mayor al dado, en
+    orden de `id` (índice `carga_estado_id`)."""
+    return list(
+        db.scalars(
+            select(FilaCarga)
+            .where(
+                FilaCarga.carga_id == carga_id,
+                FilaCarga.estado.in_(ESTADOS_FILA_APLICABLE),
+                FilaCarga.id > despues_de_id,
+            )
+            .order_by(FilaCarga.id)
+            .limit(limite)
+        )
+    )
+
+
+def correcciones_por_fila(db: Session, fila_ids: Iterable[int]) -> dict[int, dict[str, str]]:
+    """`{fila_id: {campo: valor corregido}}` con lo corregido o aceptado con sugerencia."""
+    ids = list(fila_ids)
+    if not ids:
+        return {}
+    filas = db.execute(
+        select(ObservacionCarga.fila_carga_id, ObservacionCarga.campo, ObservacionCarga.correccion)
+        .where(
+            ObservacionCarga.fila_carga_id.in_(ids),
+            ObservacionCarga.estado.in_(("corregida", "aceptada")),
+            ObservacionCarga.correccion.is_not(None),
+        )
+        .order_by(ObservacionCarga.id)
+    ).all()
+    resultado: dict[int, dict[str, str]] = {}
+    for fila_id, campo, correccion in filas:
+        resultado.setdefault(fila_id, {})[campo] = correccion
+    return resultado
+
+
+def marcar_filas_incluidas(db: Session, fila_ids: Iterable[int]) -> None:
+    ids = list(fila_ids)
+    if not ids:
+        return
+    db.execute(
+        update(FilaCarga)
+        .where(FilaCarga.id.in_(ids))
+        .values(estado="incluida")
+        .execution_options(synchronize_session=False)
+    )
+    db.flush()
 
 
 def vincular_archivo(db: Session, carga_id: int, archivo_id: int) -> None:
@@ -357,6 +429,11 @@ def descartar_filas(db: Session, carga_id: int) -> None:
 
 
 __all__ = [
+    "correcciones_por_fila",
+    "filas_aplicables",
+    "hay_cargas_en_estado",
+    "marcar_filas_incluidas",
+    "obtener_bloqueadas",
     "descartar_filas",
     "obtener_observacion",
     "observaciones_con_sugerencia",

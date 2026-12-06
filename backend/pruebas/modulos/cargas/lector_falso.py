@@ -29,6 +29,8 @@ class LectorFalso:
         self.al_leer: Callable[[], None] | None = None
         self.generado_en: datetime | None = None
         self.filas_validadas: list[int] = []
+        self.contextos: list = []  # lo que recibió `aplicar`
+        self.lotes: list[list] = []
 
     def permiso_cargar(self, subtipo):
         return self.permisos_por_subtipo.get(subtipo, self._permiso)
@@ -81,7 +83,11 @@ class LectorFalso:
         return cargas.ResultadoFila(observaciones=obs, es_novedad=dieta == "NUEVO")
 
     def aplicar(self, db, carga, filas):
-        return cargas.ResultadoAplicacion(filas_aplicadas=len(filas))
+        self.contextos.append(carga)
+        self.lotes.append(list(filas))
+        return cargas.ResultadoAplicacion(
+            filas_aplicadas=len(filas), detalle={"convenios_creados": len(filas)}
+        )
 
     def resumen(self, db, carga_id):
         return {"propio_del_tipo": self.tipo}

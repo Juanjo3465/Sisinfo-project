@@ -19,6 +19,8 @@ from sgda.modulos.acceso.modelos import Rol, Usuario
 def entorno(monkeypatch, fabrica_sesion_pruebas, esquema_creable):
     monkeypatch.setattr(tareas, "_tareas", {})
     monkeypatch.setattr("sgda.core.tareas.FabricaSesion", fabrica_sesion_pruebas)
+    # El gancho de exportaciones (archivos) abre su propia sesión: apuntarla a la base de pruebas.
+    monkeypatch.setattr("sgda.modulos.archivos.depuracion.FabricaSesion", fabrica_sesion_pruebas)
     return fabrica_sesion_pruebas
 
 

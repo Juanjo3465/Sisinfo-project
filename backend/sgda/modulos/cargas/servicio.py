@@ -27,7 +27,7 @@ Si se pregunta antes de que el dueño registre su verificador es un error de arr
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, BinaryIO
@@ -146,6 +146,8 @@ def corte_pasado(db: Session, fecha_servicio: date, franja_id: int, ahora: datet
 # --- Subir una carga: `POST /cargas` [API 5] -------------------------------------
 
 TRABAJO_VALIDAR = "validar_carga"
+TRABAJO_APLICAR = "aplicar_carga"
+ACCION_PUBLICAR = "publicar"
 ACCION_CREAR = "crear"  # [MD 14]; `cargas` no puede importar `auditoria` por nombre
 
 
@@ -299,6 +301,7 @@ def crear_carga(
         franja_id=campos.get("franja_id"),
         tardia=tardia,
         motivo=campos.get("motivo"),
+        campos=dominio.campos_a_json(campos),
     )
     repositorio.vincular_archivo(db, carga.id, info.id)
     bitacora.registrar(
@@ -541,7 +544,83 @@ def listar_observaciones(
     )
 
 
+# --- Lo que `cargas` publica para `programacion` y `cierre` [guía B2 §6] -----------
+
+
+def marcar_publicadas(db: Session, usuario: UsuarioActual, carga_ids: Iterable[int]) -> int:
+    """`programacion` la llama al publicar una versión: pasa a `publicada` las cargas de
+    Dinámica y censo que la incluyen. Corre en la transacción de quien llama y bloquea las
+    cargas con `FOR UPDATE`. Es idempotente con las que ya están `publicada`; una carga
+    que no puede publicarse (descartada, rechazada, de otro tipo) lanza
+    `TransicionInvalida`, que es un error de programación de quien llama. Devuelve cuántas
+    cambió."""
+    ids = set(carga_ids)
+    cargas = repositorio.obtener_bloqueadas(db, ids)
+    faltan = ids - {c.id for c in cargas}
+    if faltan:
+        raise ValueError(f"Cargas inexistentes: {sorted(faltan)}")
+    cambiadas = 0
+    for carga in cargas:
+        if carga.estado == dominio.PUBLICADA:
+            continue
+        dominio.exigir_transicion(carga.tipo, carga.estado, dominio.PUBLICADA)
+        anterior = carga.estado
+        carga.estado = dominio.PUBLICADA
+        bitacora.registrar(
+            db,
+            usuario,
+            ACCION_PUBLICAR,
+            tabla="carga",
+            registro_id=carga.id,
+            antes={"estado": anterior},
+            despues={"estado": carga.estado},
+        )
+        cambiadas += 1
+    db.flush()
+    return cambiadas
+
+
+def hay_cargas_aplicando(db: Session, periodo_id: int | None = None) -> bool:
+    """`cierre` la consulta antes de cerrar un periodo: mientras una carga se aplica no
+    se puede cerrar [API 5 `/aplicar`]. Sin `periodo_id` mira todas."""
+    return repositorio.hay_cargas_en_estado(db, dominio.APLICANDO, periodo_id)
+
+
+def listar_filas_validas(
+    db: Session, carga_id: int, *, despues_de_id: int = 0, limite: int = 500
+) -> list[dominio.FilaParaAplicar]:
+    """Filas válidas, corregidas o de novedad de la carga, en orden, de a `limite`.
+    Se pide la siguiente tanda con el `id` de la última. Trae lo corregido en
+    `correcciones`."""
+    filas = repositorio.filas_aplicables(db, carga_id, despues_de_id=despues_de_id, limite=limite)
+    correcciones = repositorio.correcciones_por_fila(db, [f.id for f in filas])
+    return [
+        dominio.FilaParaAplicar(
+            id=f.id,
+            numero_fila=f.numero_fila,
+            datos=f.datos_originales,
+            vinculos={
+                "seccion_id": f.seccion_id,
+                "paciente_id": f.paciente_id,
+                "cama_id": f.cama_id,
+                "medico_id": f.medico_id,
+                "fecha": f.fecha,
+                "franja_id": f.franja_id,
+                "menu_dieta_id": f.menu_dieta_id,
+                "cantidad": f.cantidad,
+            },
+            resultado=f.resultado,
+            correcciones=correcciones.get(f.id, {}),
+        )
+        for f in filas
+    ]
+
+
 __all__ = [
+    "TRABAJO_APLICAR",
+    "hay_cargas_aplicando",
+    "listar_filas_validas",
+    "marcar_publicadas",
     "CargaCreada",
     "PERMISO_CONSULTAR",
     "PERMISO_CONSULTAR_TODAS",

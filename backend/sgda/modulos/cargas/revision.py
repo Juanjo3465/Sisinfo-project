@@ -35,7 +35,7 @@ ACCION_ACEPTAR_SUGERENCIAS = "aceptar_sugerencias"
 ACCION_DESCARTAR = "descartar"
 
 
-def _cargar_para_operar(db: Session, usuario: UsuarioActual, carga_id: int) -> tuple[Carga, Lector]:
+def cargar_para_operar(db: Session, usuario: UsuarioActual, carga_id: int) -> tuple[Carga, Lector]:
     """La carga bloqueada y su lector, si la persona puede operarla. 404 si no existe o
     no la ve; 403 si solo puede leerla."""
     carga = repositorio.obtener_bloqueada(db, carga_id)
@@ -124,7 +124,7 @@ def resolver_observacion(
 ) -> esquemas.ResultadoObservacion:
     """`PATCH /cargas/{id}/observaciones/{observacion_id}`: corrige con un valor o acepta
     con una nota."""
-    carga, lector = _cargar_para_operar(db, usuario, carga_id)
+    carga, lector = cargar_para_operar(db, usuario, carga_id)
     _exigir_revisable(carga)
     o = repositorio.obtener_observacion(db, carga_id, observacion_id)
     if o is None:
@@ -181,7 +181,7 @@ def aceptar_sugerencias(
     """`POST /cargas/{id}/sugerencias`: acepta, en una sola transacción, todas las
     observaciones pendientes que traen una sugerencia no vacía. Las que no la traen
     quedan como están."""
-    carga, lector = _cargar_para_operar(db, usuario, carga_id)
+    carga, lector = cargar_para_operar(db, usuario, carga_id)
     _exigir_revisable(carga)
     pendientes = repositorio.observaciones_con_sugerencia(db, carga_id)
     for o in pendientes:
@@ -216,7 +216,7 @@ def descartar_carga(
     """`POST /cargas/{id}/descartar`: solo Dinámica y censo que no estén publicadas, y
     antes del corte de su franja (una carga tardía se descarta mientras no se publique).
     La carga sale del borrador y queda `descartada` con quién y cuándo; no se borra nada."""
-    carga, _ = _cargar_para_operar(db, usuario, carga_id)
+    carga, _ = cargar_para_operar(db, usuario, carga_id)
     ahora = ahora_utc()
     if carga.estado == dominio.PUBLICADA:
         raise Conflicto("La carga ya fue publicada y no se puede descartar.", Codigos.YA_ENVIADO)
