@@ -10,7 +10,7 @@ from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any
 
-from sqlalchemy import Select, and_, false, func, or_, select
+from sqlalchemy import Select, and_, false, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from sgda.modulos.cargas.dominio import TIPOS_QUE_NO_BLOQUEAN, Alcance
@@ -287,7 +287,81 @@ def numeros_de_fila(db: Session, fila_ids: Iterable[int]) -> dict[int, int]:
     return dict(filas)
 
 
+def poner_contadores(db: Session, carga: Carga) -> None:
+    """Recalcula los contadores de la carga desde sus filas: una fila corregida cuenta
+    como válida. Idempotente; se llama con la carga bloqueada."""
+    por_estado = filas_por_estado(db, carga.id)
+    carga.filas_validas = por_estado.get("valida", 0) + por_estado.get("corregida", 0)
+    carga.filas_con_error = por_estado.get("con_error", 0)
+    carga.filas_novedad = por_estado.get("novedad", 0)
+    carga.filas_leidas = sum(por_estado.values())
+
+
+def obtener_observacion(db: Session, carga_id: int, observacion_id: int) -> ObservacionCarga | None:
+    """La observación solo si pertenece a esa carga."""
+    return db.execute(
+        select(ObservacionCarga)
+        .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+        .where(ObservacionCarga.id == observacion_id, FilaCarga.carga_id == carga_id)
+    ).scalar_one_or_none()
+
+
+def observaciones_con_sugerencia(db: Session, carga_id: int) -> list[ObservacionCarga]:
+    """Observaciones pendientes que traen una sugerencia no vacía."""
+    return list(
+        db.scalars(
+            select(ObservacionCarga)
+            .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+            .where(
+                FilaCarga.carga_id == carga_id,
+                ObservacionCarga.estado == "por_corregir",
+                ObservacionCarga.sugerencia.is_not(None),
+                ObservacionCarga.sugerencia != "",
+            )
+            .order_by(FilaCarga.numero_fila, ObservacionCarga.id)
+        )
+    )
+
+
+def reclasificar_filas_corregidas(db: Session, carga_id: int) -> None:
+    """Las filas `con_error` que ya no tienen observaciones bloqueantes abiertas pasan a
+    `corregida`. Una sola sentencia para toda la carga (sirve para una corrección y para
+    aceptar todas las sugerencias)."""
+    abierta = (
+        select(ObservacionCarga.id)
+        .where(
+            ObservacionCarga.fila_carga_id == FilaCarga.id,
+            ObservacionCarga.estado == "por_corregir",
+            ObservacionCarga.tipo.not_in(TIPOS_QUE_NO_BLOQUEAN),
+        )
+        .exists()
+    )
+    db.execute(
+        update(FilaCarga)
+        .where(FilaCarga.carga_id == carga_id, FilaCarga.estado == "con_error", ~abierta)
+        .values(estado="corregida")
+        .execution_options(synchronize_session=False)
+    )
+    db.flush()
+
+
+def descartar_filas(db: Session, carga_id: int) -> None:
+    """Marca todas las filas de la carga como `descartada` (no se borra nada, RNF-07)."""
+    db.execute(
+        update(FilaCarga)
+        .where(FilaCarga.carga_id == carga_id)
+        .values(estado="descartada")
+        .execution_options(synchronize_session=False)
+    )
+    db.flush()
+
+
 __all__ = [
+    "descartar_filas",
+    "obtener_observacion",
+    "observaciones_con_sugerencia",
+    "poner_contadores",
+    "reclasificar_filas_corregidas",
     "archivo_por_carga",
     "cargas_de_archivos",
     "consulta_cargas",
