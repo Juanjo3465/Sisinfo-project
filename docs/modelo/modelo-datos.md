@@ -363,6 +363,7 @@ Archivos guardados en MinIO: los datos de las cargas y las exportaciones generad
 | `franja_id` | INT | N | FK `franja`. Listas y contingencia |
 | `tardia` | BOOLEAN | | Verdadera si se carga con el periodo en revisión |
 | `motivo` | VARCHAR(255) | N | Contingencia y cargas tardías |
+| `campos` | JSON | N | Campos del formulario que `aplicar` necesita (`mes`, `modo`, `subtipo`…), tal como se validaron al subir. Migración `b2c4a1d9e7f0` |
 | `filas_leidas` | INT | | |
 | `filas_validas` | INT | | |
 | `filas_con_error` | INT | | |
