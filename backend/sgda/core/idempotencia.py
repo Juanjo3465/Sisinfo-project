@@ -282,6 +282,7 @@ def con_idempotencia[F: Callable[..., Any]](funcion: F) -> F:
         envoltura.__signature__ = firma.replace(  # type: ignore[attr-defined]
             parameters=[*params.values(), *inyectar]
         )
+    envoltura._sgda_con_idempotencia = True  # type: ignore[attr-defined]
     return envoltura  # type: ignore[return-value]
 
 

@@ -79,6 +79,7 @@ jobs:
             exit 1
           fi
           uv run alembic upgrade head
+          uv run alembic check
 
       - name: pytest
         working-directory: backend

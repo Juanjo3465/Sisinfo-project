@@ -57,6 +57,7 @@ class Codigos:
     NOVEDADES_ABIERTAS = "novedades_abiertas"
     CONTRASENA_REUTILIZADA = "contrasena_reutilizada"
     ENLACE_VENCIDO = "enlace_vencido"
+    OPERACION_NO_PERMITIDA = "operacion_no_permitida"
     # 503 (infraestructura: no es un bug, el usuario reintenta)
     SISTEMA_OCUPADO = "sistema_ocupado"
     SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
@@ -197,6 +198,20 @@ async def _manejar_dominio(_: Request, exc: ErrorDominio) -> JSONResponse:
     return _respuesta(exc.http, exc.codigo, exc.mensaje, exc.campos, exc.efectos)
 
 
+_MENSAJES_VALIDACION: dict[str, str] = {
+    "missing": "Este campo es obligatorio.",
+    "string_too_short": "El texto es demasiado corto.",
+    "string_too_long": "El texto es demasiado largo.",
+    "date_from_datetime_parsing": "Ingresa una fecha válida (AAAA-MM-DD).",
+    "date_parsing": "Ingresa una fecha válida (AAAA-MM-DD).",
+    "int_parsing": "Ingresa un número entero válido.",
+    "greater_than_equal": "El valor es menor al mínimo permitido.",
+    "less_than_equal": "El valor supera el máximo permitido.",
+    "literal_error": "El valor seleccionado no es válido.",
+    "extra_forbidden": "Este campo no está permitido.",
+}
+
+
 async def _manejar_validacion(_: Request, exc: RequestValidationError) -> JSONResponse:
     errores = exc.errors()
     # Un parámetro no declarado en un esquema de consulta extra="forbid".
@@ -214,7 +229,11 @@ async def _manejar_validacion(_: Request, exc: RequestValidationError) -> JSONRe
     for e in errores:
         loc = e.get("loc") or ()
         campo = str(loc[-1]) if loc else "_"
-        campos[campo] = e.get("msg", "Dato inválido")
+        tipo = str(e.get("type") or "")
+        msg = _MENSAJES_VALIDACION.get(tipo) or str(e.get("msg") or "Dato inválido").removeprefix(
+            "Value error, "
+        )
+        campos[campo] = msg
     return _respuesta(400, Codigos.DATOS_INVALIDOS, "Hay datos que no pasan la validación.", campos)
 
 
@@ -274,9 +293,14 @@ async def _manejar_inesperado(peticion: Request, exc: Exception) -> JSONResponse
     # en una excepción de dominio con su propia prueba.
     _log.exception("error no controlado")
     # El id de la petición: el manejador de 500 corre en el middleware más externo,
-    # cuando el contextvar ya se liberó, así que se toma de la cabecera (la pone
-    # Nginx) con el contextvar como respaldo.
-    rid = peticion.headers.get("x-request-id") or id_peticion_var.get()
+    # cuando el contextvar ya se liberó, así que se lee primero de `scope.state`
+    # (lo pone `MiddlewareRegistro`), luego de la cabecera y por último del contextvar.
+    estado_scope = peticion.scope.get("state") or {}
+    rid = (
+        estado_scope.get("id_peticion")
+        or peticion.headers.get("x-request-id")
+        or id_peticion_var.get()
+    )
     return _respuesta(
         500,
         Codigos.ERROR_INTERNO,

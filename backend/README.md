@@ -95,7 +95,7 @@ def registrar(db, usuario, datos):
 - Trabajos: `trabajos.encolar/manejador/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8].
 - Tareas del trabajador: `@tareas.programada("nombre")` [LT §7.5]. Parámetros:
   `configuracion.valor(db, clave)` (única fuente, sin caché) [LT §13.6].
-- Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local`. Excel/CSV seguros:
+- Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local/a_iso_utc` (`a_iso_utc` serializa instantes UTC con sufijo `Z`). Excel/CSV seguros:
   `exportacion.escribir_texto/valor_csv/libro_desde_filas` [LT §11.4].
 - Bitácora: `auditoria.servicio.registrar(db, usuario, accion, tabla, registro_id, antes, despues)`.
 
@@ -122,7 +122,7 @@ def registrar(db, usuario, datos):
 ## 5. Cómo probar
 
 - Contra **MySQL 8 en Docker**, nunca SQLite [LT §13.2]. Fixtures de `pruebas/conftest.py`:
-  `fabrica_sesion_pruebas` (sesión) y `esquema_creable` (70 tablas, limpio por prueba). La sesión
+  `fabrica_sesion_pruebas` (sesión), `esquema_creable` (70 tablas, limpio por prueba) y `sesion_de(cliente, usuario)` (crea sesión directa en BD, coloca cookies y devuelve el token CSRF). La sesión
   propia de core (idempotencia, eventos, trabajos, resolutor) se apunta a la de pruebas con
   `monkeypatch.setattr("sgda.core.<mod>.FabricaSesion", fabrica_sesion_pruebas)`.
 - **Reloj simulado**: pasa `ahora=` a las funciones que lo aceptan (`eventos`, `trabajos`, `tareas`);

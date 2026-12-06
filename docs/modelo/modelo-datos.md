@@ -289,7 +289,7 @@ Los permisos de un usuario son los de su rol más los suyos; `exigir_permiso` re
 | `creado_en` | DATETIME(6) | | |
 | `version` | INT | | |
 
-Índices: `(rol_id, estado)`, `(ultimo_ingreso)`.
+Índices: `(rol_id, estado)`, `(ultimo_ingreso)`, `(correo)`.
 
 ### `sesion`
 
@@ -318,12 +318,14 @@ Técnica: se depura al vencer.
 | `motivo` | VARCHAR(255) | | Obligatorio |
 | `realizado_por` | INT | | FK `usuario` |
 
+Índice: `(en)` para consultas paginadas de historial por rango de fechas (`GET /usuarios/cambios`).
+
 ### `enlace_recuperacion` y `contrasena_anterior`
 
 | Tabla | Columnas |
 |---|---|
 | `enlace_recuperacion` | `id`, `usuario_id` (FK), `token_hash` BINARY(32) UK, `creado_en`, `vence_en` (30 min), `usado_en` N |
-| `contrasena_anterior` | `id`, `usuario_id` (FK), `contrasena_hash`, `usada_hasta` (se guardan las últimas 5) |
+| `contrasena_anterior` | `id`, `usuario_id` (FK), `contrasena_hash`, `usada_hasta` (se consultan las últimas 5; no se borran filas) |
 
 ---
 

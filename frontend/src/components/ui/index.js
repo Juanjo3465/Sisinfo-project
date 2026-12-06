@@ -28,6 +28,7 @@ export { OpcionLista } from './OpcionLista/OpcionLista.jsx';
 export { PanelDeslizante } from './PanelDeslizante/PanelDeslizante.jsx';
 export { RielPasos } from './RielPasos/RielPasos.jsx';
 export { ParesClaveValor, Seccion } from './Seccion/Seccion.jsx';
+export { Selector } from './Selector/Selector.jsx';
 export { Tabla } from './Tabla/Tabla.jsx';
 export { TarjetaIndicador } from './TarjetaIndicador/TarjetaIndicador.jsx';
 export { ZonaCarga } from './ZonaCarga/ZonaCarga.jsx';

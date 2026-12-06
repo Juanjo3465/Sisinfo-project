@@ -12,6 +12,12 @@ export const MENUS_POR_ROL = {
         permiso: 'configuracion.editar_nutricion',
       },
       {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
+      {
         id: 'historiales',
         texto: 'Historiales',
         subitems: [
@@ -35,6 +41,12 @@ export const MENUS_POR_ROL = {
         a: '/nutricion/configuracion',
         permiso: 'configuracion.editar_nutricion',
       },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
     ],
   },
   enfermeria: {
@@ -43,6 +55,12 @@ export const MENUS_POR_ROL = {
     secciones: [
       { id: 'dietas', texto: 'Dietas del piso', a: '/enfermeria/dietas' },
       { id: 'peticiones', texto: 'Peticiones extra', a: '/enfermeria/peticiones' },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
       {
         id: 'historiales',
         texto: 'Historiales',
@@ -58,7 +76,14 @@ export const MENUS_POR_ROL = {
       { id: 'historiales', texto: 'Historiales', alAbrir: true },
       { id: 'mas', texto: 'Más', alAbrir: true },
     ],
-    masMovil: [],
+    masMovil: [
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
+    ],
   },
   contratista: {
     nombreRol: 'Contratista',
@@ -67,6 +92,12 @@ export const MENUS_POR_ROL = {
       { id: 'despacho', texto: 'Por despachar', a: '/contratista/despacho' },
       { id: 'historial', texto: 'Historial de envíos', a: '/contratista/historial' },
       { id: 'contingencia', texto: 'Contingencia de envíos', a: '/contratista/contingencia' },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
     ],
     pestanasMovil: [
       { id: 'despacho', texto: 'Por despachar', a: '/contratista/despacho' },
@@ -75,6 +106,12 @@ export const MENUS_POR_ROL = {
     ],
     masMovil: [
       { id: 'contingencia', texto: 'Contingencia de envíos', a: '/contratista/contingencia' },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
     ],
   },
   hoteleria: {
@@ -94,6 +131,12 @@ export const MENUS_POR_ROL = {
       { id: 'periodos', texto: 'Periodos de liquidación', a: '/hoteleria/periodos' },
       { id: 'reportes', texto: 'Reportes', a: '/hoteleria/reportes' },
       { id: 'parametros', texto: 'Parámetros del contrato', a: '/hoteleria/parametros' },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
       {
         id: 'historiales',
         texto: 'Historiales',
@@ -118,6 +161,12 @@ export const MENUS_POR_ROL = {
       { id: 'reportes', texto: 'Reportes', a: '/hoteleria/reportes' },
       { id: 'parametros', texto: 'Parámetros del contrato', a: '/hoteleria/parametros' },
       { id: 'historiales', texto: 'Historiales', alAbrir: true },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
+      },
     ],
   },
   docencia: {
@@ -130,6 +179,12 @@ export const MENUS_POR_ROL = {
         texto: 'Festivos',
         a: '/docencia/festivos',
         permiso: 'festivos.editar',
+      },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
       },
       {
         id: 'historiales',
@@ -151,6 +206,12 @@ export const MENUS_POR_ROL = {
         texto: 'Festivos',
         a: '/docencia/festivos',
         permiso: 'festivos.editar',
+      },
+      {
+        id: 'usuarios',
+        texto: 'Usuarios',
+        a: '/admin/usuarios',
+        permiso: 'usuarios.crear_de_su_rol',
       },
     ],
   },

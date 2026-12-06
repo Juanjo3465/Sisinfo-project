@@ -1,14 +1,21 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/cliente.js';
 
-export function useAvisos({ habilitado = true, intervaloMs = 25_000 } = {}) {
+export function useAvisos({ usuarioId = null, habilitado = true, intervaloMs = 25_000 } = {}) {
   const marcaRef = useRef(null);
   const acumuladosRef = useRef([]);
-  const [vistos, setVistos] = useState(() => new Set());
+  const [vistosEstado, setVistosEstado] = useState(() => ({ uid: usuarioId, ids: new Set() }));
+
+  useEffect(() => {
+    marcaRef.current = null;
+    acumuladosRef.current = [];
+  }, [usuarioId]);
+
+  const vistos = vistosEstado.uid === usuarioId ? vistosEstado.ids : new Set();
 
   const consulta = useQuery({
-    queryKey: ['inicio', 'notificaciones'],
+    queryKey: ['inicio', 'notificaciones', usuarioId],
     enabled: habilitado,
     queryFn: async () => {
       const ruta = marcaRef.current
@@ -40,10 +47,11 @@ export function useAvisos({ habilitado = true, intervaloMs = 25_000 } = {}) {
   const nuevos = elementos.filter((el) => !vistos.has(el.id));
 
   const marcarTodosVistos = () => {
-    setVistos((prev) => {
-      const siguiente = new Set(prev);
+    setVistosEstado((prev) => {
+      const base = prev.uid === usuarioId ? prev.ids : new Set();
+      const siguiente = new Set(base);
       for (const el of elementos) siguiente.add(el.id);
-      return siguiente;
+      return { uid: usuarioId, ids: siguiente };
     });
   };
 
