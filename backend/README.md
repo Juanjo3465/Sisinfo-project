@@ -99,6 +99,23 @@ def registrar(db, usuario, datos):
   `exportacion.escribir_texto/valor_csv/libro_desde_filas` [LT §11.4].
 - Bitácora: `auditoria.servicio.registrar(db, usuario, accion, tabla, registro_id, antes, despues)`.
 
+### Piezas de B2 (archivos y cargas; guía B2 §6)
+
+- Archivos: `archivos.servicio.guardar_archivo/abrir_archivo/registrar_verificador_acceso`. El
+  almacén es un protocolo (`archivos.almacenamiento`, [ADR 014](../docs/adr/014-almacen-detras-de-un-protocolo.md));
+  `archivos.manejadores` registra el adaptador S3.
+- Lectores: cada fuente implementa `cargas.dominio.Lector` (`tipo`, `subtipos`, `campos_requeridos`,
+  `permiso_cargar`, `validar_campos`, `leer`, `validar`, `aplicar`, `resumen`) y lo registra con
+  `cargas.servicio.registrar_lector`. Para guardar equivalencias de dietas (D2) implementa además
+  `al_corregir_observacion` (`LectorConCorreccion`). `aplicar` recibe `FilaParaAplicar` con
+  `correcciones` (`{campo: valor}`) y `ContextoCarga.campos` (`mes`, `modo`…).
+- Ganchos: `registrar_verificador_periodo` (`parametros`), `registrar_verificador_corte`
+  (`programacion`), `registrar_resolutor(clase, fn)` (mostrar el nombre de un periodo, franja o sección sin leer sus tablas).
+- Para `programacion` y `cierre`: `cargas.servicio.marcar_publicadas(db, usuario, carga_ids)`,
+  `hay_cargas_aplicando(db, periodo_id=None)`, `listar_filas_validas(db, carga_id, despues_de_id, limite)`.
+- Un archivo `trabajos.py` de un módulo no se importa solo: el módulo lo importa desde su
+  `manejadores.py` (el trabajador y la web solo cargan `manejadores`, `lector`, `resumen`, `tareas`).
+
 ## 3. Prohibido (rompe la build o la revisión)
 
 - `commit()`/`rollback()` fuera de core: la transacción la maneja `@caso_de_uso`.

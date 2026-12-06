@@ -351,7 +351,7 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
 | POST | `/cargas/{id}/sugerencias` | El rol del tipo | Acepta todas las sugerencias pendientes de la carga | Diálogo Aceptar sugerencias | 200 |
 | POST | `/cargas/{id}/descartar` | `nutricion` | Descarta una carga de Dinámica o censo antes de publicar: sale del borrador y queda `descartada` con quién y cuándo | Diálogo Descartar carga | 200 |
 | POST | `/cargas/{id}/aplicar` | El rol del tipo (convenios, biométrico, contingencia) | Aplica la carga ya validada: sus filas pasan a los registros | Diálogo Aplicar carga | 202 |
-| GET | `/cargas` | `nutricion`, `docencia`, `hoteleria` | Historial de cargas. Filtros: `tipo`, `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q` (archivo o persona), `pagina`, `tamano` | Historial de cargas, Archivos cargados | 200 |
+| GET | `/cargas` | `nutricion`, `docencia`, `hoteleria` | Historial de cargas. Filtros: `tipo`, `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q` (archivo o persona; **aún no implementado**, TP-10), `pagina`, `tamano` | Historial de cargas, Archivos cargados | 200 |
 | GET | `/archivos/{id}` | Quien tenga permiso sobre la carga o la exportación | Descarga el archivo tal como se subió o se generó | Documentos cargados, exportaciones | 200 |
 
 | Tipo | Quién | Campos | Al aplicar |
@@ -389,7 +389,10 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
 - **Archivo no válido** (falta una columna, no se puede leer): la carga queda `rechazada` con el mensaje "No se pudo leer «marcaciones_nov.xlsx»: falta la columna «Documento». Descarga la plantilla del biométrico, copia tus datos en ella y vuelve a subirlo."
 - **Celdas con fórmula:** se toma el valor que Excel guardó; si no hay valor guardado, error de fila: "Abre el archivo en Excel, guárdalo y vuelve a subirlo".
 - **Cargas tardías:** con el periodo en `en_revision`, se admiten las de fuentes confiables. Reglas por fila y efecto en las novedades: sección 12.1.
-- **`/aplicar`:** exige estado `lista` (si no, 409 `observaciones_abiertas`). Responde 202 y deja la carga en `aplicando`; mientras tanto no se puede cerrar el periodo. Al terminar, evento `carga_aplicada`.
+- **`/aplicar`:** exige estado `lista` (si no, 409 `observaciones_abiertas`). Responde 202 y deja la carga en `aplicando`; mientras tanto no se puede cerrar el periodo. Al terminar, evento `carga_aplicada`. Si ya se está aplicando, 409 `tarea_en_curso`; en Dinámica y censo (no se aplican), 409 `cambio_concurrente`. Con la misma `Idempotency-Key` no se encola dos veces.
+- **Alcance de lectura y operación:** quien tiene el permiso del tipo (`convenios.cargar`, `cargas.biometrico`, `cargas.contingencia_*`, `programacion.cargar`) lee y opera las cargas de ese tipo; `cargas.consultar_todas` (`hoteleria`) las lee todas. Una carga fuera del alcance responde 404; quien solo puede leerla y quiere operarla, 403.
+- **`PATCH …/observaciones/{id}`:** `accion` `corregir` (pide `correccion`) o `aceptar` (pide `nota`, sin `correccion`). `fuera_del_periodo`, `seccion_ya_enviada` y `ya_registrado` solo se aceptan. `guardar_equivalencia` solo con `corregir` sobre `dieta_no_reconocida`. 400 si algo no cumple; 409 `cambio_concurrente` si la observación ya se resolvió o la carga ya no admite correcciones. Al resolver la última observación que bloquea, la carga pasa a `lista`. La respuesta trae la observación y el estado actual de la carga.
+- **`POST …/sugerencias`:** acepta, en una sola transacción, las pendientes que traen sugerencia; las demás quedan como están. Responde `{aceptadas, carga}`.
 - **Archivos:** se guardan en MinIO y no se modifican nunca. La descarga pasa por el backend, que revisa el permiso y la registra en la bitácora. No hay archivos de soporte.
 
 ### Ejemplo: `GET /cargas/{id}` (lista de hospitalización)
