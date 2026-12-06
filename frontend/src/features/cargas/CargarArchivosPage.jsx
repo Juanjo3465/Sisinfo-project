@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Chip, GrupoChipsFiltro } from '../../components/ui/index.js';
+import { Aviso, Chip, GrupoChipsFiltro } from '../../components/ui/index.js';
 import { useFranjas } from './api.js';
 import { FormularioCarga } from './FormularioCarga.jsx';
 import { PantallaCargas } from './PantallaCargas.jsx';
@@ -14,6 +14,7 @@ export function CargarArchivosPage({ propsPantalla }) {
   const [tipo, setTipo] = useState(TIPOS_DE_NUTRICION[0]);
   const franjas = useFranjas();
   const inicio = propsPantalla.menu?.inicio ?? '/';
+  const requiereFranja = TIPOS_CARGA[tipo]?.campos?.includes('franja_id');
 
   return (
     <PantallaCargas propsPantalla={propsPantalla} titulo="Cargar archivos" destinoVolver={inicio}>
@@ -28,6 +29,13 @@ export function CargarArchivosPage({ propsPantalla }) {
           />
         ))}
       </GrupoChipsFiltro>
+      {franjas.isError && requiereFranja ? (
+        <Aviso
+          tipo="Error"
+          titulo="No se pudieron cargar las franjas"
+          detalle="Intenta recargar la página o revisa la conexión."
+        />
+      ) : null}
       <FormularioCarga
         key={tipo}
         tipo={tipo}

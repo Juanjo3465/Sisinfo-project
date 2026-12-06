@@ -22,10 +22,11 @@ function consulta(filtros = {}) {
 
 const ESTADOS_EN_CURSO = ['validando', 'aplicando'];
 
-export function useCargas(filtros = {}) {
+export function useCargas(filtros = {}, { habilitado = true } = {}) {
   return useQuery({
     queryKey: clavesCargas.lista(filtros),
     queryFn: () => api(`/cargas${consulta(filtros)}`),
+    enabled: habilitado,
   });
 }
 

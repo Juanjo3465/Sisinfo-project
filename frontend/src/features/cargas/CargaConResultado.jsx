@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSesion } from '../../api/sesion.jsx';
-import { Seccion } from '../../components/ui/index.js';
+import { Aviso, Seccion } from '../../components/ui/index.js';
 import { useFranjas } from './api.js';
 import { FormularioCarga } from './FormularioCarga.jsx';
 import { PanelRevisarCarga } from './PanelRevisarCarga.jsx';
 import { PantallaCargas } from './PantallaCargas.jsx';
-import { SUBTIPOS_CONTINGENCIA, permisoDeCarga } from './tipos.js';
+import { SUBTIPOS_CONTINGENCIA, TIPOS_CARGA, permisoDeCarga } from './tipos.js';
 
 // Hotelería sube las contingencias de dietas (PC-01) y de comidas de médicos (PC-03);
 // la de envíos (PC-02) la sube el contratista.
@@ -21,9 +21,17 @@ export function CargaConResultado({ propsPantalla, tipo, titulo, destino }) {
   const { puede } = useSesion();
   const franjas = useFranjas();
   const [carga, setCarga] = useState(null);
+  const requiereFranja = TIPOS_CARGA[tipo]?.campos?.includes('franja_id');
 
   return (
     <PantallaCargas propsPantalla={propsPantalla} titulo={titulo} destinoVolver={destino}>
+      {franjas.isError && requiereFranja ? (
+        <Aviso
+          tipo="Error"
+          titulo="No se pudieron cargar las franjas"
+          detalle="Intenta recargar la página o revisa la conexión."
+        />
+      ) : null}
       <FormularioCarga
         tipo={tipo}
         franjas={franjas.data ?? []}

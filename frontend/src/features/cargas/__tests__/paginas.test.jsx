@@ -8,6 +8,7 @@ import { servidor } from '../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
 import { ProveedorDialogos, ProveedorNotificaciones } from '../../../components/ui/index.js';
 import { RutasSgda } from '../../../rutas/RutasSgda.jsx';
+import { RUTAS_POR_ROL } from '../../../rutas/rutasPorRol.js';
 
 const NUTRICION = {
   ...USUARIOS_SEMILLA.nutricion,
@@ -298,5 +299,54 @@ describe('Pantallas de B2 (T9)', () => {
     renderizarRuta('/nutricion/cargas/abc', NUTRICION);
 
     expect(await screen.findByText('Carga no encontrada')).toBeInTheDocument();
+  });
+
+  it('Archivos cargados envía tipos=biometrico,contingencia cuando está en Todas', async () => {
+    const consultas = [];
+    servidor.use(
+      http.get('/api/v1/cargas', ({ request }) => {
+        consultas.push(new URL(request.url).searchParams);
+        return HttpResponse.json(pagina(ITEM));
+      })
+    );
+    renderizarRuta('/hoteleria/archivos', HOTELERIA);
+
+    await screen.findByRole('heading', { name: 'Archivos cargados' });
+    await waitFor(() => expect(consultas.length).toBeGreaterThan(0));
+    expect(consultas[0].get('tipos')).toBe('biometrico,contingencia');
+    expect(consultas[0].get('tipo')).toBeNull();
+  });
+
+  it('FiltrosCargas valida desde > hasta sin disparar consulta inválida', async () => {
+    const consultas = [];
+    servidor.use(
+      http.get('/api/v1/cargas', ({ request }) => {
+        consultas.push(new URL(request.url).searchParams);
+        return HttpResponse.json(pagina(ITEM));
+      })
+    );
+    renderizarRuta('/nutricion/historiales/cargas', NUTRICION);
+    await screen.findByRole('heading', { name: 'Historial de cargas' });
+    await waitFor(() => expect(consultas.length).toBe(1));
+
+    fireEvent.change(screen.getByLabelText('Desde'), { target: { value: '2026-12-10' } });
+    await waitFor(() => expect(consultas.length).toBe(2));
+    fireEvent.change(screen.getByLabelText('Hasta'), { target: { value: '2026-12-01' } });
+
+    expect(
+      await screen.findByText('La fecha inicial no puede ser mayor que la final.')
+    ).toBeInTheDocument();
+    expect(consultas.length).toBe(2);
+    expect(consultas.some((p) => p.get('hasta') === '2026-12-01')).toBe(false);
+  });
+
+  it('todas las rutas B2 en rutasPorRol declaran un permiso', () => {
+    const rutasB2 = Object.values(RUTAS_POR_ROL)
+      .flat()
+      .filter((r) => r.paquete === 'B2');
+    expect(rutasB2.length).toBeGreaterThan(0);
+    for (const r of rutasB2) {
+      expect(r.permiso).toBeTruthy();
+    }
   });
 });

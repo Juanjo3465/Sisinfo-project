@@ -37,6 +37,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de cargas',
       paquete: 'B2',
       horario: 'NoAplica',
+      permiso: 'cargas.consultar',
     },
     {
       ruta: '/nutricion/cargas/nueva',
@@ -52,6 +53,7 @@ export const RUTAS_POR_ROL = {
       paquete: 'B2',
       horario: 'Oculto',
       rutaMenu: '/nutricion/historiales/cargas',
+      permiso: 'cargas.consultar',
     },
   ],
   enfermeria: [
@@ -109,6 +111,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Archivos cargados',
       paquete: 'B2',
       horario: 'NoAplica',
+      permiso: 'cargas.consultar',
     },
     {
       ruta: '/hoteleria/archivos/biometrico',
@@ -132,6 +135,7 @@ export const RUTAS_POR_ROL = {
       paquete: 'B2',
       horario: 'Oculto',
       rutaMenu: '/hoteleria/archivos',
+      permiso: 'cargas.consultar',
     },
     {
       ruta: '/hoteleria/periodos',
@@ -169,6 +173,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de cargas',
       paquete: 'B2',
       horario: 'NoAplica',
+      permiso: 'cargas.consultar',
     },
     {
       ruta: '/hoteleria/historiales/ajustes',
@@ -208,6 +213,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Cargas del Excel',
       paquete: 'B2',
       horario: 'NoAplica',
+      permiso: 'cargas.consultar',
     },
     {
       ruta: '/docencia/cargas/:id',
@@ -215,6 +221,7 @@ export const RUTAS_POR_ROL = {
       paquete: 'B2',
       horario: 'Oculto',
       rutaMenu: '/docencia/historiales/cargas',
+      permiso: 'cargas.consultar',
     },
   ],
   admin_ti: [

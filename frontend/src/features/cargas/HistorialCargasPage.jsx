@@ -14,15 +14,29 @@ const TAMANO = 25;
  */
 export function HistorialCargasPage({ propsPantalla }) {
   const config = HISTORIAL_POR_ROL[propsPantalla.rolBase];
-  const [filtros, setFiltros] = useState({ tipo: '', estado: '', desde: '', hasta: '', pagina: 1 });
-  const consulta = useCargas({
-    tipo: filtros.tipo,
-    estado: filtros.estado,
-    desde: filtros.desde,
-    hasta: filtros.hasta,
-    pagina: filtros.pagina,
-    tamano: TAMANO,
+  const [filtros, setFiltros] = useState({
+    tipo: '',
+    q: '',
+    estado: '',
+    tardia: '',
+    desde: '',
+    hasta: '',
+    pagina: 1,
   });
+  const rangoInvalido = Boolean(filtros.desde && filtros.hasta && filtros.desde > filtros.hasta);
+  const consulta = useCargas(
+    {
+      tipo: filtros.tipo,
+      q: filtros.q || undefined,
+      estado: filtros.estado,
+      tardia: filtros.tardia || undefined,
+      desde: filtros.desde,
+      hasta: filtros.hasta,
+      pagina: filtros.pagina,
+      tamano: TAMANO,
+    },
+    { habilitado: Boolean(config) && !rangoInvalido }
+  );
 
   return (
     <PantallaCargas

@@ -276,6 +276,7 @@ def consulta_cargas(
     *,
     alcance: Alcance | None,
     tipo: str | None,
+    tipos: tuple[str, ...] | None = None,
     estado: str | None,
     periodo_id: int | None,
     fecha_servicio: date | None,
@@ -300,6 +301,8 @@ def consulta_cargas(
                 for t, s in sorted(alcance, key=lambda par: (par[0], par[1] or ""))
             ]
             consulta = consulta.where(or_(*pares))
+    if tipos:
+        consulta = consulta.where(Carga.tipo.in_(tipos))
     for columna, valor in (
         (Carga.tipo, tipo),
         (Carga.estado, estado),

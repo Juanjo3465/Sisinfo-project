@@ -504,6 +504,7 @@ def listar_cargas(
         consulta_base = repositorio.consulta_cargas(
             alcance=alcance,
             tipo=filtros.tipo,
+            tipos=filtros.lista_tipos,
             estado=filtros.estado,
             periodo_id=filtros.periodo_id,
             fecha_servicio=filtros.fecha_servicio,
@@ -522,6 +523,7 @@ def listar_cargas(
     consulta = repositorio.consulta_cargas(
         alcance=alcance,
         tipo=filtros.tipo,
+        tipos=filtros.lista_tipos,
         estado=filtros.estado,
         periodo_id=filtros.periodo_id,
         fecha_servicio=filtros.fecha_servicio,

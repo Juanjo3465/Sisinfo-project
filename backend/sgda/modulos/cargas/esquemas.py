@@ -6,9 +6,9 @@ Los filtros heredan `extra="forbid"`: un parámetro que no está aquí da 400
 from __future__ import annotations
 
 from datetime import date
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from sgda.core.paginacion import FiltrosBase, RangoFechas
 
@@ -39,6 +39,7 @@ class FiltrosCargas(FiltrosBase):
     una fecha vieja debe aparecer."""
 
     tipo: TipoCarga | None = None
+    tipos: str | None = None
     estado: EstadoCarga | None = None
     periodo_id: int | None = Field(default=None, ge=1)
     fecha_servicio: date | None = None
@@ -46,6 +47,26 @@ class FiltrosCargas(FiltrosBase):
     tardia: bool | None = None
     desde: date | None = None
     hasta: date | None = None
+
+    @field_validator("tipos")
+    @classmethod
+    def _validar_tipos(cls, valor: str | None) -> str | None:
+        if valor is None:
+            return None
+        partes = [p.strip() for p in valor.split(",") if p.strip()]
+        if not partes:
+            return None
+        validos = set(get_args(TipoCarga))
+        invalidos = [p for p in partes if p not in validos]
+        if invalidos:
+            raise ValueError(f"Tipo de carga no válido: {invalidos[0]}")
+        return ",".join(partes)
+
+    @property
+    def lista_tipos(self) -> tuple[str, ...] | None:
+        if not self.tipos:
+            return None
+        return tuple(p for p in self.tipos.split(",") if p)
 
     @model_validator(mode="after")
     def _rango(self) -> FiltrosCargas:

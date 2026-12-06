@@ -563,14 +563,15 @@ def test_aplicar_carga_ya_incluida_da_409_cambio_concurrente(
 def test_aplicar_con_periodo_aprobado_da_409(
     cliente, fabrica_sesion_pruebas, operador, monkeypatch
 ):
+    periodo_id = _periodo(fabrica_sesion_pruebas)
     carga_id = _lista(fabrica_sesion_pruebas, operador)
     with fabrica_sesion_pruebas() as db, db.begin():
         carga = db.get(Carga, carga_id)
-        carga.periodo_id = 5
+        carga.periodo_id = periodo_id
     monkeypatch.setattr(
         servicio,
         "_resolutores",
-        {"periodo": lambda db, ids: {5: {"nombre": "2026-11", "estado": "aprobado"}}},
+        {"periodo": lambda db, ids: {periodo_id: {"nombre": "2026-11", "estado": "aprobado"}}},
     )
 
     r = _aplicar(cliente(operador), carga_id, 78)
@@ -581,15 +582,16 @@ def test_aplicar_con_periodo_aprobado_da_409(
 def test_datos_tardios_solo_se_publica_si_periodo_sigue_en_revision(
     cliente, fabrica_sesion_pruebas, operador, monkeypatch
 ):
+    periodo_id = _periodo(fabrica_sesion_pruebas)
     carga_id = _lista(fabrica_sesion_pruebas, operador)
     with fabrica_sesion_pruebas() as db, db.begin():
         carga = db.get(Carga, carga_id)
         carga.tardia = True
-        carga.periodo_id = 9
+        carga.periodo_id = periodo_id
     monkeypatch.setattr(
         servicio,
         "_resolutores",
-        {"periodo": lambda db, ids: {9: {"nombre": "2026-11", "estado": "abierto"}}},
+        {"periodo": lambda db, ids: {periodo_id: {"nombre": "2026-11", "estado": "abierto"}}},
     )
 
     _aplicar_y_correr(cliente(operador), fabrica_sesion_pruebas, carga_id)

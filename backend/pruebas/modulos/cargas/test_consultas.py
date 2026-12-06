@@ -362,3 +362,25 @@ def test_filtro_q_no_pierde_cargas_antiguas_por_archivos_mas_recientes(
     assert r.status_code == 200
     ids = [item["id"] for item in r.json()["elementos"]]
     assert vieja.carga_id in ids
+
+
+def test_filtro_tipos_multiple_filtra_y_rechaza_invalido(cliente, fabrica_sesion_pruebas, todos):
+    from sgda.modulos.cargas import servicio as cargas_srv
+
+    from .lector_falso import LectorFalso
+
+    cargas_srv.registrar_lector(LectorFalso("biometrico", "cargas.biometrico"))
+    cargas_srv.registrar_lector(LectorFalso("contingencia", "cargas.contingencia_hoteleria"))
+
+    bio = _subir(fabrica_sesion_pruebas, todos, tipo="biometrico")
+    conv = _subir(fabrica_sesion_pruebas, todos, tipo="convenios")
+
+    http = cliente(todos)
+    r = http.get("/api/v1/cargas", params={"tipos": "biometrico,contingencia"})
+    assert r.status_code == 200
+    ids = {item["id"] for item in r.json()["elementos"]}
+    assert bio.carga_id in ids
+    assert conv.carga_id not in ids
+
+    invalido = http.get("/api/v1/cargas", params={"tipos": "biometrico,inventado"})
+    assert invalido.status_code == 400

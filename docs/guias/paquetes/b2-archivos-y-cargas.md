@@ -204,7 +204,7 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T5 · Consultas de cargas: `GET /cargas`, `GET /cargas/{id}` y `GET /cargas/{id}/observaciones`
 
 **Hacer** [API 5], [API 1.5], [API 16], [LT 9.4]:
-- `GET /cargas`: paginado con lista blanca de filtros (`tipo`, `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q`), rango de fechas con tope, alcance por rol (`hoteleria` ve todas; `nutricion`, `docencia`, `contratista` solo las de sus tipos).
+- `GET /cargas`: paginado con lista blanca de filtros (`tipo`, `tipos` separado por comas para `ArchivosCargadosPage` en «Todas», `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q`), rango de fechas con tope, alcance por rol (`hoteleria` ve todas; `nutricion`, `docencia`, `contratista` solo las de sus tipos).
 - `GET /cargas/{id}`: devuelve la estructura de [API 5] (archivo, secciones de `carga_alcance`, usuario, periodo, contadores y `resumen` del lector).
 - `GET /cargas/{id}/observaciones`: filtros `tipo`, `estado`, paginado; solo rol del tipo o `hoteleria`.
 - Verificar con `EXPLAIN` las consultas sobre los índices `(tipo, cargada_en)`, `ix_carga_cargada_en_id` `(cargada_en, id)`, `(fecha_servicio, franja_id, estado)`, `(periodo_id, estado)` y `(carga_id, estado, id)`.
@@ -257,7 +257,11 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 **Hacer** siguiendo cada ficha de `docs/prototipo/b2/` y sus nodos de Figma:
 - `CargarArchivosPage` (`cargar-archivos.md`), `RevisarCargaPage` (`revisar-carga.md`), `ArchivosCargadosPage` (`archivos-cargados.md`), `HistorialCargasPage` (`historial-cargas.md`).
 - Envoltorios de ruta para `cargar-biometrico.md` y `cargar-contingencia.md` usando `FormularioCarga` (listos para que P7 y P8 solo conecten sus lectores en backend).
-- Registrar las rutas en `src/rutas/` con `<ConPermiso>` según el rol.
+- Registrar las rutas en `src/rutas/rutasPorRol.js` con `permiso` explícito por ruta:
+  - `programacion.cargar`: `/nutricion/cargas/nueva`
+  - `cargas.biometrico`: `/hoteleria/archivos/biometrico`
+  - `cargas.contingencia_hoteleria`: `/hoteleria/archivos/contingencia`
+  - `cargas.consultar`: `/nutricion/historiales/cargas`, `/nutricion/cargas/:id`, `/hoteleria/archivos`, `/hoteleria/cargas/:id`, `/hoteleria/historiales/cargas`, `/docencia/historiales/cargas` y `/docencia/cargas/:id`
 
 **Aceptación**
 - Pantallas probadas en escritorio (1440 px) y móvil (390 px), sin errores de `axe`, estados cargando/vacío/error/sin permiso/carga tardía cubiertos, `npm run lint`, `npm test` y `npm run build` en verde.

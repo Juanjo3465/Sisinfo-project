@@ -404,7 +404,7 @@ export function PanelRevisarCarga({
             alHacerClic={aplicarCarga}
           />
         ) : null}
-        {!seAplica(c.tipo) && estadoCarga === 'lista' ? slotPublicar : null}
+        {puedeOperar && !seAplica(c.tipo) && estadoCarga === 'lista' ? slotPublicar : null}
         {puedeQuitar ? (
           <Boton
             tipo="Alerta"
