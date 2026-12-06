@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import { servidor } from '../../pruebas/servidor.js';
+import { renderizarConRouter } from '../../pruebas/renderizarConRouter.jsx';
 import { USUARIOS_SEMILLA } from '../../pruebas/manejadores.js';
 import { ConPermiso } from '../../api/sesion.jsx';
 import { RutasSgda } from '../RutasSgda.jsx';
@@ -15,14 +16,12 @@ function VisorRuta() {
 }
 
 function renderizarConRuta(rutaInicial) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[rutaInicial]}>
-        <RutasSgda />
-        <VisorRuta />
-      </MemoryRouter>
-    </QueryClientProvider>
+  return renderizarConRouter(
+    <>
+      <RutasSgda />
+      <VisorRuta />
+    </>,
+    { rutaInicial }
   );
 }
 

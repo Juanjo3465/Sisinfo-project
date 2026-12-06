@@ -1,13 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { Route, Routes, useLocation } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import axe from 'axe-core';
 import { servidor } from '../../../pruebas/servidor.js';
+import { renderizarConRouter } from '../../../pruebas/renderizarConRouter.jsx';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
-import { ProveedorDialogos, ProveedorNotificaciones } from '../../../components/ui/index.js';
 import { RutasSgda } from '../../../rutas/RutasSgda.jsx';
 import {
   IngresoPage,
@@ -29,18 +28,12 @@ async function auditarAxe(contenedor) {
 }
 
 function envolver(ui, rutaInicial = '/ingreso') {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <ProveedorNotificaciones>
-        <ProveedorDialogos>
-          <MemoryRouter initialEntries={[rutaInicial]}>
-            {ui}
-            <RutaActual />
-          </MemoryRouter>
-        </ProveedorDialogos>
-      </ProveedorNotificaciones>
-    </QueryClientProvider>
+  return renderizarConRouter(
+    <>
+      {ui}
+      <RutaActual />
+    </>,
+    { rutaInicial }
   );
 }
 
