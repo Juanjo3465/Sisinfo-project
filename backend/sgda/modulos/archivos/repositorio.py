@@ -53,16 +53,24 @@ def obtener_varios(db: Session, ids: Iterable[int]) -> list[Archivo]:
     return list(db.scalars(select(Archivo).where(Archivo.id.in_(ids))))
 
 
-def ids_por_prefijo_de_nombre(db: Session, prefijo: str, limite: int) -> list[int]:
+def ids_por_prefijo_de_nombre(
+    db: Session,
+    prefijo: str,
+    limite: int | None = 200,
+    *,
+    solo_ids: Iterable[int] | None = None,
+) -> list[int]:
     patron = prefijo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-    return list(
-        db.scalars(
-            select(Archivo.id)
-            .where(Archivo.nombre_original.like(patron, escape="\\"))
-            .order_by(Archivo.id.desc())
-            .limit(limite)
-        )
-    )
+    consulta = select(Archivo.id).where(Archivo.nombre_original.like(patron, escape="\\"))
+    if solo_ids is not None:
+        ids = set(solo_ids)
+        if not ids:
+            return []
+        consulta = consulta.where(Archivo.id.in_(ids))
+    consulta = consulta.order_by(Archivo.id.desc())
+    if limite is not None:
+        consulta = consulta.limit(limite)
+    return list(db.scalars(consulta))
 
 
 def actualizar_filas(db: Session, archivo_id: int, filas: int) -> None:

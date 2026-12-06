@@ -26,7 +26,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from sgda.core import eventos, trabajos
+from sgda.core import bitacora, eventos, trabajos
 from sgda.core.trabajos import TrabajoTomado
 from sgda.modulos.archivos import servicio as archivos
 from sgda.modulos.cargas import dominio, repositorio, servicio
@@ -70,7 +70,33 @@ def _sin_zona(instante: datetime | None) -> datetime | None:
     return instante.astimezone(UTC).replace(tzinfo=None)
 
 
-@trabajos.manejador("validar_carga", reanudable=True)
+def _al_fallar_validacion(db: Session, trabajo: TrabajoTomado, error: str) -> None:
+    carga_id = int(trabajo.datos["carga_id"])
+    carga = repositorio.obtener_bloqueada(db, carga_id)
+    if carga is None or carga.estado != dominio.VALIDANDO:
+        return
+    dominio.exigir_transicion(carga.tipo, carga.estado, dominio.RECHAZADA)
+    repositorio.poner_contadores(db, carga)
+    carga.estado = dominio.RECHAZADA
+    carga.mensaje_rechazo = (f"No se pudo validar la carga tras agotar los reintentos ({error}).")[
+        :255
+    ]
+    bitacora.registrar(
+        db,
+        None,
+        "fallo_validacion",
+        tabla="carga",
+        registro_id=carga_id,
+        despues={
+            "trabajo_id": trabajo.id,
+            "estado_anterior": dominio.VALIDANDO,
+            "estado": dominio.RECHAZADA,
+            "error": error,
+        },
+    )
+
+
+@trabajos.manejador("validar_carga", reanudable=True, al_fallar=_al_fallar_validacion)
 def validar_carga(db: Session, trabajo: TrabajoTomado, yo: str) -> dict[str, Any]:
     carga_id = int(trabajo.datos["carga_id"])
     campos = dominio.campos_desde_json(trabajo.datos.get("campos", {}))
@@ -207,7 +233,29 @@ def _cerrar(
 # --- aplicar_carga [guía B2 T7] -------------------------------------------------
 
 
-@trabajos.manejador("aplicar_carga", reanudable=True)
+def _al_fallar_aplicacion(db: Session, trabajo: TrabajoTomado, error: str) -> None:
+    carga_id = int(trabajo.datos["carga_id"])
+    carga = repositorio.obtener_bloqueada(db, carga_id)
+    if carga is None or carga.estado != dominio.APLICANDO:
+        return
+    dominio.exigir_transicion(carga.tipo, carga.estado, dominio.LISTA)
+    carga.estado = dominio.LISTA
+    bitacora.registrar(
+        db,
+        None,
+        "fallo_aplicacion",
+        tabla="carga",
+        registro_id=carga_id,
+        despues={
+            "trabajo_id": trabajo.id,
+            "estado_anterior": dominio.APLICANDO,
+            "estado": dominio.LISTA,
+            "error": error,
+        },
+    )
+
+
+@trabajos.manejador("aplicar_carga", reanudable=True, al_fallar=_al_fallar_aplicacion)
 def aplicar_carga(db: Session, trabajo: TrabajoTomado, yo: str) -> dict[str, Any]:
     """Aplica las filas válidas, corregidas y de novedad con el lector del tipo, por
     lotes. Cada lote es una transacción: lo que hace el lector, las filas marcadas

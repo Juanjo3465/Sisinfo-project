@@ -481,3 +481,68 @@ def test_marcar_publicadas_rechaza_lo_que_no_puede_publicarse(fabrica_sesion_pru
         with pytest.raises(ValueError, match="inexistentes"):
             servicio.marcar_publicadas(db, operador, [999999])
     assert _cargar(fabrica_sesion_pruebas, convenio).estado == "lista"
+
+
+def test_aplicar_carga_al_fallar_definitivo_vuelve_a_lista_y_deja_bitacora(
+    cliente, fabrica_sesion_pruebas, operador, lector, monkeypatch
+):
+    from sgda.modulos.auditoria.modelos import Bitacora
+
+    carga_id = _lista(fabrica_sesion_pruebas, operador)
+    assert _aplicar(cliente(operador), carga_id).status_code == 202
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        trabajo = db.scalars(select(Trabajo).where(Trabajo.tipo == "aplicar_carga")).one()
+        trabajo.max_intentos = 1
+
+    def _fallar_aplicar(db, contexto, filas):
+        raise RuntimeError("fallo aplicando lote")
+
+    monkeypatch.setattr(lector, "aplicar", _fallar_aplicar)
+    assert trabajos.procesar_uno(YO, None)
+
+    assert _cargar(fabrica_sesion_pruebas, carga_id).estado == "lista"
+    with fabrica_sesion_pruebas() as db:
+        acciones = list(
+            db.scalars(
+                select(Bitacora.accion).where(
+                    Bitacora.tabla == "carga", Bitacora.registro_id == carga_id
+                )
+            )
+        )
+    assert "fallo_aplicacion" in acciones
+
+
+def test_aplicar_no_entrega_filas_descartadas(cliente, fabrica_sesion_pruebas, operador, lector):
+    from sgda.modulos.cargas.modelos import ObservacionCarga
+
+    creada = servicio.crear_carga(
+        fabrica_sesion_pruebas(),
+        operador,
+        tipo="convenios",
+        nombre_archivo="c.csv",
+        flujo=io.BytesIO(csv_de([("101", "NORMAL"), ("102", "MAL")])),
+        campos_crudos={"mes": "2026-11", "modo": "reemplazar"},
+    )
+    assert trabajos.procesar_uno(YO, None)
+    carga_id = creada.carga_id
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        obs = db.scalars(
+            select(ObservacionCarga)
+            .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+            .where(FilaCarga.carga_id == carga_id)
+        ).one()
+        obs.tipo = "ya_registrado"
+        obs_id = obs.id
+
+    r = cliente(operador).post(
+        f"/api/v1/cargas/{carga_id}/observaciones/{obs_id}",
+        json={"accion": "aceptar", "nota": "ya existía"},
+        headers={"Idempotency-Key": "cccccccc-0000-0000-0000-000000000099"},
+    )
+    assert r.status_code == 200
+
+    _aplicar_y_correr(cliente(operador), fabrica_sesion_pruebas, carga_id)
+    assert len(lector.lotes) == 1
+    assert [f.datos["cama"] for f in lector.lotes[0]] == ["101"]

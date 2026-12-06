@@ -1044,6 +1044,7 @@ def ids_de_usuarios_por_nombre(db: Session, prefijo: str, limite: int = 200) -> 
         db.scalars(
             select(Usuario.id)
             .where(Usuario.nombre_completo.like(patron, escape="\\"))
+            .order_by(Usuario.id)
             .limit(limite)
         )
     )

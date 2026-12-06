@@ -313,3 +313,32 @@ def test_formula_sin_valor_cacheado_conserva_mensaje_al_rechazar(
     assert carga.estado == "rechazada"
     assert "fila 2, columna 3" in carga.mensaje_rechazo
     assert "Abre el archivo en Excel, guárdalo y vuelve a subirlo" in carga.mensaje_rechazo
+
+
+def test_validar_carga_al_fallar_definitivo_pasa_a_rechazada_y_deja_bitacora(
+    fabrica_sesion_pruebas, quien_carga, lector, monkeypatch
+):
+    from sgda.modulos.auditoria.modelos import Bitacora
+
+    def _fallar_lector(db, contexto, fila):
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(lector, "validar_fila", _fallar_lector)
+    creada = _subir(fabrica_sesion_pruebas, quien_carga[0], csv_de([("1", "A")]))
+    with fabrica_sesion_pruebas() as db, db.begin():
+        trabajo = db.get(Trabajo, creada.trabajo.id)
+        trabajo.max_intentos = 1
+
+    assert trabajos.procesar_uno(YO, None)
+    carga = _carga(fabrica_sesion_pruebas, creada.carga_id)
+    assert carga.estado == "rechazada"
+    assert carga.mensaje_rechazo
+    with fabrica_sesion_pruebas() as db:
+        acciones = list(
+            db.scalars(
+                select(Bitacora.accion).where(
+                    Bitacora.tabla == "carga", Bitacora.registro_id == creada.carga_id
+                )
+            )
+        )
+    assert "fallo_validacion" in acciones

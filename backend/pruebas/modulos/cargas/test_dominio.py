@@ -69,7 +69,7 @@ def test_transiciones_validas(tipo, origen, destino):
         (TIPO_CON, "por_corregir", "descartada"),
         (TIPO_SIN, "validando", "publicada"),
         (TIPO_CON, "validando", "aplicando"),
-        (TIPO_CON, "aplicando", "lista"),
+        (TIPO_CON, "aplicando", "rechazada"),
         (TIPO_SIN, "por_corregir", "publicada"),
     ],
 )

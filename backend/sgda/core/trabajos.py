@@ -55,27 +55,33 @@ class PrestamoPerdido(Exception):
 # --- Registro de manejadores ----------------------------------------------------
 
 _Manejador = Callable[["Session", "TrabajoTomado", str], "dict | None"]
+_AlFallar = Callable[["Session", "TrabajoTomado", str], None]
 
 
 @dataclass(frozen=True)
 class _ManejadorInfo:
     funcion: _Manejador
     reanudable: bool
+    al_fallar: _AlFallar | None = None
 
 
 _manejadores: dict[str, _ManejadorInfo] = {}
 
 
-def manejador(tipo: str, reanudable: bool = False) -> Callable[[_Manejador], _Manejador]:
+def manejador(
+    tipo: str, reanudable: bool = False, *, al_fallar: _AlFallar | None = None
+) -> Callable[[_Manejador], _Manejador]:
     """Registra el manejador de un tipo de trabajo [LT 8.3].
 
     `reanudable=True`: el manejador sigue desde `trabajo.punto_control` y no repite
     lotes ya guardados. `reanudable=False`: se reinicia desde cero sin efecto doble.
+    `al_fallar`: callback opcional `(db, trabajo, error)` ejecutado en transacción
+    cuando el trabajo agota reintentos y pasa a `fallido`.
     El manejador recibe `(db, trabajo, yo)` y maneja sus propias transacciones de
     lote; debe ser idempotente (puede correr dos veces si el préstamo venció)."""
 
     def decorador(funcion: _Manejador) -> _Manejador:
-        _manejadores[tipo] = _ManejadorInfo(funcion, reanudable)
+        _manejadores[tipo] = _ManejadorInfo(funcion, reanudable, al_fallar)
         return funcion
 
     return decorador
@@ -216,7 +222,13 @@ def _terminar(trabajo_id: int, yo: str, resultado: dict | None, ahora: datetime)
     return filas == 1
 
 
-def _reprogramar_o_fallar(tomado: TrabajoTomado, yo: str, error: str, ahora: datetime) -> None:
+def _reprogramar_o_fallar(
+    tomado: TrabajoTomado,
+    yo: str,
+    error: str,
+    ahora: datetime,
+    al_fallar: _AlFallar | None = None,
+) -> None:
     agotado = tomado.intentos >= tomado.max_intentos
     valores: dict[str, Any] = {"ultimo_error": error, "tomado_por": None, "vence_en": None}
     if agotado:
@@ -231,6 +243,14 @@ def _reprogramar_o_fallar(tomado: TrabajoTomado, yo: str, error: str, ahora: dat
             .where(Trabajo.id == tomado.id, Trabajo.tomado_por == yo)
             .values(**valores)
         )
+    if agotado and al_fallar is not None:
+        try:
+            with FabricaSesion() as db, db.begin():
+                al_fallar(db, tomado, error)
+        except Exception:  # noqa: BLE001 - el callback no debe romper al trabajador
+            _log.exception(
+                "falló el callback al_fallar", extra={"trabajo": tomado.id, "tipo": tomado.tipo}
+            )
 
 
 def _fallar_sin_manejador(trabajo_id: int, yo: str, ahora: datetime) -> None:
@@ -269,7 +289,7 @@ def procesar_uno(yo: str, ahora: datetime | None = None) -> bool:
         return True
     except Exception as error:  # noqa: BLE001 - el trabajo falla; se reintenta o queda fallido
         _log.exception("el trabajo falló", extra={"trabajo": tomado.id, "tipo": tomado.tipo})
-        _reprogramar_o_fallar(tomado, yo, mensaje_seguro(error), ahora)
+        _reprogramar_o_fallar(tomado, yo, mensaje_seguro(error), ahora, info.al_fallar)
         return True
     _terminar(tomado.id, yo, resultado, ahora)
     return True

@@ -98,7 +98,7 @@ _SIN_APLICAR: dict[str, frozenset[str]] = {
 _CON_APLICAR: dict[str, frozenset[str]] = {
     **_COMUNES,
     LISTA: frozenset({POR_CORREGIR, APLICANDO}),
-    APLICANDO: frozenset({INCLUIDA}),
+    APLICANDO: frozenset({LISTA, INCLUIDA}),
 }
 
 

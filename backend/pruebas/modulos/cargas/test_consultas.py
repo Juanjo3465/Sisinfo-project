@@ -334,3 +334,31 @@ def test_observaciones_no_aceptan_otros_filtros(cliente, fabrica_sesion_pruebas,
     r = cliente(todos).get(f"/api/v1/cargas/{carga}/observaciones", params={"q": "x"})
     assert r.status_code == 400
     assert r.json()["error"]["codigo"] == "filtro_no_permitido"
+
+
+def test_filtro_q_no_pierde_cargas_antiguas_por_archivos_mas_recientes(
+    cliente, fabrica_sesion_pruebas, todos
+):
+    from sgda.modulos.archivos.modelos import Archivo
+
+    vieja = _subir(fabrica_sesion_pruebas, todos, nombre="censo_antiguo.csv")
+    with fabrica_sesion_pruebas() as db, db.begin():
+        for i in range(205):
+            db.add(
+                Archivo(
+                    nombre_original=f"censo_nuevo_{i}.csv",
+                    clase="carga",
+                    tipo_mime="text/csv",
+                    tamano_bytes=10,
+                    sha256=bytes([i % 256]) * 32,
+                    filas=1,
+                    subido_por=todos.id,
+                    subido_en=datetime.now(UTC).replace(tzinfo=None),
+                    expira_en=None,
+                )
+            )
+
+    r = cliente(todos).get("/api/v1/cargas", params={"q": "censo"})
+    assert r.status_code == 200
+    ids = [item["id"] for item in r.json()["elementos"]]
+    assert vieja.carga_id in ids

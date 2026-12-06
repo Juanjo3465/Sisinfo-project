@@ -35,12 +35,12 @@ from typing import Any, BinaryIO
 from sqlalchemy.orm import Session
 
 from sgda.core import bitacora, trabajos
-from sgda.core.db import caso_de_uso
+from sgda.core.db import caso_de_uso, cerrar_lectura
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, ErrorDominio, NoEncontrado
 from sgda.core.modelos import Trabajo
 from sgda.core.paginacion import Pagina, paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ZONA_LOCAL, ahora_utc
+from sgda.core.tiempo import ZONA_LOCAL, a_iso_utc, ahora_utc
 from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.archivos import servicio as archivos
 from sgda.modulos.cargas import dominio, esquemas, repositorio
@@ -283,8 +283,7 @@ def crear_carga(
     tardia = periodo is not None and periodo.estado == "en_revision"
     periodo_id = periodo.id if periodo else None
 
-    if db.in_transaction():
-        db.rollback()
+    cerrar_lectura(db)
 
     subido = archivos.subir_archivo_s3(flujo)
     return _persistir_carga(
@@ -386,11 +385,6 @@ def _resolver(db: Session, clase: str, ids: set[int | None]) -> dict[int, dict[s
     return _resolutores[clase](db, limpios)
 
 
-def _z(instante: datetime | None) -> str | None:
-    """Instante UTC sin zona -> texto ISO con `Z` [API 1]."""
-    return None if instante is None else instante.isoformat() + "Z"
-
-
 def _alcance(usuario: UsuarioActual) -> dominio.Alcance | None:
     """`None` = ve todas (`cargas.consultar_todas`); si no, los tipos que puede subir.
     Sin `cargas.consultar` es 403."""
@@ -457,7 +451,7 @@ def _items(db: Session, cargas: list[Any]) -> list[esquemas.CargaItem]:
                     else None
                 ),
                 cargada_por=esquemas.Ref(id=c.cargada_por, nombre=usuarios.get(c.cargada_por)),
-                cargada_en=_z(c.cargada_en) or "",
+                cargada_en=a_iso_utc(c.cargada_en) or "",
                 tardia=c.tardia,
                 periodo=(
                     esquemas.PeriodoRef(id=c.periodo_id, **periodos.get(c.periodo_id, {}))
@@ -490,7 +484,23 @@ def listar_cargas(
     por_q: set[int] | None = None
     usuarios_q: set[int] | None = None
     if filtros.q:
-        por_q = repositorio.cargas_de_archivos(db, archivos.ids_por_nombre(db, filtros.q))
+        consulta_base = repositorio.consulta_cargas(
+            alcance=alcance,
+            tipo=filtros.tipo,
+            estado=filtros.estado,
+            periodo_id=filtros.periodo_id,
+            fecha_servicio=filtros.fecha_servicio,
+            franja_id=filtros.franja_id,
+            tardia=filtros.tardia,
+            desde_utc=desde_utc,
+            hasta_utc=hasta_utc,
+            carga_ids_por_q=None,
+            cargada_por_ids=None,
+        )
+        candidatos_archivo = repositorio.archivo_ids_de_consulta(db, consulta_base)
+        por_q = repositorio.cargas_de_archivos(
+            db, archivos.ids_por_nombre(db, filtros.q, limite=None, solo_ids=candidatos_archivo)
+        )
         usuarios_q = set(acceso.ids_de_usuarios_por_nombre(db, filtros.q))
     consulta = repositorio.consulta_cargas(
         alcance=alcance,
@@ -535,7 +545,7 @@ def obtener_carga(db: Session, usuario: UsuarioActual, carga_id: int) -> esquema
     return esquemas.CargaDetalle(
         **base.model_dump(),
         motivo=carga.motivo,
-        generado_en=_z(carga.generado_en),
+        generado_en=a_iso_utc(carga.generado_en),
         secciones=[esquemas.SeccionRef(id=i, **resueltas.get(i, {})) for i in secciones_ids],
         resumen=dict(lector.resumen(db, carga_id)) if lector else {},
     )
@@ -563,7 +573,7 @@ def observacion_item(
             if o.corregida_por is not None
             else None
         ),
-        corregida_en=_z(o.corregida_en),
+        corregida_en=a_iso_utc(o.corregida_en),
     )
 
 

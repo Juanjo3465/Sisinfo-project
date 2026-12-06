@@ -109,6 +109,11 @@ def registrar_verificador_acceso(clase: str, funcion: Verificador) -> None:
     _verificadores[clase] = funcion
 
 
+def limpiar_verificadores() -> None:
+    """Limpia el registro de verificadores de acceso (uso exclusivo en pruebas)."""
+    _verificadores.clear()
+
+
 def _info(archivo: Archivo) -> InfoArchivo:
     return InfoArchivo(
         id=archivo.id,
@@ -250,9 +255,15 @@ def obtener_infos(db: Session, ids: Iterable[int]) -> dict[int, InfoArchivo]:
     return {a.id: _info(a) for a in repositorio.obtener_varios(db, ids)}
 
 
-def ids_por_nombre(db: Session, prefijo: str, limite: int = 200) -> list[int]:
+def ids_por_nombre(
+    db: Session,
+    prefijo: str,
+    limite: int | None = 200,
+    *,
+    solo_ids: Iterable[int] | None = None,
+) -> list[int]:
     """Ids de archivos cuyo nombre original empieza por `prefijo` (filtro `q` de listas)."""
-    return repositorio.ids_por_prefijo_de_nombre(db, prefijo, limite)
+    return repositorio.ids_por_prefijo_de_nombre(db, prefijo, limite, solo_ids=solo_ids)
 
 
 def _puede_descargar(db: Session, usuario: UsuarioActual, info: InfoArchivo) -> bool:
@@ -379,6 +390,7 @@ __all__ = [
     "leer_celdas_excel",
     "leer_celdas_xls",
     "leer_celdas_xlsx",
+    "limpiar_verificadores",
     "obtener_info",
     "obtener_infos",
     "obtener_para_descarga",

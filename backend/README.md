@@ -92,7 +92,7 @@ def registrar(db, usuario, datos):
 - Listas: `core.paginacion` (`FiltrosBase`, `RangoFechas`, `paginar`). Bloqueos de estado:
   `core.concurrencia.bloquear` [LT §7.4].
 - Eventos: `eventos.publicar(db, Evento.X, {...})` y `@eventos.al("x")` [LT §6].
-- Trabajos: `trabajos.encolar/manejador/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8].
+- Trabajos: `trabajos.encolar/manejador(..., al_fallar=...)/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8]. El callback opcional `al_fallar` se ejecuta solo cuando un trabajo agota reintentos y pasa a `fallido` (p. ej. `cargas` revierte `validando` → `rechazada` y `aplicando` → `lista` con registro en `bitacora`).
 - Tareas del trabajador: `@tareas.programada("nombre")` [LT §7.5]. Parámetros:
   `configuracion.valor(db, clave)` (única fuente, sin caché) [LT §13.6].
 - Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local/a_iso_utc` (`a_iso_utc` serializa instantes UTC con sufijo `Z`). Excel/CSV seguros:
@@ -118,6 +118,7 @@ def registrar(db, usuario, datos):
 - **Manejadores de eventos idempotentes**: un evento puede llegar dos veces; no puede duplicar efecto [LT §6].
 - **`Annotated[Filtros, Query()]`** en las listas: sin eso, `extra="forbid"` no aplica a los
   parámetros de consulta y un filtro inválido no da 400.
+- **Contratos y reglas de B2 (`archivos` / `cargas`)**: `cargas.consultar_todas` da lectura global (Hotelería); `cargas.servicio.registrar_resolutor` resuelve nombres de `periodo`, `franja` y `seccion`; el índice `ix_carga_cargada_en_id` cubre el listado general por `(cargada_en, id)`; y al aceptar observaciones de `TIPOS_SOLO_ACEPTAR` (sin corrección), `fila_carga.estado` pasa a `'descartada'` (no cuenta en `filas_validas`).
 
 ## 5. Cómo probar
 

@@ -58,9 +58,14 @@ _SUBMODULOS_REGISTRO = ("manejadores", "lector", "resumen")
 
 def _validar_config() -> None:
     """Validación mínima de configuración (lo único permitido al arrancar). Fuera de
-    desarrollo, exige el secreto de la base de datos."""
-    if not ajustes.es_desarrollo and not ajustes.bd_clave:
-        raise RuntimeError("falta el secreto de la base de datos (bd_clave)")
+    desarrollo, exige los secretos de la base de datos y S3."""
+    if not ajustes.es_desarrollo:
+        if not ajustes.bd_clave:
+            raise RuntimeError("falta el secreto de la base de datos (bd_clave)")
+        if not ajustes.s3_access_key or not ajustes.s3_secret_key:
+            raise RuntimeError(
+                "faltan las credenciales de almacenamiento S3 (s3_access_key / s3_secret_key)"
+            )
 
 
 def _cargar_modulos() -> list[APIRouter]:

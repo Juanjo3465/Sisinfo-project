@@ -53,6 +53,7 @@ class Carga(Base):
             name="estado_valido",
         ),
         Index("tipo_cargada", "tipo", "cargada_en"),
+        Index("ix_carga_cargada_en_id", "cargada_en", "id"),
         Index("fecha_franja_estado", "fecha_servicio", "franja_id", "estado"),
         Index("periodo_estado", "periodo_id", "estado"),
     )

@@ -18,7 +18,7 @@ from sgda.core import bitacora
 from sgda.core.db import caso_de_uso
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ahora_utc
+from sgda.core.tiempo import a_iso_utc, ahora_utc
 from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.cargas import dominio, esquemas, repositorio, servicio
 from sgda.modulos.cargas.dominio import (
@@ -38,6 +38,7 @@ ACCION_DESCARTAR = "descartar"
 def cargar_para_operar(db: Session, usuario: UsuarioActual, carga_id: int) -> tuple[Carga, Lector]:
     """La carga bloqueada y su lector, si la persona puede operarla. 404 si no existe o
     no la ve; 403 si solo puede leerla."""
+    exigir_permiso(usuario, servicio.PERMISO_CONSULTAR)
     carga = repositorio.obtener_bloqueada(db, carga_id)
     if carga is None:
         raise NoEncontrado()
@@ -257,5 +258,5 @@ def descartar_carga(
         id=carga.id,
         estado=carga.estado,
         descartada_por=esquemas.Ref(id=usuario.id, nombre=nombre),
-        descartada_en=servicio.como_utc_sin_zona(ahora).isoformat() + "Z",
+        descartada_en=a_iso_utc(ahora) or "",
     )

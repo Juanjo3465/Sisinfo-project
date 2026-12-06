@@ -499,3 +499,54 @@ def test_descartar_sin_permiso_de_operar_y_sin_ver(
         == 404
     )
     assert _estado(fabrica_sesion_pruebas, carga_id) == "lista"
+
+
+def test_aceptar_solo_aceptar_reclasifica_fila_como_descartada(
+    cliente, fabrica_sesion_pruebas, operador
+):
+    carga_id = _carga_validada(
+        fabrica_sesion_pruebas, operador, [("101", "NORMAL"), ("102", "MAL")]
+    )
+    with fabrica_sesion_pruebas() as db, db.begin():
+        obs = db.scalars(
+            select(ObservacionCarga)
+            .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+            .where(FilaCarga.carga_id == carga_id)
+        ).one()
+        obs.tipo = "fuera_del_periodo"
+        obs_id = obs.id
+        fila_id = obs.fila_carga_id
+
+    r = cliente(operador).post(
+        _url(carga_id) + f"/observaciones/{obs_id}",
+        json={"accion": "aceptar", "nota": "confirmado fuera de periodo"},
+        headers=_clave(19),
+    )
+
+    assert r.status_code == 200
+    assert _estado(fabrica_sesion_pruebas, carga_id) == "lista"
+    with fabrica_sesion_pruebas() as db:
+        fila = db.get(FilaCarga, fila_id)
+        carga = db.get(Carga, carga_id)
+        assert fila.estado == "descartada"
+        assert carga.filas_validas == 1
+
+
+def test_sugerencias_excluye_tipos_solo_aceptar(cliente, fabrica_sesion_pruebas, operador):
+    carga_id = _carga_validada(fabrica_sesion_pruebas, operador, [("102", "MAL")])
+    with fabrica_sesion_pruebas() as db, db.begin():
+        obs = db.scalars(
+            select(ObservacionCarga)
+            .join(FilaCarga, FilaCarga.id == ObservacionCarga.fila_carga_id)
+            .where(FilaCarga.carga_id == carga_id)
+        ).one()
+        obs.tipo = "fuera_del_periodo"
+        obs.sugerencia = "VALOR_IGNORADO"
+        obs_id = obs.id
+
+    r = cliente(operador).post(_url(carga_id) + "/sugerencias", headers=_clave(20))
+
+    assert r.status_code == 200
+    assert r.json()["aplicadas"] == 0
+    with fabrica_sesion_pruebas() as db:
+        assert db.get(ObservacionCarga, obs_id).estado == "por_corregir"
