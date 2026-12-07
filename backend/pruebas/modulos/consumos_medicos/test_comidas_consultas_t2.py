@@ -456,3 +456,42 @@ def test_consultas_permisos_filtros_y_explain(app_consumos_medicos, sesion_de_p7
         assert any(
             row["possible_keys"] and "fecha_medico" in str(row["possible_keys"]) for row in plan_fm
         )
+
+
+def test_insercion_retroactiva_nace_con_version_1(app_consumos_medicos, sesion_de_p7):
+    """Al registrar una comida en fecha anterior a otra existente del mismo mes cuando el cupo
+    estaba lleno, la nueva comida debe nacer con su estado definitivo (`dentro`) y `version = 1`,
+    mientras la posterior pasa a `sobre_limite`."""
+    app, ids, _ = app_consumos_medicos
+    franjas = ids["franjas"]
+    m1 = ids["medicos"]["m1"]  # m1 tiene cupo Desayuno = 1 en diciembre
+
+    with TestClient(app) as cliente:
+        headers = sesion_de_p7(cliente, ids["hoteleria"])
+
+        # 1) Registrar primero el día 10 (consume el cupo único de Desayuno de m1)
+        r_tarde = cliente.post(
+            "/api/v1/comidas-medicos",
+            json={"medico_id": m1, "fecha": "2026-12-10", "franja_id": franjas["Desayuno"]},
+            headers={**headers, "Idempotency-Key": "retro-0001"},
+        )
+        assert r_tarde.status_code == 201, r_tarde.text
+        d_tarde = r_tarde.json()
+        assert d_tarde["estado_convenio"] == "dentro"
+        assert d_tarde["version"] == 1
+
+        # 2) Registrar retroactivamente el día 7 -> debe nacer `dentro` con `version == 1`
+        r_antes = cliente.post(
+            "/api/v1/comidas-medicos",
+            json={"medico_id": m1, "fecha": "2026-12-07", "franja_id": franjas["Desayuno"]},
+            headers={**headers, "Idempotency-Key": "retro-0002"},
+        )
+        assert r_antes.status_code == 201, r_antes.text
+        d_antes = r_antes.json()
+        assert d_antes["estado_convenio"] == "dentro"
+        assert d_antes["version"] == 1
+
+        # 3) La comida del día 10 debió desplazarse a `sobre_limite`
+        r_check = cliente.get(f"/api/v1/comidas-medicos/{d_tarde['id']}", headers=headers)
+        assert r_check.status_code == 200
+        assert r_check.json()["estado_convenio"] == "sobre_limite"

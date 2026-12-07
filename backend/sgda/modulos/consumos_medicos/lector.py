@@ -40,8 +40,8 @@ from sgda.modulos.parametros import servicio as parametros_servicio
 PERMISO_CARGAR_BIOMETRICO = "cargas.biometrico"
 _ZONA_BOGOTA = ZoneInfo("America/Bogota")
 _RE_ESPACIOS = re.compile(r"\s+")
-_RE_AM_ES = re.compile(r"\ba\.?\s*m\.?(?=\s|$)", re.IGNORECASE)
-_RE_PM_ES = re.compile(r"\bp\.?\s*m\.?(?=\s|$)", re.IGNORECASE)
+_RE_AM_ES = re.compile(r"(?<=\d|\s)a\.?\s*m\.?(?=\s|$)", re.IGNORECASE)
+_RE_PM_ES = re.compile(r"(?<=\d|\s)p\.?\s*m\.?(?=\s|$)", re.IGNORECASE)
 
 # Encabezados normalizados admitidos para el archivo del biométrico [D2, SUP S-17].
 _ALIAS_COLUMNAS: dict[str, str] = {
@@ -122,8 +122,8 @@ def _normalizar_encabezado(valor: Any) -> str:
 
 def _normalizar_am_pm(texto: str) -> str:
     limpio = _RE_ESPACIOS.sub(" ", texto.strip())
-    limpio = _RE_AM_ES.sub("AM", limpio)
-    limpio = _RE_PM_ES.sub("PM", limpio)
+    limpio = _RE_AM_ES.sub(" AM", limpio)
+    limpio = _RE_PM_ES.sub(" PM", limpio)
     return _RE_ESPACIOS.sub(" ", limpio).strip()
 
 
@@ -145,30 +145,33 @@ def _parsear_fecha_hora_local(
 ) -> datetime | None:
     """Interpreta fecha y hora local (Bogotá) desde celdas Excel o texto CSV.
 
-    Soporta 24 h, 12 h AM/PM (incluyendo `a. m.` / `p. m.`) y `datetime` con `tzinfo`
-    (convertido a `America/Bogota`).
+    Soporta 24 h, 12 h AM/PM (incluyendo `a. m.` / `p. m.` y formatos pegados como `12:30p.m.`)
+    y `datetime` con `tzinfo` (convertido a `America/Bogota`).
+
+    Si `valor_fecha` y `valor_hora` están presentes y producen un instante distinto a `valor_fh`
+    (p. ej., tras corregir `fecha` o `hora` en B2 manteniendo un `fecha_hora` previo), prevalece
+    la recomposición desde `fecha + hora`.
     """
+    dt_fh: datetime | None = None
     if isinstance(valor_fh, datetime):
         if valor_fh.tzinfo is not None:
-            return valor_fh.astimezone(_ZONA_BOGOTA).replace(tzinfo=None)
-        return valor_fh
-
-    if valor_fh is not None and str(valor_fh).strip():
+            dt_fh = valor_fh.astimezone(_ZONA_BOGOTA).replace(tzinfo=None)
+        else:
+            dt_fh = valor_fh
+    elif valor_fh is not None and str(valor_fh).strip():
         texto = _normalizar_am_pm(str(valor_fh))
         try:
             iso = datetime.fromisoformat(texto.replace("Z", "+00:00"))
-            if iso.tzinfo is not None:
-                return iso.astimezone(_ZONA_BOGOTA).replace(tzinfo=None)
-            return iso
+            dt_fh = iso.astimezone(_ZONA_BOGOTA).replace(tzinfo=None) if iso.tzinfo else iso
         except ValueError:
-            pass
-        for fmt in _FORMATOS_FECHA_HORA:
-            try:
-                return datetime.strptime(texto, fmt)
-            except ValueError:
-                continue
+            for fmt in _FORMATOS_FECHA_HORA:
+                try:
+                    dt_fh = datetime.strptime(texto, fmt)
+                    break
+                except ValueError:
+                    continue
 
-    # Combinación de columnas separadas `Fecha` + `Hora`.
+    # Combinación de columnas separadas `Fecha` + `Hora` (o corrección parcial en B2).
     fecha_parsed: date | None = None
     hora_parsed: time | None = None
 
@@ -203,7 +206,18 @@ def _parsear_fecha_hora_local(
                 continue
 
     if fecha_parsed is not None and hora_parsed is not None:
-        return datetime.combine(fecha_parsed, hora_parsed)
+        dt_compuesto = datetime.combine(fecha_parsed, hora_parsed)
+        if dt_fh is None or dt_compuesto != dt_fh:
+            return dt_compuesto
+        return dt_fh
+
+    if dt_fh is not None:
+        if fecha_parsed is not None and fecha_parsed != dt_fh.date():
+            dt_fh = datetime.combine(fecha_parsed, dt_fh.time())
+        if hora_parsed is not None and hora_parsed != dt_fh.time():
+            dt_fh = datetime.combine(dt_fh.date(), hora_parsed)
+        return dt_fh
+
     return None
 
 
@@ -251,17 +265,6 @@ def _detectar_encabezados(matriz: Sequence[Sequence[Any]]) -> tuple[int, dict[st
         "El archivo del biométrico debe incluir encabezados de «Documento» y "
         "«Fecha y hora» (o «Fecha» y «Hora»)."
     )
-
-
-def _filas_previas_en_bd(
-    db: Session, carga_id: int, numero_fila_actual: int
-) -> list[FilaParaAplicar]:
-    """Consulta en BD las filas válidas/corregidas ya guardadas para esta carga (excluyendo
-    la fila actual), evitando caché volátil en memoria entre transacciones o correcciones."""
-    filas = cargas_servicio.listar_filas_validas(
-        db, carga_id, limite=10_000, incluir_incluidas=True
-    )
-    return [f for f in filas if f.numero_fila != numero_fila_actual]
 
 
 def _fecha_hora_de_fila_aplicar(fila: FilaParaAplicar) -> datetime | None:
@@ -352,7 +355,6 @@ class LectorBiometrico:
     def validar(self, db: Session, carga: ContextoCarga, fila: FilaLeida) -> ResultadoFila:
         obs: list[ObservacionDetectada] = []
         vinculos: dict[str, Any] = {}
-        filas_previas = _filas_previas_en_bd(db, carga.carga_id, fila.numero_fila)
 
         doc = _texto_documento(fila.datos.get("documento"))
         medico: dict[str, Any] | None = None
@@ -437,26 +439,25 @@ class LectorBiometrico:
                     )
                 )
             else:
-                # Comprobar contra filas ya guardadas en BD para esta carga (mezcla de periodos).
-                for fp in filas_previas:
-                    f_prev = fp.vinculos.get("fecha")
-                    if isinstance(f_prev, date):
-                        p_prev = parametros_servicio.periodo_de_fecha(db, f_prev)
-                        if p_prev is not None and (
-                            p_prev.id != periodo.id or p_prev.estado != periodo.estado
-                        ):
-                            obs.append(
-                                ObservacionDetectada(
-                                    tipo="fuera_del_periodo",
-                                    campo="fecha",
-                                    valor_archivo=fecha_fila.isoformat(),
-                                    que_corregir=(
-                                        "El archivo mezcla fechas de periodos distintos "
-                                        "(o de un periodo abierto y otro en revisión)."
-                                    ),
-                                )
+                # Comprobar en O(1) contra el rango `(min_fecha, max_fecha)` de filas válidas
+                # ya guardadas en BD para esta carga: como los periodos no se traslapan, si todo
+                # el rango cae dentro de `[periodo.desde, periodo.hasta]`, no hay mezcla.
+                min_f, max_f = cargas_servicio.rango_fechas_validas_carga(
+                    db, carga.carga_id, excluir_numero_fila=fila.numero_fila
+                )
+                if min_f is not None and max_f is not None:
+                    if min_f < periodo.desde or max_f > periodo.hasta:
+                        obs.append(
+                            ObservacionDetectada(
+                                tipo="fuera_del_periodo",
+                                campo="fecha",
+                                valor_archivo=fecha_fila.isoformat(),
+                                que_corregir=(
+                                    "El archivo mezcla fechas de periodos distintos "
+                                    "(o de un periodo abierto y otro en revisión)."
+                                ),
                             )
-                            break
+                        )
 
             # Detección de franja de médicos [CL-04, CL-07, S-08, S-41].
             # Si queda fuera de horario → franja_id = None (no es error).
@@ -466,30 +467,34 @@ class LectorBiometrico:
                 vinculos["franja_id"] = franja_id
 
         # Duplicado en BD o dentro de las filas ya guardadas de la misma carga → `ya_registrado`.
-        if medico is not None and marcada_en_utc is not None:
+        if medico is not None and marcada_en_utc is not None and dt_local is not None:
             mid = int(medico["id"])
             if repositorio.existe_marcacion(db, mid, marcada_en_utc):
                 obs.append(
                     ObservacionDetectada(
                         tipo="ya_registrado",
                         campo="fecha_hora",
-                        valor_archivo=dt_local.strftime("%Y-%m-%d %H:%M:%S") if dt_local else None,
+                        valor_archivo=dt_local.strftime("%Y-%m-%d %H:%M:%S"),
                         que_corregir="Esta marcación ya se encuentra registrada en el sistema.",
                     )
                 )
             else:
-                for fp in filas_previas:
-                    if fp.vinculos.get("medico_id") != mid:
-                        continue
+                # Consulta puntual por `(carga_id, medico_id, fecha)` en O(1) (evita O(N^2)).
+                filas_mismo_dia = cargas_servicio.filas_de_carga_por_medico_fecha(
+                    db,
+                    carga.carga_id,
+                    mid,
+                    dt_local.date(),
+                    excluir_numero_fila=fila.numero_fila,
+                )
+                for fp in filas_mismo_dia:
                     dt_prev = _fecha_hora_de_fila_aplicar(fp)
                     if dt_prev is not None and _local_a_utc_naive(dt_prev) == marcada_en_utc:
                         obs.append(
                             ObservacionDetectada(
                                 tipo="ya_registrado",
                                 campo="fecha_hora",
-                                valor_archivo=dt_local.strftime("%Y-%m-%d %H:%M:%S")
-                                if dt_local
-                                else None,
+                                valor_archivo=dt_local.strftime("%Y-%m-%d %H:%M:%S"),
                                 que_corregir=(
                                     f"Marcación duplicada dentro del mismo archivo "
                                     f"(fila {fp.numero_fila})."

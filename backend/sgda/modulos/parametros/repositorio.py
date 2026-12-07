@@ -746,3 +746,25 @@ def bloquear_periodo(db: Session, periodo_id: int) -> Periodo | None:
     return db.execute(
         select(Periodo).where(Periodo.id == periodo_id).with_for_update()
     ).scalar_one_or_none()
+
+
+def bloquear_periodos_en_rango(
+    db: Session,
+    desde: date,
+    hasta: date,
+    *,
+    bloqueo_compartido: bool = True,
+) -> list[Periodo]:
+    """Bloquea los periodos que traslapan `[desde, hasta]` en orden determinista por `id ASC`
+    para cumplir `ORDEN_BLOQUEO` (`periodo -> registros`) [LT 7.4].
+
+    Por defecto usa `FOR SHARE` (`bloqueo_compartido=True`) para serializar contra transiciones
+    de estado de P9 (`FOR UPDATE`) sin provocar deadlocks por upgrade `S -> X` con otras
+    escrituras concurrentes que ya tomaron `exigir_periodo_abierto` (`FOR SHARE`)."""
+    consulta = (
+        select(Periodo)
+        .where(Periodo.desde <= hasta, Periodo.hasta >= desde)
+        .order_by(Periodo.id.asc())
+        .with_for_update(read=bloqueo_compartido)
+    )
+    return list(db.scalars(consulta).all())

@@ -702,11 +702,62 @@ def listar_filas_validas(
     ]
 
 
+def rango_fechas_validas_carga(
+    db: Session,
+    carga_id: int,
+    *,
+    excluir_numero_fila: int | None = None,
+) -> tuple[date | None, date | None]:
+    """Rango `(min_fecha, max_fecha)` de filas válidas/aplicables ya guardadas en la carga."""
+    return repositorio.rango_fechas_validas_carga(
+        db, carga_id, excluir_numero_fila=excluir_numero_fila
+    )
+
+
+def filas_de_carga_por_medico_fecha(
+    db: Session,
+    carga_id: int,
+    medico_id: int,
+    fecha: date,
+    *,
+    excluir_numero_fila: int | None = None,
+) -> list[dominio.FilaParaAplicar]:
+    """Filas válidas/aplicables de una carga filtradas puntualmente por `(medico_id, fecha)`."""
+    filas = repositorio.filas_de_carga_por_medico_fecha(
+        db, carga_id, medico_id, fecha, excluir_numero_fila=excluir_numero_fila
+    )
+    if not filas:
+        return []
+    correcciones = repositorio.correcciones_por_fila(db, [f.id for f in filas])
+    return [
+        dominio.FilaParaAplicar(
+            id=f.id,
+            numero_fila=f.numero_fila,
+            datos=f.datos_originales,
+            vinculos={
+                "seccion_id": f.seccion_id,
+                "paciente_id": f.paciente_id,
+                "cama_id": f.cama_id,
+                "medico_id": f.medico_id,
+                "fecha": f.fecha,
+                "franja_id": f.franja_id,
+                "menu_dieta_id": f.menu_dieta_id,
+                "cantidad": f.cantidad,
+            },
+            resultado=f.resultado,
+            correcciones=correcciones.get(f.id, {}),
+        )
+        for f in filas
+    ]
+
+
 __all__ = [
     "TRABAJO_APLICAR",
+    "filas_de_carga_por_medico_fecha",
     "hay_cargas_aplicando",
     "listar_filas_validas",
     "marcar_publicadas",
+    "rango_fechas_validas_carga",
     "CargaCreada",
     "PERMISO_CONSULTAR",
     "PERMISO_CONSULTAR_TODAS",
