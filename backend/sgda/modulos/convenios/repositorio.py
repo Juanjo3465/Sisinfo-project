@@ -367,15 +367,15 @@ def contar_cambios_convenio_mes(db: Session, mes: date) -> int:
     return int(total or 0)
 
 
-def buscar_medicos(db: Session, q: str | None = None, *, limite: int = 50) -> list[Medico]:
-    """Busca médicos por documento exacto (si `q` es numérico) o prefijo de nombre/documento."""
-    consulta = select(Medico)
-    consulta = _aplicar_filtro_q_medico(consulta, q)
-    return list(
-        db.scalars(
-            consulta.order_by(Medico.nombre_completo.asc(), Medico.id.asc()).limit(limite)
-        ).all()
+def buscar_medicos(db: Session, q: str | None = None, *, limite: int | None = 50) -> list[Medico]:
+    """Busca médicos por documento exacto (si `q` es numérico) o prefijo de nombre/documento.
+    Si `limite` es `None`, devuelve todas las coincidencias sin truncar."""
+    consulta = _aplicar_filtro_q_medico(select(Medico), q).order_by(
+        Medico.nombre_completo.asc(), Medico.id.asc()
     )
+    if limite is not None:
+        consulta = consulta.limit(limite)
+    return list(db.scalars(consulta).all())
 
 
 def convenios_mes_por_medicos(

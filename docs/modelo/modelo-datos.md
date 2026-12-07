@@ -810,7 +810,7 @@ Dos formatos .xlsx, una hoja cada uno, encabezado en las filas 1 a 3 con celdas 
 | `fila_carga_id` | BIGINT | N | FK `fila_carga` |
 | `convenio_id` | INT | N | FK `convenio` |
 | `estado_convenio` | VARCHAR(20) | | CK `dentro`, `sin_convenio`, `sobre_limite`, `fuera_de_fecha` (fin de semana o festivo sin fecha especial) |
-| `marcacion_id` | BIGINT | N | FK `marcacion` |
+| `marcacion_id` | BIGINT | N | FK `marcacion`, UK (`uq_comida_medico_marcacion`, relación 1-a-1; permite múltiples `NULL`) |
 | `liquidable` | BOOLEAN | | Generada: `estado_convenio = 'dentro' AND marcacion_id IS NOT NULL` |
 | `registrada_por` | INT | | FK `usuario`. Cualquier usuario de hotelería |
 | `registrada_en` | DATETIME(6) | | |

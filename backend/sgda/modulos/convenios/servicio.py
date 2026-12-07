@@ -959,7 +959,7 @@ def buscar_medico_por_documento(db: Session, documento: str) -> dict | None:
     }
 
 
-def buscar_medicos(db: Session, q: str | None = None, *, limite: int = 50) -> list[dict]:
+def buscar_medicos(db: Session, q: str | None = None, *, limite: int | None = 50) -> list[dict]:
     """Busca médicos por nombre o documento en el catálogo único de `convenios` [D4 P7]."""
     medicos = repositorio.buscar_medicos(db, q, limite=limite)
     return [

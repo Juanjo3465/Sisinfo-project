@@ -34,3 +34,4 @@ def test_comida_medico_unica_por_medico_fecha_franja():
         if uc.__class__.__name__ == "UniqueConstraint"
     }
     assert ("medico_id", "fecha", "franja_id") in unicas
+    assert ("marcacion_id",) in unicas

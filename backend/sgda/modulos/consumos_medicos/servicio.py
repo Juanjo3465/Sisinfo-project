@@ -92,11 +92,9 @@ def _limpiar_motivo(valor: str) -> str:
 
 
 def _obtener_franja_para_fecha(db: Session, franja_id: int, fecha: date) -> dict[str, Any]:
-    """Obtiene la franja para `fecha` y valida que sea una franja normal de médicos [CL-07]."""
+    """Obtiene la franja activa y vigente para `fecha` y valida que aplique a médicos [CL-07]."""
     franjas_dia = parametros_servicio.obtener_franjas_del_dia(db, fecha)
     franja = next((f for f in franjas_dia if int(f["id"]) == franja_id), None)
-    if franja is None:
-        franja = parametros_servicio.obtener_franjas_por_ids(db, [franja_id]).get(franja_id)
     dominio.exigir_franja_de_medicos(franja)
     assert franja is not None
     return franja
@@ -140,24 +138,32 @@ def _recalcular_mes_medico(
     excluir_evento_id: int | None = None,
 ) -> list[ComidaMedico]:
     """Recalcula `estado_convenio` y `convenio_id` de todas las comidas del `(medico_id, mes)`
-    en periodos no aprobados, en orden determinista `(fecha ASC, id ASC)` [CL-05].
+    en periodos editables (excluye `aprobado` y `cerrando`), en orden determinista
+    `(fecha ASC, id ASC)` y respetando `ORDEN_BLOQUEO` (`periodo -> registros`) [CL-05].
 
     Publica `COMIDA_MODIFICADA` para las comidas cuyo estado/convenio cambió (salvo
     `excluir_evento_id`, cuyo evento ya lo publica el caso de uso llamador).
     """
     desde = _primer_dia_mes(mes)
     hasta = _ultimo_dia_mes(mes)
-    comidas = repositorio.comidas_de_medico_en_rango(db, medico_id, desde, hasta, bloquear=True)
-    if not comidas:
+    # 1. Leer fechas sin lock para consultar/ordenar periodos antes de bloquear registros.
+    comidas_sin_lock = repositorio.comidas_de_medico_en_rango(
+        db, medico_id, desde, hasta, bloquear=False
+    )
+    if not comidas_sin_lock:
         return []
 
-    # Cachear estado de periodo por fecha para no tocar periodos aprobados [CL-05].
     estados_periodo: dict[date, str | None] = {}
+    for f in sorted({c.fecha for c in comidas_sin_lock}):
+        estados_periodo[f] = parametros_servicio.estado_periodo_de_fecha(db, f)
+
+    # 2. Ahora bloquear las filas de `comida_medico` en orden determinista.
+    comidas = repositorio.comidas_de_medico_en_rango(db, medico_id, desde, hasta, bloquear=True)
     elegibles: list[ComidaMedico] = []
     for c in comidas:
         if c.fecha not in estados_periodo:
             estados_periodo[c.fecha] = parametros_servicio.estado_periodo_de_fecha(db, c.fecha)
-        if estados_periodo[c.fecha] != "aprobado":
+        if estados_periodo[c.fecha] not in ("aprobado", "cerrando"):
             elegibles.append(c)
 
     if not elegibles:
@@ -166,9 +172,8 @@ def _recalcular_mes_medico(
     convenio = convenios_servicio.obtener_convenio_mes(db, medico_id, desde)
     festivos = convenios_servicio.obtener_festivos_mes(db, desde)
 
-    # Para que los cupos ya consumidos en un subperiodo aprobado del mismo mes no se
-    # pierdan si existiera un periodo quincenal aprobado, evaluamos sobre todas las del mes
-    # pero SOLO aplicamos escritura a las que están en periodos no aprobados.
+    # Evaluar sobre todas las comidas del mes para preservar los cupos ya consumidos en
+    # subperiodos `aprobado`/`cerrando`, pero escribir SOLO en las `elegibles`.
     datos = [{"id": c.id, "fecha": c.fecha, "franja_id": c.franja_id} for c in comidas]
     recalculados = {
         cid: (est, conv_id)
@@ -375,7 +380,7 @@ def listar_comidas(db: Session, usuario: UsuarioActual, filtros: FiltrosComidas)
 
     medico_ids_q: list[int] | None = None
     if filtros.q and filtros.q.strip():
-        encontrados = convenios_servicio.buscar_medicos(db, filtros.q, limite=500)
+        encontrados = convenios_servicio.buscar_medicos(db, filtros.q, limite=None)
         if not encontrados:
             return {
                 "elementos": [],
@@ -485,7 +490,7 @@ def listar_marcaciones(db: Session, usuario: UsuarioActual, filtros: FiltrosMarc
 
     medico_ids_q: list[int] | None = None
     if filtros.q and filtros.q.strip():
-        encontrados = convenios_servicio.buscar_medicos(db, filtros.q, limite=500)
+        encontrados = convenios_servicio.buscar_medicos(db, filtros.q, limite=None)
         if not encontrados:
             return {
                 "elementos": [],
@@ -732,13 +737,23 @@ def editar_comida(
                 menu_env, franja, convenio_dest, catalogo_franja
             )
         else:
-            # Cambió fecha/franja/médico sin tocar menu_dieta_id: si venía del convenio o el
-            # menú anterior no pertenece a la nueva franja, recalcularlo con las reglas de dominio.
+            # Cambió fecha/franja/médico sin tocar `menu_dieta_id`:
+            # - si venía del convenio (`menu_de_convenio=True`), resolver del nuevo convenio/franja;
+            # - si fue digitado (`menu_de_convenio=False`) y ya no aplica a la nueva franja, exigir
+            #   un `menu_dieta_id` explícito (400) para no sobrescribir una elección manual.
             ids_disp = {int(it["id"]) for it in catalogo_franja}
-            if menu_conv_orig or menu_orig not in ids_disp:
-                menu_env = None if menu_conv_orig else None
+            if menu_conv_orig:
                 nuevo_menu_id, nuevo_menu_de_convenio = dominio.resolver_menu_comida(
-                    menu_env, franja, convenio_dest, catalogo_franja
+                    None, franja, convenio_dest, catalogo_franja
+                )
+            elif menu_orig not in ids_disp:
+                raise DatosInvalidos(
+                    {
+                        "menu_dieta_id": (
+                            "El menú digitado anteriormente no está disponible en la nueva "
+                            "franja; seleccione un menú válido."
+                        )
+                    }
                 )
 
     nueva_marcacion_id = marcacion_orig
@@ -777,6 +792,26 @@ def editar_comida(
     comida.menu_de_convenio = nuevo_menu_de_convenio
     comida.marcacion_id = nueva_marcacion_id
 
+    # Evaluar estado frente al convenio antes del flush para no emitir un segundo UPDATE
+    # sobre `comida` que salte `version` en +2 durante un solo PATCH.
+    if cambio_clave:
+        mes_dest = _primer_dia_mes(nueva_fecha)
+        convenio_dest_eval = convenios_servicio.obtener_convenio_mes(db, nuevo_medico_id, mes_dest)
+        festivos_dest = convenios_servicio.obtener_festivos_mes(db, mes_dest)
+        comidas_dest = repositorio.comidas_de_medico_en_rango(
+            db, nuevo_medico_id, mes_dest, _ultimo_dia_mes(mes_dest), excluir_id=comida.id
+        )
+        datos_eval = [
+            {"id": c.id, "fecha": c.fecha, "franja_id": c.franja_id} for c in comidas_dest
+        ] + [{"id": comida.id, "fecha": nueva_fecha, "franja_id": nueva_franja_id}]
+        estados_eval = {
+            cid: (est, conv_id)
+            for cid, est, conv_id in dominio.recalcular_estados_mes(
+                datos_eval, convenio_dest_eval, festivos_dest
+            )
+        }
+        comida.estado_convenio, comida.convenio_id = estados_eval[comida.id]
+
     try:
         with db.begin_nested():
             db.flush()
@@ -785,7 +820,7 @@ def editar_comida(
             db, nuevo_medico_id, nueva_fecha, nueva_franja_id
         ) from exc
 
-    # Recalcular estados de convenio en ambos (medico, mes) afectados [CL-09].
+    # Recalcular las demás comidas de los `(medico, mes)` afectados [CL-09].
     pares_mes = sorted(
         {
             (medico_orig, _primer_dia_mes(fecha_orig)),
