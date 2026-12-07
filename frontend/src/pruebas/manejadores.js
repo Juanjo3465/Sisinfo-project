@@ -181,6 +181,16 @@ export const manejadoresBase = [
     HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 50 })
   ),
 
+  http.get('/api/v1/comidas-medicos', () =>
+    HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 50 })
+  ),
+
+  http.get('/api/v1/marcaciones', () =>
+    HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 50 })
+  ),
+
+  http.get('/api/v1/medicos', () => HttpResponse.json({ mes: '2026-12', elementos: [] })),
+
   http.get('/api/v1/trabajos/:id', ({ params }) =>
     HttpResponse.json({
       id: Number(params.id) || params.id,

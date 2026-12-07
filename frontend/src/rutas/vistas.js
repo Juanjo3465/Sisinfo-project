@@ -15,6 +15,7 @@ import {
   HistorialConveniosPage,
   MedicosConveniosPage,
 } from '../features/convenios/index.js';
+import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -33,4 +34,6 @@ export const VISTAS_POR_RUTA = {
   '/docencia/festivos': CalendarioFestivosPage,
   '/docencia/historiales/convenios': HistorialConveniosPage,
   '/hoteleria/medicos/convenios': MedicosConveniosPage,
+  // P7 · médicos en hotelería
+  '/hoteleria/medicos/comidas': ComidasMedicosPage,
 };
