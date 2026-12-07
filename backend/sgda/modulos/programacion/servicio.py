@@ -878,6 +878,7 @@ PERMISO_PUBLICAR = "programacion.publicar"
 PERMISO_VISTA_COCINA = "envios.confirmar"
 _TIPOS_LISTA = {"hospitalizacion": "dinamica_hospitalizacion", "urgencias": "dinamica_urgencias"}
 _TIPOS_CENSO = {"hospitalizacion": "censo_hospitalizacion", "urgencias": "censo_urgencias"}
+_CARGAS_FUERA = ("rechazada", "descartada")
 _CAMPOS_COPIADOS = (
     "fecha",
     "franja_id",
@@ -1323,6 +1324,92 @@ def marcar_versiones_definitivas(db: Session, ahora: datetime) -> int:
 def corte_ya_paso(db: Session, fecha: date, franja_id: int, ahora: datetime) -> bool:
     corte = corte_de_franja(db, franja_id, fecha)
     return corte is not None and _utc_sin_zona(ahora) >= corte
+
+
+def _cargas_del_dia(db: Session, usuario: UsuarioActual, fecha: date, franja_id: int) -> list:
+    encontradas = []
+    for tipo in _TIPOS_LISTA.values():
+        pagina = cargas.listar_cargas(
+            db,
+            usuario,
+            cargas.esquemas.FiltrosCargas(
+                tipo=tipo, fecha_servicio=fecha, franja_id=franja_id, tamano=100
+            ),
+        )
+        encontradas += [c for c in pagina.elementos if c.estado not in _CARGAS_FUERA]
+    return sorted(encontradas, key=lambda c: c.id)
+
+
+def _estado_de_franja(version, listas: list, corte_paso: bool) -> str:
+    if version is not None and version.estado == "definitiva":
+        return "definitiva"
+    if any(c.estado in ("validando", "por_corregir") for c in listas):
+        return "por_corregir"
+    if any(c.estado == "lista" for c in listas):
+        return "lista_para_publicar"
+    if version is not None:
+        return "publicada"
+    return "corte_pasado" if corte_paso else "sin_listas"
+
+
+def programacion_hoy(
+    db: Session,
+    usuario: UsuarioActual,
+    fecha: date | None = None,
+    ahora: datetime | None = None,
+) -> dict:
+    exigir_permiso(usuario, PERMISO_CARGAR)
+    dia = fecha or parametros.fecha_hoy()
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    sincronizar_censos(db, usuario)
+    franjas = []
+    for franja in parametros.obtener_franjas_del_dia(db, dia):
+        if franja["tipo"] != "normal" or franja.get("aplica_a") not in ("pacientes", "ambos"):
+            continue
+        corte = corte_de_franja(db, franja["id"], dia)
+        corte_paso = corte is not None and momento >= corte
+        listas = _cargas_del_dia(db, usuario, dia, franja["id"])
+        version = repositorio.version_activa(db, dia, franja["id"])
+        borrador = repositorio.borrador(db, dia, franja["id"])
+        censos = []
+        for area in _TIPOS_CENSO:
+            censo = censo_de_referencia(db, area, corte or _a_utc(datetime.combine(dia, time.max)))
+            censos.append({"area": area, "generado_en": _iso(censo.generado_en) if censo else None})
+        franjas.append(
+            {
+                "id": franja["id"],
+                "nombre": franja["nombre"],
+                "desde": franja.get("desde"),
+                "corte": _iso(corte),
+                "corte_paso": corte_paso,
+                "estado": _estado_de_franja(version, listas, corte_paso),
+                "cargas": [
+                    {
+                        "id": c.id,
+                        "tipo": c.tipo,
+                        "estado": c.estado,
+                        "filas_validas": c.filas_validas,
+                        "filas_con_error": c.filas_con_error,
+                    }
+                    for c in listas
+                ],
+                "inconsistencias": sum(
+                    c.filas_con_error for c in listas if c.estado in ("validando", "por_corregir")
+                ),
+                "censos": censos,
+                "borrador": {"id": borrador.id, "numero": borrador.numero} if borrador else None,
+                "version": {
+                    "id": version.id,
+                    "numero": version.numero,
+                    "estado": version.estado,
+                    "tardia": version.tardia,
+                    "publicada_en": _iso(version.publicada_en),
+                }
+                if version
+                else None,
+            }
+        )
+    return {"fecha": dia.isoformat(), "franjas": franjas}
 
 
 def marcar_vista(db: Session, usuario: UsuarioActual, version_id: int) -> dict:

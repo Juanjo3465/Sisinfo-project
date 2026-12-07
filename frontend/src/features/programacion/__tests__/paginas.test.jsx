@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router';
 import { http, HttpResponse } from 'msw';
+import axe from 'axe-core';
 import { servidor } from '../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
 import { ProveedorDialogos, ProveedorNotificaciones } from '../../../components/ui/index.js';
@@ -95,8 +96,8 @@ const BORRADOR = {
   version_vigente_id: 7,
   corte: '2026-12-07T14:00:00Z',
   cargas: [
-    { id: 50, tipo: 'censo_hospitalizacion', filas_validas: 40 },
-    { id: 51, tipo: 'lista_dinamica_hospitalizacion', filas_validas: 38 },
+    { id: 51, tipo: 'dinamica_hospitalizacion', filas_validas: 30 },
+    { id: 52, tipo: 'dinamica_urgencias', filas_validas: 8 },
   ],
   secciones: [{ id: 4, codigo: '5A', nombre: 'Medicina interna' }],
   dietas: 38,
@@ -109,6 +110,14 @@ const BORRADOR = {
     ],
   },
 };
+
+async function auditarAxe(contenedor) {
+  const resultado = await axe.run(contenedor, {
+    runOnly: { type: 'tag', values: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'] },
+    rules: { 'color-contrast': { enabled: false } },
+  });
+  expect(resultado.violations).toEqual([]);
+}
 
 function renderizarRuta(ruta, usuario) {
   servidor.use(
@@ -290,7 +299,8 @@ describe('Programación de hoy (Nutrición)', () => {
     renderizarRuta('/nutricion/programacion', NUTRICION);
     await elegirFranja(usuarioEv);
     expect(await screen.findByText('Borrador · versión 3')).toBeTruthy();
-    expect(screen.getByText(/Lista de hospitalización · 38 filas/)).toBeTruthy();
+    expect(screen.getByText(/Lista de hospitalización · 30 filas/)).toBeTruthy();
+    expect(screen.getByText(/Lista de urgencias · 8 filas/)).toBeTruthy();
     expect(screen.getByText('Cambios de dieta')).toBeTruthy();
     await usuarioEv.click(screen.getByRole('button', { name: 'Publicar versión 3' }));
     await usuarioEv.click(await screen.findByRole('button', { name: 'Sí, publicar' }));
@@ -368,5 +378,66 @@ describe('Programación de hoy (Nutrición)', () => {
     renderizarRuta('/nutricion/programacion', NUTRICION);
     await elegirFranja(usuarioEv);
     expect(await screen.findByText('El período de esa fecha ya está aprobado.')).toBeTruthy();
+  });
+});
+
+describe('Accesibilidad de las pantallas de P3', () => {
+  it('Programación de hoy con borrador y lista publicada', async () => {
+    const usuarioEv = userEvent.setup();
+    servidor.use(
+      http.get('/api/v1/versiones-programacion/borrador', () => HttpResponse.json(BORRADOR)),
+      http.get('/api/v1/programacion', () => HttpResponse.json(PROGRAMACION))
+    );
+    const { container } = renderizarRuta('/nutricion/programacion', NUTRICION);
+    await elegirFranja(usuarioEv);
+    await screen.findByText('Borrador · versión 3');
+    await screen.findByRole('region', { name: 'Medicina interna' });
+    await auditarAxe(container);
+  });
+
+  it('Dietas del piso', async () => {
+    const usuarioEv = userEvent.setup();
+    servidor.use(http.get('/api/v1/programacion', () => HttpResponse.json(PROGRAMACION)));
+    const { container } = renderizarRuta('/enfermeria/dietas', ENFERMERIA);
+    await elegirFranja(usuarioEv);
+    await screen.findByRole('region', { name: 'Medicina interna' });
+    await auditarAxe(container);
+  });
+
+  it('Historial de dietas', async () => {
+    servidor.use(
+      http.get('/api/v1/dietas-programadas', () =>
+        HttpResponse.json({ elementos: [DIETA], total: 1, pagina: 1, tamano: 25 })
+      )
+    );
+    const { container } = renderizarRuta('/nutricion/historiales/dietas', NUTRICION);
+    await screen.findAllByText('Sin lácteos');
+    await auditarAxe(container);
+  });
+
+  it('Versiones publicadas', async () => {
+    servidor.use(
+      http.get('/api/v1/versiones-programacion', () =>
+        HttpResponse.json({
+          elementos: [
+            {
+              id: 7,
+              fecha: '2026-12-07',
+              franja_id: 2,
+              numero: 2,
+              estado: 'vigente',
+              tardia: false,
+              publicada_en: '2026-12-07T13:30:00Z',
+            },
+          ],
+          total: 1,
+          pagina: 1,
+          tamano: 25,
+        })
+      )
+    );
+    const { container } = renderizarRuta('/nutricion/historiales/versiones', NUTRICION);
+    await screen.findAllByText('Versión 2');
+    await auditarAxe(container);
   });
 });
