@@ -1,16 +1,21 @@
 from __future__ import annotations
 
 import csv
+import io
 import re
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 import openpyxl
 import xlrd
+from sqlalchemy.orm import Session
 
 from sgda.core.errores import DatosInvalidos
+from sgda.core.tiempo import ZONA_LOCAL
+from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.programacion import dominio, servicio
 
 _FIRMA_XLS = b"\xd0\xcf\x11\xe0"
@@ -77,8 +82,12 @@ def _rechazo(mensaje: str) -> DatosInvalidos:
     return DatosInvalidos({"archivo": mensaje}, mensaje=mensaje)
 
 
-def _leer_xls(ruta: Path) -> list[list[Any]]:
-    libro = xlrd.open_workbook(str(ruta))
+def _nombrado(nombre: str | None) -> str:
+    return f"«{nombre}»" if nombre else "el archivo"
+
+
+def _leer_xls(contenido: bytes) -> list[list[Any]]:
+    libro = xlrd.open_workbook(file_contents=contenido)
     hoja = libro.sheet_by_index(0)
     filas = []
     for i in range(hoja.nrows):
@@ -95,8 +104,8 @@ def _leer_xls(ruta: Path) -> list[list[Any]]:
     return filas
 
 
-def _leer_xlsx(ruta: Path) -> list[list[Any]]:
-    libro = openpyxl.load_workbook(str(ruta), read_only=True, data_only=True)
+def _leer_xlsx(contenido: bytes) -> list[list[Any]]:
+    libro = openpyxl.load_workbook(io.BytesIO(contenido), read_only=True, data_only=True)
     try:
         hoja = libro.worksheets[0]
         return [list(fila) for fila in hoja.iter_rows(values_only=True)]
@@ -104,24 +113,27 @@ def _leer_xlsx(ruta: Path) -> list[list[Any]]:
         libro.close()
 
 
-def _leer_csv(ruta: Path) -> list[list[Any]]:
-    with ruta.open(encoding="utf-8-sig", newline="") as archivo:
-        return [[c if c != "" else None for c in fila] for fila in csv.reader(archivo)]
+def _leer_csv(contenido: bytes) -> list[list[Any]]:
+    texto = contenido.decode("utf-8-sig")
+    return [[c if c != "" else None for c in fila] for fila in csv.reader(io.StringIO(texto))]
 
 
-def leer_tabla(ruta: Path) -> list[list[Any]]:
-    with ruta.open("rb") as archivo:
-        inicio = archivo.read(4)
+def tabla_desde_bytes(contenido: bytes, nombre: str | None = None) -> list[list[Any]]:
     try:
-        if inicio.startswith(_FIRMA_XLS):
-            return _leer_xls(ruta)
-        if inicio.startswith(_FIRMA_XLSX):
-            return _leer_xlsx(ruta)
-        return _leer_csv(ruta)
-    except (xlrd.XLRDError, OSError, UnicodeDecodeError, ValueError, KeyError) as error:
+        if contenido.startswith(_FIRMA_XLS):
+            return _leer_xls(contenido)
+        if contenido.startswith(_FIRMA_XLSX):
+            return _leer_xlsx(contenido)
+        return _leer_csv(contenido)
+    except (xlrd.XLRDError, UnicodeDecodeError, ValueError, KeyError, OSError) as error:
         raise _rechazo(
-            f"No se pudo leer «{ruta.name}»: el archivo no es un Excel o está dañado."
+            f"No se pudo leer {_nombrado(nombre)}: el archivo no es un Excel o está dañado."
         ) from error
+
+
+def leer_tabla(ruta: str | Path) -> list[list[Any]]:
+    ruta = Path(ruta)
+    return tabla_desde_bytes(ruta.read_bytes(), ruta.name)
 
 
 def _texto(valor: Any) -> str:
@@ -151,7 +163,9 @@ def _fecha_hora(valor: Any) -> datetime | None:
         return None
 
 
-def _ubicar_encabezado(tabla: list[list[Any]], nombre_archivo: str) -> tuple[int, dict[str, int]]:
+def _ubicar_encabezado(
+    tabla: list[list[Any]], nombre_archivo: str | None
+) -> tuple[int, dict[str, int]]:
     for i, fila in enumerate(tabla):
         textos = {j: dominio.normalizar_texto(t) for j, t in _no_vacias(fila)}
         if "CAMA" not in textos.values() or not any(
@@ -166,22 +180,25 @@ def _ubicar_encabezado(tabla: list[list[Any]], nombre_archivo: str) -> tuple[int
                     break
         faltan = [_NOMBRES_VISIBLES[c] for c in _COLUMNAS if c not in columnas]
         if faltan:
-            raise _rechazo(f"No se pudo leer «{nombre_archivo}»: falta la columna «{faltan[0]}».")
+            raise _rechazo(
+                f"No se pudo leer {_nombrado(nombre_archivo)}: falta la columna «{faltan[0]}»."
+            )
         return i, columnas
     raise _rechazo(
-        f"No se pudo leer «{nombre_archivo}»: no se encontró la fila de columnas "
+        f"No se pudo leer {_nombrado(nombre_archivo)}: no se encontró la fila de columnas "
         "(CAMA, INGRESO, HISTORIA…)."
     )
 
 
-def _generado_en(tabla: list[list[Any]], hasta: int, nombre_archivo: str) -> datetime:
+def _generado_en(tabla: list[list[Any]], hasta: int, nombre_archivo: str | None) -> datetime:
     for fila in tabla[:hasta]:
         for valor in fila:
             fecha = _fecha_hora(valor)
             if fecha is not None and (isinstance(valor, datetime) or ":" in _texto(valor)):
                 return fecha
     raise _rechazo(
-        f"No se pudo leer «{nombre_archivo}»: el encabezado no trae la fecha y hora del censo."
+        f"No se pudo leer {_nombrado(nombre_archivo)}: "
+        "el encabezado no trae la fecha y hora del censo."
     )
 
 
@@ -212,10 +229,12 @@ def _datos_paciente(fila: list[Any], columnas: dict[str, int]) -> dict[str, Any]
     }
 
 
-def leer_censo(ruta: str | Path, nombre_archivo: str | None = None) -> CensoLeido:
+def leer_censo(ruta: str | Path) -> CensoLeido:
     ruta = Path(ruta)
-    nombre = nombre_archivo or ruta.name
-    tabla = leer_tabla(ruta)
+    return censo_desde_tabla(leer_tabla(ruta), ruta.name)
+
+
+def censo_desde_tabla(tabla: list[list[Any]], nombre: str | None = None) -> CensoLeido:
     inicio, columnas = _ubicar_encabezado(tabla, nombre)
     generado_en = _generado_en(tabla, inicio, nombre)
 
@@ -271,29 +290,72 @@ def leer_censo(ruta: str | Path, nombre_archivo: str | None = None) -> CensoLeid
     if total != leidos:
         raise _rechazo(f"El censo dice {total} pacientes en total y se leyeron {leidos}.")
     if not secciones:
-        raise _rechazo(f"No se pudo leer «{nombre}»: no trae ninguna sección.")
+        raise _rechazo(f"No se pudo leer {_nombrado(nombre)}: no trae ninguna sección.")
     return CensoLeido(generado_en=generado_en, secciones=secciones, total_declarado=total)
 
 
+def _a_utc(local: datetime) -> datetime:
+    return local.replace(tzinfo=ZONA_LOCAL).astimezone(UTC).replace(tzinfo=None)
+
+
 class LectorCenso:
+    subtipos: tuple[str, ...] = ()
+    campos_requeridos: tuple[str, ...] = ()
+
     def __init__(self, tipo: str, area: str) -> None:
         self.tipo = tipo
         self.area = area
 
-    def leer(self, ruta_archivo: str) -> list[dict[str, Any]]:
-        return leer_censo(ruta_archivo).filas()
+    def permiso_cargar(self, subtipo: str | None) -> str:
+        return servicio.PERMISO_CARGAR
 
-    def validar(self, db: Any, fila: dict[str, Any]) -> list[dict[str, str]]:
-        return dominio.validar_fila_censo(fila)
+    def validar_campos(self, db: Session, campos: Mapping[str, Any]) -> Mapping[str, str]:
+        return {}
 
-    def aplicar(self, db: Any, fila_carga: Any) -> None:
-        resultado = servicio.registrar_fila_censo(
-            db, self.area, fila_carga.datos_originales, fila_carga.id
+    def leer(self, flujo: BinaryIO, tipo_archivo: str) -> cargas.Lectura:
+        try:
+            censo = censo_desde_tabla(tabla_desde_bytes(flujo.read()))
+        except DatosInvalidos as error:
+            raise cargas.ArchivoIlegible(error.mensaje) from error
+        return cargas.Lectura(
+            filas=[
+                cargas.FilaLeida(
+                    numero_fila=fila["numero_fila"],
+                    datos=fila,
+                    seccion=f"{fila['seccion_codigo']} {fila['seccion_nombre']}",
+                )
+                for fila in censo.filas()
+            ],
+            generado_en=_a_utc(censo.generado_en),
         )
-        fila_carga.seccion_id = resultado["seccion_id"]
-        fila_carga.paciente_id = resultado["paciente_id"]
-        fila_carga.cama_id = resultado["cama_id"]
-        fila_carga.fecha = resultado["fecha"]
+
+    def validar(
+        self, db: Session, carga: cargas.ContextoCarga, fila: cargas.FilaLeida
+    ) -> cargas.ResultadoFila:
+        observaciones = [
+            cargas.ObservacionDetectada(
+                tipo="error",
+                campo=o["campo"],
+                que_corregir=o["mensaje"],
+                valor_archivo=str(fila.datos.get(o["campo"]) or "") or None,
+            )
+            for o in dominio.validar_fila_censo(fila.datos)
+        ]
+        return cargas.ResultadoFila(
+            observaciones=observaciones,
+            vinculos=servicio.vinculos_de_fila_censo(db, fila.datos),
+        )
+
+    def aplicar(
+        self,
+        db: Session,
+        carga: cargas.ContextoCarga,
+        filas: Sequence[cargas.FilaParaAplicar],
+    ) -> cargas.ResultadoAplicacion:
+        return cargas.ResultadoAplicacion(filas_aplicadas=0)
+
+    def resumen(self, db: Session, carga_id: int) -> Mapping[str, Any]:
+        return {}
 
 
 LECTORES_CENSO = (
@@ -423,10 +485,12 @@ def _columnas_de_dieta(fila: list[Any]) -> dict[str, int] | None:
     return columnas if "dieta_texto" in columnas else None
 
 
-def leer_lista_dinamica(ruta: str | Path, nombre_archivo: str | None = None) -> ListaLeida:
+def leer_lista_dinamica(ruta: str | Path) -> ListaLeida:
     ruta = Path(ruta)
-    nombre = nombre_archivo or ruta.name
-    tabla = leer_tabla(ruta)
+    return lista_desde_tabla(leer_tabla(ruta), ruta.name)
+
+
+def lista_desde_tabla(tabla: list[list[Any]], nombre: str | None = None) -> ListaLeida:
     secciones: list[SeccionDeLista] = []
     seccion: SeccionDeLista | None = None
     paciente: PacienteDeLista | None = None
@@ -495,7 +559,7 @@ def leer_lista_dinamica(ruta: str | Path, nombre_archivo: str | None = None) -> 
             esperando_valores = False
 
     if not secciones:
-        raise _rechazo(f"No se pudo leer «{nombre}»: no trae ninguna fila «TRIANGULO».")
+        raise _rechazo(f"No se pudo leer {_nombrado(nombre)}: no trae ninguna fila «TRIANGULO».")
     for seccion_leida in secciones:
         for paciente_leido in seccion_leida.pacientes:
             if not paciente_leido.cama:
@@ -505,3 +569,7 @@ def leer_lista_dinamica(ruta: str | Path, nombre_archivo: str | None = None) -> 
                     f"La cama {paciente_leido.cama} de {seccion_leida.nombre} no trae dieta."
                 )
     return ListaLeida(secciones=secciones)
+
+
+for _lector in LECTORES_CENSO:
+    cargas.registrar_lector(_lector)

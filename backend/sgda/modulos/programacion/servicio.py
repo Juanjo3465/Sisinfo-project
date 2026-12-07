@@ -12,6 +12,7 @@ from sgda.core.seguridad import UsuarioActual, exigir_permiso
 from sgda.core.tiempo import ZONA_LOCAL, ahora_utc
 from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.auditoria.servicio import Acciones
+from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.programacion import dominio, repositorio
 from sgda.modulos.programacion.esquemas import (
     AreaSalida,
@@ -47,6 +48,7 @@ from sgda.modulos.programacion.modelos import (
 PERMISO_CONSULTAR_EQUIVALENCIAS = "programacion.cargar"
 PERMISO_EDITAR_EQUIVALENCIAS = "equivalencias.editar"
 PERMISO_CONFIGURAR_PRIORIDAD = "prioridad.configurar"
+PERMISO_CARGAR = "programacion.cargar"
 
 _TABLA_EQUIVALENCIA = "equivalencia_texto"
 _TABLA_CRITERIO = "criterio_prioridad"
@@ -655,3 +657,32 @@ def altas_del_censo(db: Session, area_codigo: str, generado_local: datetime) -> 
             }
         )
     return altas
+
+
+def vinculos_de_fila_censo(db: Session, datos: dict) -> dict:
+    vinculos: dict = {"fecha": datetime.fromisoformat(datos["generado_en"]).date()}
+    seccion = db.scalar(repositorio.consulta_seccion(datos["seccion_codigo"]))
+    if seccion is not None:
+        vinculos["seccion_id"] = seccion.id
+        cama = db.scalar(repositorio.consulta_cama(seccion.id, datos["cama"]))
+        if cama is not None:
+            vinculos["cama_id"] = cama.id
+    paciente = db.scalar(repositorio.consulta_paciente(datos["historia_clinica"]))
+    if paciente is not None:
+        vinculos["paciente_id"] = paciente.id
+    return vinculos
+
+
+def registrar_censo_de_carga(db: Session, carga_id: int, area_codigo: str) -> int:
+    registradas = 0
+    ultimo = 0
+    while True:
+        filas = cargas.listar_filas_validas(db, carga_id, despues_de_id=ultimo)
+        if not filas:
+            return registradas
+        ya = repositorio.filas_con_registro_censo(db, [f.id for f in filas])
+        for fila in filas:
+            if fila.id not in ya:
+                registrar_fila_censo(db, area_codigo, {**fila.datos, **fila.correcciones}, fila.id)
+                registradas += 1
+        ultimo = filas[-1].id

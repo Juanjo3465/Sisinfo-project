@@ -9,6 +9,7 @@ from sqlalchemy import func, select
 
 from sgda.core.errores import DatosInvalidos
 from sgda.modulos.acceso.modelos import Rol, Usuario
+from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cargas.modelos import Carga, FilaCarga
 from sgda.modulos.programacion import dominio
 from sgda.modulos.programacion import servicio as servicio_programacion
@@ -241,20 +242,59 @@ def test_paciente_antes_de_cualquier_seccion(tmp_path):
 
 
 def test_validar_fila():
-    lector = LECTORES_CENSO[0]
     buena = leer_censo(MUESTRA_XLS).filas()[0]
-    assert lector.validar(None, buena) == []
+    assert dominio.validar_fila_censo(buena) == []
     mala = {**buena, "nombre": "", "edad": "abc", "fecha_ingreso": "31/02/2026"}
-    campos = {o["campo"] for o in lector.validar(None, mala)}
+    campos = {o["campo"] for o in dominio.validar_fila_censo(mala)}
     assert campos == {"nombre", "edad", "fecha_ingreso"}
-    assert {o["campo"] for o in lector.validar(None, {**buena, "edad": "200"})} == {"edad"}
+    assert {o["campo"] for o in dominio.validar_fila_censo({**buena, "edad": "200"})} == {"edad"}
+
+
+def _leer(lector: LectorCenso, ruta: Path) -> cargas.Lectura:
+    with ruta.open("rb") as flujo:
+        return lector.leer(flujo, ruta.suffix.lstrip("."))
+
+
+def _datos(lector: LectorCenso, ruta: Path) -> list[dict]:
+    return [dict(f.datos) for f in _leer(lector, ruta).filas]
+
+
+def test_los_lectores_de_censo_quedan_conectados_a_cargas():
+    assert cargas.obtener_lector("censo_hospitalizacion") is LECTORES_CENSO[0]
+    assert cargas.obtener_lector("censo_urgencias") is LECTORES_CENSO[1]
+    for lector in LECTORES_CENSO:
+        assert isinstance(lector, cargas.Lector)
+        assert lector.permiso_cargar(None) == "programacion.cargar"
+
+
+def test_leer_entrega_filas_con_seccion_y_hora_en_utc():
+    lectura = _leer(LECTORES_CENSO[0], MUESTRA_XLS)
+    assert lectura.generado_en == datetime(2026, 12, 4, 10, 30)
+    filas = list(lectura.filas)
+    assert [f.numero_fila for f in filas] == [6, 7, 10, 11, 12]
+    assert filas[0].seccion == "02C UCI POS QUIRURGICA"
+    assert filas[0].datos["historia_clinica"] == "1000000001"
+
+
+def test_archivo_ilegible_se_avisa_a_cargas(tmp_path):
+    ruta = _censo_xlsx(
+        tmp_path / "c.xlsx", [("12S DOCE SUR", [_p("1201", "1", "11", "A")], 1)], total=4
+    )
+    with pytest.raises(cargas.ArchivoIlegible) as error:
+        _leer(LECTORES_CENSO[0], ruta)
+    assert error.value.mensaje == "El censo dice 4 pacientes en total y se leyeron 1."
+    roto = tmp_path / "roto.xls"
+    roto.write_bytes(b"\xd0\xcf\x11\xe0basura")
+    with pytest.raises(cargas.ArchivoIlegible) as error:
+        _leer(LECTORES_CENSO[0], roto)
+    assert error.value.mensaje.startswith("No se pudo leer el archivo")
 
 
 def test_s09_urgencias_usa_el_mismo_lector():
     tipos = {lector.tipo: lector.area for lector in LECTORES_CENSO}
     assert tipos == {"censo_hospitalizacion": "hospitalizacion", "censo_urgencias": "urgencias"}
     urgencias = next(lector for lector in LECTORES_CENSO if lector.area == "urgencias")
-    assert len(urgencias.leer(str(MUESTRA_XLS))) == 5
+    assert len(_datos(urgencias, MUESTRA_XLS)) == 5
 
 
 @pytest.mark.parametrize(
@@ -333,9 +373,37 @@ def _aplicar(fabrica_sesion_pruebas, base, lector: LectorCenso, filas: list[dict
             )
             db.add(fila_carga)
             db.flush()
-            lector.aplicar(db, fila_carga)
             ids.append(fila_carga.id)
+        assert servicio_programacion.registrar_censo_de_carga(db, carga.id, lector.area) == len(
+            filas
+        )
+        assert servicio_programacion.registrar_censo_de_carga(db, carga.id, lector.area) == 0
         return ids
+
+
+def _contexto(lector: LectorCenso, base: dict) -> cargas.ContextoCarga:
+    return cargas.ContextoCarga(
+        carga_id=1, tipo=lector.tipo, subtipo=None, cargada_por=base["usuario"]
+    )
+
+
+def test_validar_sin_datos_previos_y_con_errores(fabrica_sesion_pruebas, base):
+    lector = _hospitalizacion()
+    primera = next(iter(_leer(lector, MUESTRA_XLS).filas))
+    with fabrica_sesion_pruebas() as db:
+        nueva = lector.validar(db, _contexto(lector, base), primera)
+        assert nueva.vinculos == {"fecha": date(2026, 12, 4)}
+        assert nueva.estado_fila == "valida"
+        mala = cargas.FilaLeida(
+            numero_fila=primera.numero_fila,
+            datos={**primera.datos, "edad": "abc"},
+            seccion=primera.seccion,
+        )
+        resultado = lector.validar(db, _contexto(lector, base), mala)
+    assert resultado.estado_fila == "con_error"
+    assert [(o.tipo, o.campo, o.valor_archivo) for o in resultado.observaciones] == [
+        ("error", "edad", "abc")
+    ]
 
 
 def _hospitalizacion() -> LectorCenso:
@@ -344,7 +412,7 @@ def _hospitalizacion() -> LectorCenso:
 
 def test_aplicar_crea_lugares_pacientes_y_registros(fabrica_sesion_pruebas, base):
     lector = _hospitalizacion()
-    ids = _aplicar(fabrica_sesion_pruebas, base, lector, lector.leer(str(MUESTRA_XLS)))
+    _aplicar(fabrica_sesion_pruebas, base, lector, _datos(lector, MUESTRA_XLS))
 
     with fabrica_sesion_pruebas() as db:
         area = db.scalar(select(Area))
@@ -367,16 +435,20 @@ def test_aplicar_crea_lugares_pacientes_y_registros(fabrica_sesion_pruebas, base
         assert registros[0].fecha_ingreso == datetime(2026, 12, 1, 13, 15)
         assert registros[2].edad == 0
 
-        fila = db.get(FilaCarga, ids[0])
-        assert fila.seccion_id == secciones["02C"].id
-        assert fila.paciente_id == registros[0].paciente_id
-        assert fila.cama_id == registros[0].cama_id
-        assert fila.fecha == date(2026, 12, 4)
+        primera = next(iter(_leer(lector, MUESTRA_XLS).filas))
+        resultado = lector.validar(db, _contexto(lector, base), primera)
+        assert resultado.vinculos == {
+            "fecha": date(2026, 12, 4),
+            "seccion_id": secciones["02C"].id,
+            "cama_id": registros[0].cama_id,
+            "paciente_id": registros[0].paciente_id,
+        }
+        assert resultado.estado_fila == "valida"
 
 
 def test_segundo_censo_marca_ingresos_traslados_y_altas(fabrica_sesion_pruebas, base, tmp_path):
     lector = _hospitalizacion()
-    _aplicar(fabrica_sesion_pruebas, base, lector, lector.leer(str(MUESTRA_XLS)))
+    _aplicar(fabrica_sesion_pruebas, base, lector, _datos(lector, MUESTRA_XLS))
 
     segundo = _censo_xlsx(
         tmp_path / "mediodia.xlsx",
@@ -400,7 +472,7 @@ def test_segundo_censo_marca_ingresos_traslados_y_altas(fabrica_sesion_pruebas, 
             ),
         ],
     )
-    _aplicar(fabrica_sesion_pruebas, base, lector, lector.leer(str(segundo)))
+    _aplicar(fabrica_sesion_pruebas, base, lector, _datos(lector, segundo))
 
     with fabrica_sesion_pruebas() as db:
         eventos = {
@@ -453,7 +525,7 @@ def test_seccion_existente_no_cambia_su_prioridad(fabrica_sesion_pruebas, base):
             )
         )
     lector = _hospitalizacion()
-    _aplicar(fabrica_sesion_pruebas, base, lector, lector.leer(str(MUESTRA_XLS)))
+    _aplicar(fabrica_sesion_pruebas, base, lector, _datos(lector, MUESTRA_XLS))
     with fabrica_sesion_pruebas() as db:
         seccion = db.scalar(select(Seccion).where(Seccion.codigo == "02C"))
         assert seccion.criterio_prioridad_id is None
@@ -466,7 +538,7 @@ def test_urgencias_crea_su_area_y_secciones_sin_piso(fabrica_sesion_pruebas, bas
         [("U1 URGENCIAS ADULTOS", [_p("U101", "8001", "2000000001", "CARLOS URG", 50)], 1)],
     )
     urgencias = next(lector for lector in LECTORES_CENSO if lector.area == "urgencias")
-    _aplicar(fabrica_sesion_pruebas, base, urgencias, urgencias.leer(str(ruta)))
+    _aplicar(fabrica_sesion_pruebas, base, urgencias, _datos(urgencias, ruta))
     with fabrica_sesion_pruebas() as db:
         area = db.scalar(select(Area))
         assert area.codigo == "urgencias"

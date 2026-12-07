@@ -259,3 +259,15 @@ def registros_del_censo(db: Session, area_id: int, generado_en: datetime) -> lis
 def agregar(db: Session, fila: object) -> None:
     db.add(fila)
     db.flush()
+
+
+def filas_con_registro_censo(db: Session, fila_carga_ids: list[int]) -> set[int]:
+    if not fila_carga_ids:
+        return set()
+    return set(
+        db.scalars(
+            select(RegistroCenso.fila_carga_id).where(
+                RegistroCenso.fila_carga_id.in_(fila_carga_ids)
+            )
+        )
+    )
