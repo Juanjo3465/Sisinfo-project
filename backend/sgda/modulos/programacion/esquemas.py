@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -172,6 +172,35 @@ class SeccionEditar(BaseModel):
     criterio_prioridad_id: int | None = Field(ge=1)
     motivo: str = Field(min_length=3, max_length=255)
     version: int = Field(ge=1)
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar(cls, v: object) -> object:
+        return _sin_espacios_extremos(v)
+
+
+EstadoVersion = Literal["vigente", "definitiva", "reemplazada", "retirada"]
+
+
+class FiltrosVersiones(FiltrosBase):
+    desde: date | None = None
+    hasta: date | None = None
+    franja_id: int | None = Field(default=None, ge=1)
+    estado: EstadoVersion | None = None
+    tardia: bool | None = None
+
+
+class ConsultaBorrador(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fecha: date
+    franja_id: int = Field(ge=1)
+
+
+class RetiroVersion(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: str = Field(min_length=3, max_length=255)
 
     @field_validator("motivo", mode="before")
     @classmethod

@@ -1,23 +1,28 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import Select, and_, func, or_, select, update
+from sqlalchemy import Select, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos
 from sgda.modulos.programacion.modelos import (
     Area,
+    AreaServicio,
     Cama,
     CambioPrioridad,
     CriterioPrioridad,
+    DietaProgramada,
     EquivalenciaTexto,
     Especialidad,
+    ObservacionDieta,
     Paciente,
     RegistroCenso,
     Seccion,
     Servicio,
+    VersionCarga,
+    VersionProgramacion,
 )
 
 _LLAVE_DUPLICADA = 1062
@@ -382,3 +387,130 @@ def camas_del_censo(
         .order_by(RegistroCenso.id)
     )
     return [tuple(f) for f in filas]
+
+
+def version_activa(db: Session, fecha: date, franja_id: int) -> VersionProgramacion | None:
+    return db.scalar(
+        select(VersionProgramacion)
+        .where(
+            VersionProgramacion.fecha == fecha,
+            VersionProgramacion.franja_id == franja_id,
+            VersionProgramacion.estado.in_(("vigente", "definitiva")),
+        )
+        .order_by(VersionProgramacion.numero.desc())
+        .limit(1)
+    )
+
+
+def borrador(db: Session, fecha: date, franja_id: int) -> VersionProgramacion | None:
+    return db.scalar(
+        select(VersionProgramacion).where(
+            VersionProgramacion.fecha == fecha,
+            VersionProgramacion.franja_id == franja_id,
+            VersionProgramacion.estado == "borrador",
+        )
+    )
+
+
+def siguiente_numero(db: Session, fecha: date, franja_id: int) -> int:
+    actual = db.scalar(
+        select(func.max(VersionProgramacion.numero)).where(
+            VersionProgramacion.fecha == fecha, VersionProgramacion.franja_id == franja_id
+        )
+    )
+    return (actual or 0) + 1
+
+
+def bloquear_version(db: Session, version_id: int) -> VersionProgramacion | None:
+    return db.scalar(
+        select(VersionProgramacion).where(VersionProgramacion.id == version_id).with_for_update()
+    )
+
+
+def cargas_de_version(db: Session, version_id: int) -> list[int]:
+    return list(
+        db.scalars(
+            select(VersionCarga.carga_id)
+            .where(VersionCarga.version_id == version_id)
+            .order_by(VersionCarga.carga_id)
+        )
+    )
+
+
+def reemplazar_cargas_de_version(db: Session, version_id: int, carga_ids: list[int]) -> None:
+    db.execute(delete(VersionCarga).where(VersionCarga.version_id == version_id))
+    db.add_all(VersionCarga(version_id=version_id, carga_id=c) for c in carga_ids)
+    db.flush()
+
+
+def dietas_de_version(db: Session, version_id: int) -> list[DietaProgramada]:
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.version_id == version_id)
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def observaciones_de_dietas(db: Session, dieta_ids: list[int]) -> list[ObservacionDieta]:
+    if not dieta_ids:
+        return []
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.dieta_programada_id.in_(dieta_ids))
+            .order_by(ObservacionDieta.id)
+        )
+    )
+
+
+def area_servicio(db: Session, nombre: str) -> AreaServicio:
+    return obtener_o_crear(
+        db,
+        select(AreaServicio).where(AreaServicio.nombre_normalizado == nombre.lower()),
+        AreaServicio(nombre=nombre),
+    )
+
+
+def consulta_versiones(
+    desde: date | None,
+    hasta: date | None,
+    franja_id: int | None,
+    estado: str | None,
+    tardia: bool | None,
+) -> Select[tuple[VersionProgramacion]]:
+    consulta = select(VersionProgramacion).where(VersionProgramacion.estado != "borrador")
+    if desde is not None:
+        consulta = consulta.where(VersionProgramacion.fecha >= desde)
+    if hasta is not None:
+        consulta = consulta.where(VersionProgramacion.fecha <= hasta)
+    if franja_id is not None:
+        consulta = consulta.where(VersionProgramacion.franja_id == franja_id)
+    if estado is not None:
+        consulta = consulta.where(VersionProgramacion.estado == estado)
+    if tardia is not None:
+        consulta = consulta.where(VersionProgramacion.tardia == tardia)
+    return consulta.order_by(
+        VersionProgramacion.fecha.desc(),
+        VersionProgramacion.franja_id,
+        VersionProgramacion.numero.desc(),
+        VersionProgramacion.id.desc(),
+    )
+
+
+def vigentes_hasta(db: Session, hasta: date) -> list[VersionProgramacion]:
+    return list(
+        db.scalars(
+            select(VersionProgramacion)
+            .where(VersionProgramacion.estado == "vigente", VersionProgramacion.fecha <= hasta)
+            .order_by(VersionProgramacion.id)
+            .with_for_update(skip_locked=True)
+        )
+    )
+
+
+def secciones_por_id(db: Session, ids: set[int]) -> dict[int, Seccion]:
+    if not ids:
+        return {}
+    return {s.id: s for s in db.scalars(select(Seccion).where(Seccion.id.in_(ids)))}

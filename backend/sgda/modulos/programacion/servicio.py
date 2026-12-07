@@ -10,6 +10,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from sgda.core import eventos
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.paginacion import paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
@@ -42,12 +43,15 @@ from sgda.modulos.programacion.modelos import (
     Cama,
     CambioPrioridad,
     CriterioPrioridad,
+    DietaProgramada,
     EquivalenciaTexto,
     Especialidad,
+    ObservacionDieta,
     Paciente,
     RegistroCenso,
     Seccion,
     Servicio,
+    VersionProgramacion,
 )
 
 PERMISO_CONSULTAR_EQUIVALENCIAS = "programacion.cargar"
@@ -867,3 +871,539 @@ def dieta_de_correccion(db: Session, correccion: str) -> int | None:
     if termino is None or termino.tipo != "dieta":
         return None
     return termino.menu_dieta_id
+
+
+PERMISO_PUBLICAR = "programacion.publicar"
+PERMISO_VISTA_COCINA = "envios.confirmar"
+_TIPOS_LISTA = {"hospitalizacion": "dinamica_hospitalizacion", "urgencias": "dinamica_urgencias"}
+_TIPOS_CENSO = {"hospitalizacion": "censo_hospitalizacion", "urgencias": "censo_urgencias"}
+_CAMPOS_COPIADOS = (
+    "fecha",
+    "franja_id",
+    "paciente_id",
+    "registro",
+    "dietas_reconocidas",
+    "servicio_id",
+    "seccion_id",
+    "cama_id",
+    "menu_dieta_id",
+    "dieta_texto",
+    "sin_dieta",
+    "observaciones",
+    "restricciones",
+    "ordenada_en",
+    "area_servicio_id",
+    "numero_ingreso",
+    "especialidad_id",
+    "prioridad_orden",
+    "criterio_prioridad_id",
+    "dieta_anterior_id",
+    "estado",
+    "reemplazada_por_peticion_id",
+    "cancelada_por",
+    "cancelada_en",
+    "motivo_cancelacion",
+    "envio_id",
+    "marcada_por",
+    "marcada_en",
+    "justificacion",
+    "fila_carga_id",
+)
+
+
+@dataclass
+class DietaNueva:
+    datos: dict
+    adicionales: list[dominio.AdicionalDetectado]
+
+
+def _utc_sin_zona(instante: datetime) -> datetime:
+    return instante.astimezone(UTC).replace(tzinfo=None) if instante.tzinfo else instante
+
+
+def _iso(instante: datetime | None) -> str | None:
+    return instante.replace(tzinfo=UTC).isoformat().replace("+00:00", "Z") if instante else None
+
+
+def _cargas_en_estado(
+    db: Session, usuario: UsuarioActual, tipo: str, estado: str, **filtros: Any
+) -> list:
+    pagina = cargas.listar_cargas(
+        db,
+        usuario,
+        cargas.esquemas.FiltrosCargas(tipo=tipo, estado=estado, tamano=100, **filtros),
+    )
+    return list(pagina.elementos)
+
+
+def sincronizar_censos(db: Session, usuario: UsuarioActual) -> int:
+    registradas = 0
+    for area, tipo in _TIPOS_CENSO.items():
+        for estado in ("lista", "publicada"):
+            for carga in _cargas_en_estado(db, usuario, tipo, estado):
+                registradas += registrar_censo_de_carga(db, carga.id, area)
+    return registradas
+
+
+def _cargas_de_lista(db: Session, usuario: UsuarioActual, fecha: date, franja_id: int) -> list:
+    encontradas = []
+    for tipo in _TIPOS_LISTA.values():
+        encontradas += _cargas_en_estado(
+            db, usuario, tipo, "lista", fecha_servicio=fecha, franja_id=franja_id
+        )
+    return sorted(encontradas, key=lambda c: c.id)
+
+
+def _prefijos_de_franja(terminos: list[dominio.Termino]) -> dict[str, int]:
+    return {t.texto: t.franja_id for t in terminos if t.tipo == "franja" and t.franja_id}
+
+
+def _armar_dietas(
+    db: Session, fecha: date, franja_id: int, carga_ids: list[int]
+) -> tuple[list[DietaNueva], set[int]]:
+    terminos = diccionario_activo(db)
+    diccionario = dominio.diccionario_de(terminos)
+    prefijos = _prefijos_de_franja(terminos)
+    criterios = repositorio.listar_criterios(db)
+    nuevas: list[DietaNueva] = []
+    secciones: set[int] = set()
+    for carga_id in carga_ids:
+        ultimo = 0
+        while True:
+            filas = cargas.listar_filas_validas(db, carga_id, despues_de_id=ultimo)
+            if not filas:
+                break
+            ultimo = filas[-1].id
+            for fila in filas:
+                vinculos = fila.vinculos
+                if not vinculos.get("paciente_id") or not vinculos.get("seccion_id"):
+                    continue
+                secciones.add(vinculos["seccion_id"])
+                nueva = _dieta_de_fila(db, fecha, franja_id, fila, diccionario, prefijos, criterios)
+                if nueva is not None:
+                    nuevas.append(nueva)
+    return nuevas, secciones
+
+
+def _dieta_de_fila(
+    db: Session,
+    fecha: date,
+    franja_id: int,
+    fila: Any,
+    diccionario: dict[str, dominio.Termino],
+    prefijos: dict[str, int],
+    criterios: list[CriterioPrioridad],
+) -> DietaNueva | None:
+    datos = {**fila.datos, **fila.correcciones}
+    vinculos = fila.vinculos
+    partes = dominio.partir_observaciones(datos.get("observaciones_texto") or "", prefijos)
+    textos = dominio.observaciones_de_la_franja(partes, franja_id)
+    adicionales = dominio.detectar_adicionales(textos, diccionario)
+    menu = vinculos.get("menu_dieta_id")
+    if menu is None and not adicionales:
+        return None
+    seccion = repositorio.obtener_seccion(db, vinculos["seccion_id"])
+    censo = repositorio.ultimo_registro_de_paciente(db, vinculos["paciente_id"])
+    registro_censo = censo[0] if censo else None
+    edad = registro_censo.edad if registro_censo else None
+    prioridad = dominio.criterio_aplicable(edad, seccion.criterio_prioridad_id, criterios)
+    reconocida = dominio.reconocer_dietas(datos.get("dieta_texto") or "", diccionario)
+    ordenada = datos.get("ordenada_en")
+    area_servicio = (datos.get("area_servicio") or "").strip()
+    return DietaNueva(
+        datos={
+            "fecha": fecha,
+            "franja_id": franja_id,
+            "paciente_id": vinculos["paciente_id"],
+            "registro": int(datos.get("registro") or 1),
+            "dietas_reconocidas": {
+                "dietas": reconocida.dietas,
+                "derivaciones": reconocida.derivaciones,
+            },
+            "servicio_id": seccion.servicio_id,
+            "seccion_id": seccion.id,
+            "cama_id": vinculos.get("cama_id"),
+            "menu_dieta_id": menu,
+            "dieta_texto": (datos.get("dieta_texto") or "")[:255] or None,
+            "sin_dieta": menu is None,
+            "observaciones": "; ".join(textos) or None,
+            "restricciones": datos.get("restricciones") or None,
+            "ordenada_en": _a_utc(datetime.fromisoformat(ordenada)) if ordenada else None,
+            "area_servicio_id": repositorio.area_servicio(db, area_servicio[:120]).id
+            if area_servicio
+            else None,
+            "numero_ingreso": registro_censo.numero_ingreso if registro_censo else None,
+            "especialidad_id": registro_censo.especialidad_id if registro_censo else None,
+            "prioridad_orden": prioridad[0] if prioridad else None,
+            "criterio_prioridad_id": prioridad[1] if prioridad else None,
+            "estado": "programada",
+            "fila_carga_id": fila.id,
+        },
+        adicionales=adicionales,
+    )
+
+
+def _cambios(
+    nuevas: list[DietaNueva], anteriores: list[DietaProgramada], secciones: set[int]
+) -> dict[str, list[dict]]:
+    previas = {(d.paciente_id, d.registro): d for d in anteriores if d.seccion_id in secciones}
+    vistos = set()
+    resultado: dict[str, list[dict]] = {"ingresos": [], "altas": [], "cambios_dieta": []}
+    for nueva in nuevas:
+        clave = (nueva.datos["paciente_id"], nueva.datos["registro"])
+        vistos.add(clave)
+        anterior = previas.get(clave)
+        if anterior is None:
+            nueva.datos["cambio"] = "ingreso"
+            resultado["ingresos"].append(
+                {"paciente_id": clave[0], "seccion_id": nueva.datos["seccion_id"]}
+            )
+        elif anterior.menu_dieta_id != nueva.datos["menu_dieta_id"]:
+            nueva.datos["cambio"] = "cambio"
+            nueva.datos["dieta_anterior_id"] = anterior.menu_dieta_id
+            resultado["cambios_dieta"].append(
+                {
+                    "paciente_id": clave[0],
+                    "seccion_id": nueva.datos["seccion_id"],
+                    "antes": anterior.menu_dieta_id,
+                    "despues": nueva.datos["menu_dieta_id"],
+                }
+            )
+        else:
+            nueva.datos["cambio"] = "sin_cambios"
+    for clave, anterior in previas.items():
+        if clave not in vistos:
+            resultado["altas"].append({"paciente_id": clave[0], "seccion_id": anterior.seccion_id})
+    return resultado
+
+
+def ver_borrador(db: Session, usuario: UsuarioActual, fecha: date, franja_id: int) -> dict:
+    exigir_permiso(usuario, PERMISO_CARGAR)
+    if franja_de_pacientes(db, franja_id, fecha) is None:
+        raise DatosInvalidos({"franja_id": "Elige una franja de pacientes de ese día."})
+    sincronizar_censos(db, usuario)
+    lista = _cargas_de_lista(db, usuario, fecha, franja_id)
+    activa = repositorio.version_activa(db, fecha, franja_id)
+    borrador = repositorio.borrador(db, fecha, franja_id)
+    if borrador is None:
+        borrador = VersionProgramacion(
+            fecha=fecha,
+            franja_id=franja_id,
+            numero=repositorio.siguiente_numero(db, fecha, franja_id),
+            estado="borrador",
+            tardia=False,
+            version_anterior_id=activa.id if activa else None,
+        )
+        repositorio.guardar(db, borrador)
+    else:
+        borrador.version_anterior_id = activa.id if activa else None
+    carga_ids = [c.id for c in lista]
+    repositorio.reemplazar_cargas_de_version(db, borrador.id, carga_ids)
+    nuevas, secciones = _armar_dietas(db, fecha, franja_id, carga_ids)
+    anteriores = repositorio.dietas_de_version(db, activa.id) if activa else []
+    cambios = _cambios(nuevas, anteriores, secciones)
+    por_id = repositorio.secciones_por_id(db, secciones)
+    corte = corte_de_franja(db, franja_id, fecha)
+    return {
+        "id": borrador.id,
+        "fecha": fecha.isoformat(),
+        "franja_id": franja_id,
+        "numero": borrador.numero,
+        "version": borrador.version,
+        "version_vigente_id": activa.id if activa else None,
+        "corte": _iso(corte),
+        "cargas": [{"id": c.id, "tipo": c.tipo, "filas_validas": c.filas_validas} for c in lista],
+        "secciones": sorted(
+            ({"id": s.id, "codigo": s.codigo, "nombre": s.nombre} for s in por_id.values()),
+            key=lambda s: s["codigo"],
+        ),
+        "dietas": len(nuevas),
+        "cambios": cambios,
+    }
+
+
+def publicar_version(
+    db: Session, usuario: UsuarioActual, version_id: int, ahora: datetime | None = None
+) -> dict:
+    exigir_permiso(usuario, PERMISO_PUBLICAR)
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    version = repositorio.bloquear_version(db, version_id)
+    if version is None:
+        raise NoEncontrado("La versión no existe.")
+    if version.estado != "borrador":
+        raise Conflicto("Esta versión ya no es un borrador.", Codigos.VERSION_NO_VIGENTE)
+    estado_periodo = parametros.estado_periodo_de_fecha(db, version.fecha)
+    if estado_periodo == "aprobado":
+        raise Conflicto("El periodo de esa fecha ya está aprobado.", Codigos.PERIODO_APROBADO)
+    if estado_periodo == "cerrando":
+        raise Conflicto("El periodo de esa fecha se está cerrando.", Codigos.PERIODO_EN_REVISION)
+    tardia = estado_periodo == "en_revision"
+    if not tardia:
+        corte = corte_de_franja(db, version.franja_id, version.fecha)
+        if corte is not None and momento >= corte:
+            raise Conflicto(
+                "Ya pasó la hora de corte de esta franja; la versión vigente es la definitiva.",
+                Codigos.CORTE_PASADO,
+            )
+    activa = repositorio.version_activa(db, version.fecha, version.franja_id)
+    if (activa.id if activa else None) != version.version_anterior_id:
+        raise Conflicto(
+            "Otra persona publicó una versión de esta franja; recarga el borrador.",
+            Codigos.VERSION_NO_VIGENTE,
+        )
+    carga_ids = repositorio.cargas_de_version(db, version.id)
+    if not carga_ids:
+        raise DatosInvalidos({"cargas": "El borrador no tiene listas cargadas."})
+    for carga_id in carga_ids:
+        carga = cargas.obtener_carga(db, usuario, carga_id)
+        if carga.estado != "lista":
+            raise Conflicto(
+                "Una de las listas tiene inconsistencias sin corregir; revísala antes de publicar.",
+                Codigos.OBSERVACIONES_ABIERTAS,
+            )
+    nuevas, secciones = _armar_dietas(db, version.fecha, version.franja_id, carga_ids)
+    anteriores = repositorio.dietas_de_version(db, activa.id) if activa else []
+    if tardia and any(d.envio_id for d in anteriores if d.seccion_id in secciones):
+        raise Conflicto(
+            "Una de las secciones ya tiene envíos confirmados; no se puede reemplazar.",
+            Codigos.OPERACION_NO_PERMITIDA,
+        )
+    _cambios(nuevas, anteriores, secciones)
+    _copiar_secciones_sin_cambios(db, version.id, anteriores, secciones)
+    for nueva in nuevas:
+        dieta = DietaProgramada(version_id=version.id, **nueva.datos)
+        db.add(dieta)
+        db.flush()
+        for adicional in nueva.adicionales:
+            db.add(
+                ObservacionDieta(
+                    dieta_programada_id=dieta.id,
+                    menu_dieta_id=adicional.menu_dieta_id,
+                    cantidad=adicional.cantidad,
+                    texto_origen=adicional.texto[:255],
+                    estado="programada",
+                )
+            )
+    if activa is not None:
+        activa.estado = "reemplazada"
+    version.estado = "definitiva" if tardia else "vigente"
+    version.tardia = tardia
+    version.publicada_por = usuario.id
+    version.publicada_en = momento
+    if tardia:
+        version.definitiva_en = momento
+    db.flush()
+    cargas.marcar_publicadas(db, usuario, carga_ids)
+    auditoria.registrar(
+        db,
+        usuario,
+        "publicar",
+        tabla="version_programacion",
+        registro_id=version.id,
+        despues={"estado": version.estado, "cargas": carga_ids, "dietas": len(nuevas)},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.VERSION_PUBLICADA,
+        {
+            "version_id": version.id,
+            "fecha": version.fecha.isoformat(),
+            "franja_id": version.franja_id,
+            "tardia": tardia,
+        },
+    )
+    return _version(db, version)
+
+
+def _copiar_secciones_sin_cambios(
+    db: Session, version_id: int, anteriores: list[DietaProgramada], secciones: set[int]
+) -> None:
+    copiadas = [d for d in anteriores if d.seccion_id not in secciones]
+    observaciones: dict[int, list[ObservacionDieta]] = defaultdict(list)
+    for obs in repositorio.observaciones_de_dietas(db, [d.id for d in copiadas]):
+        observaciones[obs.dieta_programada_id].append(obs)
+    for anterior in copiadas:
+        copia = DietaProgramada(
+            version_id=version_id,
+            cambio="sin_cambios",
+            **{campo: getattr(anterior, campo) for campo in _CAMPOS_COPIADOS},
+        )
+        db.add(copia)
+        db.flush()
+        for obs in observaciones[anterior.id]:
+            db.add(
+                ObservacionDieta(
+                    dieta_programada_id=copia.id,
+                    menu_dieta_id=obs.menu_dieta_id,
+                    cantidad=obs.cantidad,
+                    texto_origen=obs.texto_origen,
+                    estado=obs.estado,
+                    cancelada_por_peticion_id=obs.cancelada_por_peticion_id,
+                    envio_id=obs.envio_id,
+                    marcada_por=obs.marcada_por,
+                    marcada_en=obs.marcada_en,
+                    justificacion=obs.justificacion,
+                )
+            )
+
+
+def retirar_version(
+    db: Session,
+    usuario: UsuarioActual,
+    version_id: int,
+    motivo: str,
+    ahora: datetime | None = None,
+) -> dict:
+    exigir_permiso(usuario, PERMISO_PUBLICAR)
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    version = repositorio.bloquear_version(db, version_id)
+    if version is None:
+        raise NoEncontrado("La versión no existe.")
+    if version.estado != "vigente":
+        raise Conflicto("Solo se retira la versión vigente.", Codigos.VERSION_NO_VIGENTE)
+    corte = corte_de_franja(db, version.franja_id, version.fecha)
+    if corte is not None and momento >= corte:
+        raise Conflicto(
+            "Ya pasó la hora de corte; la versión ya no se puede retirar.", Codigos.CORTE_PASADO
+        )
+    version.estado = "retirada"
+    version.retirada_por = usuario.id
+    version.retirada_en = momento
+    version.motivo_retiro = motivo
+    if version.version_anterior_id:
+        anterior = repositorio.bloquear_version(db, version.version_anterior_id)
+        if anterior is not None and anterior.estado == "reemplazada":
+            anterior.estado = "vigente"
+    db.flush()
+    auditoria.registrar(
+        db,
+        usuario,
+        "retirar",
+        tabla="version_programacion",
+        registro_id=version.id,
+        antes={"estado": "vigente"},
+        despues={"estado": "retirada", "motivo": motivo},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.VERSION_RETIRADA,
+        {
+            "version_id": version.id,
+            "fecha": version.fecha.isoformat(),
+            "franja_id": version.franja_id,
+        },
+    )
+    return _version(db, version)
+
+
+def marcar_versiones_definitivas(db: Session, ahora: datetime) -> int:
+    momento = _utc_sin_zona(ahora)
+    marcadas = 0
+    for version in repositorio.vigentes_hasta(db, momento.date() + timedelta(days=1)):
+        corte = corte_de_franja(db, version.franja_id, version.fecha)
+        if corte is None or momento < corte:
+            continue
+        version.estado = "definitiva"
+        version.definitiva_en = momento
+        marcadas += 1
+        eventos.publicar(
+            db,
+            eventos.Evento.VERSION_DEFINITIVA,
+            {
+                "version_id": version.id,
+                "fecha": version.fecha.isoformat(),
+                "franja_id": version.franja_id,
+            },
+        )
+    db.flush()
+    return marcadas
+
+
+def corte_ya_paso(db: Session, fecha: date, franja_id: int, ahora: datetime) -> bool:
+    corte = corte_de_franja(db, franja_id, fecha)
+    return corte is not None and _utc_sin_zona(ahora) >= corte
+
+
+def marcar_vista(db: Session, usuario: UsuarioActual, version_id: int) -> dict:
+    exigir_permiso(usuario, PERMISO_VISTA_COCINA)
+    version = repositorio.bloquear_version(db, version_id)
+    if version is None or version.estado not in ("vigente", "definitiva"):
+        raise NoEncontrado("La versión no existe.")
+    if version.vista_por_cocina_en is None:
+        version.vista_por_cocina_en = _utc_sin_zona(ahora_utc())
+        db.flush()
+    return {"id": version.id, "vista_por_cocina_en": _iso(version.vista_por_cocina_en)}
+
+
+def _version(db: Session, version: VersionProgramacion) -> dict:
+    dietas = repositorio.dietas_de_version(db, version.id)
+    por_seccion: dict[int, int] = defaultdict(int)
+    for dieta in dietas:
+        por_seccion[dieta.seccion_id] += 1
+    secciones = repositorio.secciones_por_id(db, set(por_seccion))
+    return {
+        "id": version.id,
+        "fecha": version.fecha.isoformat(),
+        "franja_id": version.franja_id,
+        "numero": version.numero,
+        "estado": version.estado,
+        "tardia": version.tardia,
+        "version_anterior_id": version.version_anterior_id,
+        "publicada_por": version.publicada_por,
+        "publicada_en": _iso(version.publicada_en),
+        "definitiva_en": _iso(version.definitiva_en),
+        "retirada_por": version.retirada_por,
+        "retirada_en": _iso(version.retirada_en),
+        "motivo_retiro": version.motivo_retiro,
+        "vista_por_cocina_en": _iso(version.vista_por_cocina_en),
+        "cargas": repositorio.cargas_de_version(db, version.id),
+        "secciones": sorted(
+            (
+                {
+                    "id": s.id,
+                    "codigo": s.codigo,
+                    "nombre": s.nombre,
+                    "dietas": por_seccion[s.id],
+                }
+                for s in secciones.values()
+            ),
+            key=lambda s: s["codigo"],
+        ),
+        "dietas": len(dietas),
+        "cambios": {c: sum(1 for d in dietas if d.cambio == c) for c in ("ingreso", "cambio")},
+        "version": version.version,
+    }
+
+
+def obtener_version(db: Session, usuario: UsuarioActual, version_id: int) -> dict:
+    exigir_permiso(usuario, PERMISO_CARGAR)
+    version = db.get(VersionProgramacion, version_id)
+    if version is None:
+        raise NoEncontrado("La versión no existe.")
+    return _version(db, version)
+
+
+def listar_versiones(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
+    exigir_permiso(usuario, PERMISO_CARGAR)
+    consulta = repositorio.consulta_versiones(
+        filtros.desde, filtros.hasta, filtros.franja_id, filtros.estado, filtros.tardia
+    )
+    pagina = paginar(db, consulta, filtros)
+    return {
+        "elementos": [
+            {
+                "id": v.id,
+                "fecha": v.fecha.isoformat(),
+                "franja_id": v.franja_id,
+                "numero": v.numero,
+                "estado": v.estado,
+                "tardia": v.tardia,
+                "publicada_por": v.publicada_por,
+                "publicada_en": _iso(v.publicada_en),
+            }
+            for v in pagina.elementos
+        ],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
