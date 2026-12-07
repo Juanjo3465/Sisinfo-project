@@ -5,7 +5,7 @@ import io
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -573,3 +573,188 @@ def lista_desde_tabla(tabla: list[list[Any]], nombre: str | None = None) -> List
 
 for _lector in LECTORES_CENSO:
     cargas.registrar_lector(_lector)
+
+
+@dataclass
+class _ContextoLista:
+    carga_id: int
+    fecha: date
+    franja_id: int
+    diccionario: dict[str, dominio.Termino]
+    censo: servicio.CensoDeReferencia | None
+
+
+class LectorDinamica:
+    subtipos: tuple[str, ...] = ()
+    campos_requeridos: tuple[str, ...] = ("fecha_servicio", "franja_id")
+
+    def __init__(self, tipo: str, area: str) -> None:
+        self.tipo = tipo
+        self.area = area
+        self._contexto: _ContextoLista | None = None
+
+    def permiso_cargar(self, subtipo: str | None) -> str:
+        return servicio.PERMISO_CARGAR
+
+    def validar_campos(self, db: Session, campos: Mapping[str, Any]) -> Mapping[str, str]:
+        fecha = campos.get("fecha_servicio")
+        franja_id = campos.get("franja_id")
+        if fecha is None or franja_id is None:
+            return {}
+        if servicio.franja_de_pacientes(db, franja_id, fecha) is None:
+            return {"franja_id": "Elige una franja de pacientes de ese día (desayuno, almuerzo…)."}
+        return {}
+
+    def leer(self, flujo: BinaryIO, tipo_archivo: str) -> cargas.Lectura:
+        try:
+            lista = lista_desde_tabla(tabla_desde_bytes(flujo.read()))
+        except DatosInvalidos as error:
+            raise cargas.ArchivoIlegible(error.mensaje) from error
+        return cargas.Lectura(
+            filas=[
+                cargas.FilaLeida(
+                    numero_fila=fila["numero_fila"],
+                    datos=fila,
+                    seccion=f"{fila['seccion_codigo']} {fila['seccion_nombre']}",
+                )
+                for fila in lista.filas()
+            ]
+        )
+
+    def _preparar(self, db: Session, carga: cargas.ContextoCarga) -> _ContextoLista:
+        if self._contexto is not None and self._contexto.carga_id == carga.carga_id:
+            return self._contexto
+        fecha = carga.fecha_servicio or carga.campos.get("fecha_servicio")
+        franja_id = carga.franja_id or carga.campos.get("franja_id")
+        corte = servicio.corte_de_franja(db, franja_id, fecha)
+        self._contexto = _ContextoLista(
+            carga_id=carga.carga_id,
+            fecha=fecha,
+            franja_id=franja_id,
+            diccionario=dominio.diccionario_de(servicio.diccionario_activo(db)),
+            censo=servicio.censo_de_referencia(db, self.area, corte),
+        )
+        return self._contexto
+
+    def validar(
+        self, db: Session, carga: cargas.ContextoCarga, fila: cargas.FilaLeida
+    ) -> cargas.ResultadoFila:
+        contexto = self._preparar(db, carga)
+        datos = fila.datos
+        observaciones: list[cargas.ObservacionDetectada] = []
+        vinculos: dict[str, Any] = {"fecha": contexto.fecha, "franja_id": contexto.franja_id}
+
+        texto_dieta = datos.get("dieta_texto") or ""
+        reconocida = dominio.reconocer_dietas(texto_dieta, contexto.diccionario)
+        for desconocido in reconocida.desconocidos:
+            sugerido = contexto.diccionario.get(desconocido.sugerencia or "")
+            observaciones.append(
+                cargas.ObservacionDetectada(
+                    tipo="dieta_no_reconocida",
+                    campo="dieta",
+                    que_corregir=f"No se reconoce «{desconocido.texto}» como dieta del catálogo.",
+                    valor_archivo=desconocido.texto,
+                    sugerencia=sugerido.texto if sugerido else None,
+                    guardar_equivalencia=True,
+                )
+            )
+        if not reconocida.dietas and not reconocida.desconocidos:
+            observaciones.append(
+                cargas.ObservacionDetectada(
+                    tipo="error", campo="dieta", que_corregir="La fila no trae dieta."
+                )
+            )
+        if reconocida.dietas:
+            costos, sin_servicio = servicio.datos_de_cobro(
+                db, reconocida.dietas, contexto.franja_id, contexto.fecha
+            )
+            cobrada = dominio.dieta_que_se_cobra(reconocida.dietas, costos, sin_servicio)
+            if cobrada is not None:
+                vinculos["menu_dieta_id"] = cobrada
+            if dominio.aviso_nada_via_oral(reconocida.dietas, sin_servicio):
+                observaciones.append(
+                    cargas.ObservacionDetectada(
+                        tipo="aviso_nada_via_oral",
+                        campo="dieta",
+                        que_corregir="Nada vía oral viene con otra dieta: se cobra la otra.",
+                        valor_archivo=texto_dieta,
+                    )
+                )
+
+        observaciones.extend(self._cruzar_con_censo(contexto, datos, vinculos))
+        return cargas.ResultadoFila(observaciones=observaciones, vinculos=vinculos)
+
+    def _cruzar_con_censo(
+        self, contexto: _ContextoLista, datos: Mapping[str, Any], vinculos: dict[str, Any]
+    ) -> list[cargas.ObservacionDetectada]:
+        cama = datos.get("cama") or ""
+        if contexto.censo is None:
+            return [
+                cargas.ObservacionDetectada(
+                    tipo="diferencia_censo",
+                    campo="cama",
+                    que_corregir="No hay un censo de esta área antes del corte; súbelo primero.",
+                    valor_archivo=cama,
+                )
+            ]
+        en_censo = contexto.censo.buscar(cama, datos.get("seccion_codigo") or "")
+        if en_censo is None:
+            return [
+                cargas.ObservacionDetectada(
+                    tipo="diferencia_censo",
+                    campo="cama",
+                    que_corregir=f"La cama {cama} no está en el censo que usa esta franja.",
+                    valor_archivo=cama,
+                )
+            ]
+        vinculos["seccion_id"] = en_censo.seccion_id
+        vinculos["paciente_id"] = en_censo.paciente_id
+        if en_censo.cama_id is not None:
+            vinculos["cama_id"] = en_censo.cama_id
+        nombre = datos.get("paciente") or ""
+        if dominio.normalizar_texto(nombre) != dominio.normalizar_texto(en_censo.nombre):
+            return [
+                cargas.ObservacionDetectada(
+                    tipo="diferencia_censo",
+                    campo="paciente",
+                    que_corregir=f"El nombre no coincide con el del censo para la cama {cama}.",
+                    valor_archivo=nombre,
+                    sugerencia=en_censo.nombre,
+                )
+            ]
+        return []
+
+    def aplicar(
+        self,
+        db: Session,
+        carga: cargas.ContextoCarga,
+        filas: Sequence[cargas.FilaParaAplicar],
+    ) -> cargas.ResultadoAplicacion:
+        return cargas.ResultadoAplicacion(filas_aplicadas=0)
+
+    def resumen(self, db: Session, carga_id: int) -> Mapping[str, Any]:
+        return {}
+
+    def al_corregir_observacion(
+        self, db: Session, observacion: cargas.ObservacionCorregida
+    ) -> None:
+        if observacion.tipo != "dieta_no_reconocida" or not observacion.valor_archivo:
+            return
+        dieta = servicio.dieta_de_correccion(db, observacion.correccion)
+        if dieta is None:
+            raise DatosInvalidos(
+                {"correccion": "Elige una dieta del catálogo para guardar la equivalencia."}
+            )
+        servicio.guardar_equivalencia_desde_carga(
+            db, observacion.valor_archivo, dieta, observacion.corregida_por
+        )
+        self._contexto = None
+
+
+LECTORES_DINAMICA = (
+    LectorDinamica("dinamica_hospitalizacion", "hospitalizacion"),
+    LectorDinamica("dinamica_urgencias", "urgencias"),
+)
+
+for _lector_lista in LECTORES_DINAMICA:
+    cargas.registrar_lector(_lector_lista)

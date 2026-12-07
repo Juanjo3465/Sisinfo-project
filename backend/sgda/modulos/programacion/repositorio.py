@@ -337,3 +337,48 @@ def pacientes_en_ultimo_censo(
         Paciente.nombre, RegistroCenso.paciente_id
     )
     return list(db.scalars(consulta.limit(limite)))
+
+
+def equivalencias_activas(db: Session) -> list[EquivalenciaTexto]:
+    return list(
+        db.scalars(
+            select(EquivalenciaTexto)
+            .where(EquivalenciaTexto.activa.is_(True))
+            .order_by(EquivalenciaTexto.id)
+        )
+    )
+
+
+def censo_hasta(db: Session, area_id: int, hasta: datetime | None) -> datetime | None:
+    consulta = (
+        select(func.max(RegistroCenso.generado_en))
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .where(Servicio.area_id == area_id)
+    )
+    if hasta is not None:
+        consulta = consulta.where(RegistroCenso.generado_en <= hasta)
+    return db.scalar(consulta)
+
+
+def camas_del_censo(
+    db: Session, area_id: int, generado_en: datetime
+) -> list[tuple[str | None, str, int, int | None, int, str]]:
+    filas = db.execute(
+        select(
+            Cama.codigo,
+            Seccion.codigo,
+            Seccion.id,
+            Cama.id,
+            Paciente.id,
+            Paciente.nombre,
+        )
+        .select_from(RegistroCenso)
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .join(Paciente, Paciente.id == RegistroCenso.paciente_id)
+        .outerjoin(Cama, Cama.id == RegistroCenso.cama_id)
+        .where(Servicio.area_id == area_id, RegistroCenso.generado_en == generado_en)
+        .order_by(RegistroCenso.id)
+    )
+    return [tuple(f) for f in filas]

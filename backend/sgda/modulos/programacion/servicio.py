@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import UTC, datetime
+from dataclasses import dataclass
+from datetime import UTC, date, datetime, time, timedelta
+from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,6 +17,7 @@ from sgda.core.tiempo import ZONA_LOCAL, ahora_utc
 from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.auditoria.servicio import Acciones
 from sgda.modulos.cargas import servicio as cargas
+from sgda.modulos.parametros import servicio as parametros
 from sgda.modulos.programacion import dominio, repositorio
 from sgda.modulos.programacion.esquemas import (
     AreaSalida,
@@ -758,3 +761,109 @@ def registrar_proveedor_consumos_peticiones(funcion: Callable[..., Any]) -> None
 
 def gancho(nombre: str) -> Callable[..., Any] | None:
     return _ganchos.get(nombre)
+
+
+@dataclass(frozen=True)
+class CamaDelCenso:
+    cama: str
+    seccion_codigo: str
+    seccion_id: int
+    cama_id: int | None
+    paciente_id: int
+    nombre: str
+
+
+@dataclass(frozen=True)
+class CensoDeReferencia:
+    generado_en: datetime
+    camas: dict[str, list[CamaDelCenso]]
+
+    def buscar(self, cama: str, seccion_codigo: str) -> CamaDelCenso | None:
+        candidatas = self.camas.get(cama, [])
+        for candidata in candidatas:
+            if candidata.seccion_codigo == seccion_codigo:
+                return candidata
+        return candidatas[0] if candidatas else None
+
+
+def diccionario_activo(db: Session) -> list[dominio.Termino]:
+    return [
+        dominio.Termino(
+            texto=e.texto_ejemplo,
+            tipo=e.tipo,
+            menu_dieta_id=e.menu_dieta_id,
+            franja_id=e.franja_id,
+        )
+        for e in repositorio.equivalencias_activas(db)
+    ]
+
+
+def datos_de_cobro(
+    db: Session, dietas: list[int], franja_id: int, fecha: date
+) -> tuple[dict[int, Decimal | None], set[int]]:
+    costos: dict[int, Decimal | None] = {}
+    sin_servicio: set[int] = set()
+    for dieta in dietas:
+        try:
+            item = parametros.obtener_item(db, dieta, vigente_en=fecha)
+        except NoEncontrado:
+            costos[dieta] = None
+            continue
+        if item.sin_servicio:
+            sin_servicio.add(dieta)
+        costo = parametros.obtener_costo_vigente(db, dieta, franja_id, fecha)
+        costos[dieta] = Decimal(str(costo.valor)) if costo is not None else None
+    return costos, sin_servicio
+
+
+def franja_de_pacientes(db: Session, franja_id: int, fecha: date) -> dict | None:
+    for franja in parametros.obtener_franjas_del_dia(db, fecha):
+        if (
+            franja["id"] == franja_id
+            and franja["tipo"] == "normal"
+            and franja.get("aplica_a") in ("pacientes", "ambos")
+        ):
+            return franja
+    return None
+
+
+def corte_de_franja(db: Session, franja_id: int, fecha: date) -> datetime | None:
+    franja = franja_de_pacientes(db, franja_id, fecha)
+    if franja is None or "corte" not in franja:
+        return None
+    corte = time.fromisoformat(franja["corte"])
+    dia = fecha - timedelta(days=1) if corte > time.fromisoformat(franja["desde"]) else fecha
+    return _a_utc(datetime.combine(dia, corte))
+
+
+def censo_de_referencia(
+    db: Session, area_codigo: str, hasta: datetime | None
+) -> CensoDeReferencia | None:
+    area = db.scalar(repositorio.consulta_area(area_codigo))
+    if area is None:
+        return None
+    generado_en = repositorio.censo_hasta(db, area.id, hasta)
+    if generado_en is None:
+        return None
+    camas: dict[str, list[CamaDelCenso]] = defaultdict(list)
+    for cama, seccion, seccion_id, cama_id, paciente_id, nombre in repositorio.camas_del_censo(
+        db, area.id, generado_en
+    ):
+        if cama:
+            camas[cama].append(
+                CamaDelCenso(cama, seccion, seccion_id, cama_id, paciente_id, nombre)
+            )
+    return CensoDeReferencia(generado_en=generado_en, camas=dict(camas))
+
+
+def dieta_de_correccion(db: Session, correccion: str) -> int | None:
+    texto = correccion.strip()
+    if texto.isdigit():
+        try:
+            return parametros.obtener_item(db, int(texto)).id
+        except NoEncontrado:
+            return None
+    termino = dominio.diccionario_de(diccionario_activo(db)).get(dominio.normalizar_texto(texto))
+    if termino is None or termino.tipo != "dieta":
+        return None
+    return termino.menu_dieta_id
