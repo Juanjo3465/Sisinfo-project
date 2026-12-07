@@ -193,6 +193,23 @@ def _recalcular_mes_medico(
     return modificadas
 
 
+def recalcular_comidas_mes(db: Session, mes: date, *, medico_id: int | None = None) -> int:
+    """Recalcula `estado_convenio` y `convenio_id` de las comidas del mes en periodos no
+    aprobados (`abierto` o `en_revision`). Si `medico_id` es `None` (ej. cambio de festivo),
+    recalcula todos los médicos con comidas en ese mes [CL-05]. Idempotente."""
+    inicio = _primer_dia_mes(mes)
+    fin = _ultimo_dia_mes(inicio)
+    medico_ids = (
+        [medico_id]
+        if medico_id is not None
+        else repositorio.medicos_con_comidas_en_rango(db, inicio, fin)
+    )
+    total_modificadas = 0
+    for mid in medico_ids:
+        total_modificadas += len(_recalcular_mes_medico(db, mid, inicio))
+    return total_modificadas
+
+
 def _nombres_usuarios(db: Session, usuario_ids: Sequence[int]) -> dict[int, str]:
     if not usuario_ids:
         return {}
