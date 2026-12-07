@@ -28,7 +28,7 @@ Construir el módulo `consumos_medicos` (nivel 4) del backend (reglas puras de d
 ## Verificación acumulada
 
 - **T1:** 14 pruebas unitarias puras en verde (`test_dominio.py`, 0.60 s), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde.
-- **T2:** `test_main.py` (11 passed, incl. sesión obligatoria e idempotencia en `POST /comidas-medicos`), `test_esquema_consumos_medicos.py` (4 passed), `test_dominio.py` (14 passed), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde. Las 4 pruebas de integración + `EXPLAIN` de `test_comidas_consultas_t2.py` quedaron listas y pendientes de corrida contra MySQL 8 al encender Docker (`SGDA_TEST_BD_URL`).
+- **T2:** **22 pruebas en verde contra MySQL 8** (`test_comidas_consultas_t2.py` 4 passed incl. `EXPLAIN` sobre `fecha_franja`, `medico_fecha` y `fecha_medico`, `test_dominio.py` 14 passed, `test_esquema_consumos_medicos.py` 4 passed), más `test_main.py` (11 passed), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde.
 
 ## Siguiente acción recomendada
 

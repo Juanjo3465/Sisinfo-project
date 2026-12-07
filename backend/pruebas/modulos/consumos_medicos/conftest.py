@@ -356,10 +356,11 @@ def sesion_de_p7(app_consumos_medicos):
                 Sesion(
                     token_hash=hash_token(token),
                     usuario_id=usuario_id,
-                    csrf_token=csrf,
+                    csrf_hash=hash_token(csrf),
                     creada_en=ahora,
-                    ultima_actividad=ahora,
+                    ultima_actividad_en=ahora,
                     vence_en=ahora + timedelta(hours=1),
+                    ip="127.0.0.1",
                 )
             )
             db.commit()

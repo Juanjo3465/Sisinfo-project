@@ -22,7 +22,6 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, text
 
 from sgda.core.modelos import EventoPendiente
-from sgda.modulos.archivos.modelos import Archivo
 from sgda.modulos.cargas.modelos import Carga, FilaCarga
 from sgda.modulos.consumos_medicos.modelos import CambioComida, Marcacion
 from sgda.modulos.parametros.modelos import Periodo
@@ -38,23 +37,16 @@ def _crear_marcacion(
     franja_id: int | None,
 ) -> int:
     with fabrica() as db:
-        archivo = Archivo(
-            nombre_original="biometrico.xlsx",
-            tipo_archivo="xlsx",
-            ruta_s3=f"pruebas/{marcada_en.isoformat()}-{medico_id}.xlsx",
-            tamano_bytes=128,
-            sha256="a" * 64,
-            subido_por=usuario_id,
-            subido_en=datetime(2026, 12, 1, 8, 0, 0),
-        )
-        db.add(archivo)
-        db.flush()
         carga = Carga(
             tipo="biometrico",
-            archivo_id=archivo.id,
             estado="incluida",
             cargada_por=usuario_id,
             cargada_en=datetime(2026, 12, 1, 8, 0, 0),
+            tardia=False,
+            filas_leidas=1,
+            filas_validas=1,
+            filas_con_error=0,
+            filas_novedad=0,
         )
         db.add(carga)
         db.flush()
@@ -110,7 +102,7 @@ def test_post_comidas_estados_convenio_liquidable_e_idempotencia(
         r1 = cliente.post(
             "/api/v1/comidas-medicos",
             json={"medico_id": m1, "fecha": "2026-12-07", "franja_id": franjas["Almuerzo"]},
-            headers={**headers, "Idempotency-Key": "p7-t2-1"},
+            headers={**headers, "Idempotency-Key": "p7-t2-clave-01"},
         )
         assert r1.status_code == 201, r1.text
         d1 = r1.json()
@@ -124,7 +116,7 @@ def test_post_comidas_estados_convenio_liquidable_e_idempotencia(
         r1_dup = cliente.post(
             "/api/v1/comidas-medicos",
             json={"medico_id": m1, "fecha": "2026-12-07", "franja_id": franjas["Almuerzo"]},
-            headers={**headers, "Idempotency-Key": "p7-t2-1"},
+            headers={**headers, "Idempotency-Key": "p7-t2-clave-01"},
         )
         assert r1_dup.status_code == 201
         assert r1_dup.json()["id"] == d1["id"]
@@ -133,7 +125,7 @@ def test_post_comidas_estados_convenio_liquidable_e_idempotencia(
         r_dup = cliente.post(
             "/api/v1/comidas-medicos",
             json={"medico_id": m1, "fecha": "2026-12-07", "franja_id": franjas["Almuerzo"]},
-            headers={**headers, "Idempotency-Key": "p7-t2-1-otro"},
+            headers={**headers, "Idempotency-Key": "prueba-0002"},
         )
         assert r_dup.status_code == 409
         assert r_dup.json()["error"]["codigo"] == "ya_existe"
@@ -231,7 +223,7 @@ def test_post_comidas_estados_convenio_liquidable_e_idempotencia(
     # Verificar eventos publicados sin PII (ni documento ni nombre del médico)
     with fabrica() as db:
         evs = db.scalars(select(EventoPendiente)).all()
-        assert any(e.tipo == "comida_registrada" for e in evs)
+        assert any(e.nombre == "comida_registrada" for e in evs)
         for e in evs:
             texto = str(e.datos)
             assert "CARLOS" not in texto
@@ -361,11 +353,12 @@ def test_consultas_permisos_filtros_y_explain(app_consumos_medicos, sesion_de_p7
 
     with TestClient(app) as cliente:
         h_hot = sesion_de_p7(cliente, ids["hoteleria"])
-        cliente.post(
+        r_crear_q = cliente.post(
             "/api/v1/comidas-medicos",
             json={"medico_id": m1, "fecha": "2026-12-07", "franja_id": franjas["Almuerzo"]},
-            headers={**h_hot, "Idempotency-Key": "p7-q-1"},
+            headers={**h_hot, "Idempotency-Key": "prueba-0099"},
         )
+        assert r_crear_q.status_code == 201, r_crear_q.text
 
         # GET /medicos?q= con convenio y comidas usadas del mes
         r_med = cliente.get("/api/v1/medicos?q=0010987654&mes=2026-12")
