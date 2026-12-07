@@ -22,7 +22,7 @@ Construir el módulo `consumos_medicos` (nivel 4) del backend (reglas puras de d
 | T1 | Reglas puras en `consumos_medicos/dominio.py` (`evaluar_estado_convenio`, `resolver_menu_comida`, `franja_de_marcacion`, `recalcular_estados_mes`) y pruebas unitarias `test_dominio.py` (`test_s01`, `test_s02`, `test_s06`, `test_s07`, `test_s08`, `test_s40`, `test_s41`, `CL-01`, `CL-04`, `CL-05`, `CL-06`, `CL-07`) | Implementado |
 | T2 | Endpoints y servicio de comidas, médicos y marcaciones (`POST/GET/PATCH /comidas-medicos`, `GET /medicos?q=`, `GET /medicos/{id}/comidas`, `GET /marcaciones`), helpers de lectura en P2/P6, pruebas MySQL 8 y `EXPLAIN` | Implementado |
 | T3 | Lector del biométrico (`consumos_medicos/lector.py`, `test_s17`) registrado en B2 y manejador idempotente `CONVENIO_ACTUALIZADO` (`consumos_medicos/manejadores.py`) | Implementado |
-| T4 | Gancho `registrar_proveedor_uso_comidas` en P6, contrato público para P8/P9/P10 (`crear_comida_contingencia`, `comidas_del_periodo_para_cruce`, `aplicar_ajuste_comida`, `obtener_comida_para_liquidacion`), semillas y pruebas de concurrencia | Pendiente |
+| T4 | Gancho `registrar_proveedor_uso_comidas` en P6, contrato público para P8/P9/P10 (`crear_comida_contingencia`, `comidas_del_periodo_para_cruce`, `listar_marcaciones_libres_medico_fecha`, `aplicar_ajuste_comida`, `obtener_comida_para_liquidacion`), semillas y pruebas de concurrencia | Implementado |
 | T5 | Frontend en `frontend/src/features/consumos_medicos/` (`ConsultaComidasMedicos`, `RegistrarComidaMedicoPage`, `DetalleEditarComidaMedicoPage`, `ComidasDelMedicoPage`, `ConsultaMarcaciones`), rutas Hotelería/Docencia y pruebas Vitest + MSW + `axe` | Pendiente |
 
 ## Verificación acumulada
@@ -30,7 +30,8 @@ Construir el módulo `consumos_medicos` (nivel 4) del backend (reglas puras de d
 - **T1:** 14 pruebas unitarias puras en verde (`test_dominio.py`, 0.60 s), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde.
 - **T2:** **22 pruebas en verde contra MySQL 8** (`test_comidas_consultas_t2.py` 4 passed incl. `EXPLAIN` sobre `fecha_franja`, `medico_fecha` y `fecha_medico`, `test_dominio.py` 14 passed, `test_esquema_consumos_medicos.py` 4 passed), más `test_main.py` (11 passed), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde.
 - **T3:** **36 pruebas en verde contra MySQL 8** (`test_lector_manejadores_t3.py` 3 passed incl. `test_s17`, enlace retroactivo `CL-02`, múltiples marcaciones `CL-03`, fuera de franja `CL-04`/`S-41`, documento inexistente `CL-10`, carga tardía `en_revision` con `ya_registrado`, `fuera_del_periodo` en `aprobado`, y manejador idempotente `CONVENIO_ACTUALIZADO` con festivos sin tocar periodos aprobados `CL-05`; más T1+T2 y `test_main.py`), `ruff` y `lint-imports` (14 contratos KEPT) en verde.
+- **T4:** **30 pruebas de `consumos_medicos` en verde contra MySQL 8** (`test_contratos_semillas_t4.py` 5 passed: gancho P6 `registrar_proveedor_uso_comidas` con conteos reales de días hábiles, contratos públicos P8/P9/P10 incl. enlace 1-a-1 de marcación fuera de franja `S-41`/`CL-12` y `409 ya_existe` al reutilizarla, semillas idempotentes `consumos_medicos` y pruebas de concurrencia con `dos_peticiones_a_la_vez` en POST y PATCH), `ruff` y `lint-imports` (14 contratos KEPT) en verde.
 
 ## Siguiente acción recomendada
 
-Iniciar **T4 · Integración con P6, servicios públicos para P8/P9/P10, semillas y concurrencia** en rama `p7/t4-contratos-semillas` desde `paquete/p7`.
+Iniciar **T5 · Frontend (`frontend/src/features/consumos_medicos/`)** en rama `p7/t5-frontend` desde `paquete/p7`.

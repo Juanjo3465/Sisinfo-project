@@ -234,3 +234,46 @@ def medicos_con_comidas_en_rango(db: Session, desde: date, hasta: date) -> list[
         .order_by(ComidaMedico.medico_id.asc())
     ).all()
     return [int(mid) for mid in filas]
+
+
+def comidas_en_rango(db: Session, desde: date, hasta: date) -> list[ComidaMedico]:
+    """Todas las comidas del periodo `[desde, hasta]` en orden determinista (para P9)."""
+    return list(
+        db.scalars(
+            select(ComidaMedico)
+            .where(ComidaMedico.fecha >= desde, ComidaMedico.fecha <= hasta)
+            .order_by(ComidaMedico.fecha.asc(), ComidaMedico.id.asc())
+        ).all()
+    )
+
+
+def marcaciones_sin_comida_en_rango(
+    db: Session, desde: date, hasta: date, *, medico_id: int | None = None
+) -> list[Marcacion]:
+    """Marcaciones sin `comida_medico` en `[desde, hasta]` (incl. `franja_id = NULL`)."""
+    ocupada = exists(select(ComidaMedico.id).where(ComidaMedico.marcacion_id == Marcacion.id))
+    consulta = select(Marcacion).where(
+        Marcacion.fecha >= desde,
+        Marcacion.fecha <= hasta,
+        ~ocupada,
+    )
+    if medico_id is not None:
+        consulta = consulta.where(Marcacion.medico_id == medico_id)
+    return list(
+        db.scalars(
+            consulta.order_by(Marcacion.fecha.asc(), Marcacion.marcada_en.asc(), Marcacion.id.asc())
+        ).all()
+    )
+
+
+def obtener_marcacion_bloqueada(db: Session, marcacion_id: int) -> Marcacion | None:
+    return db.scalar(select(Marcacion).where(Marcacion.id == marcacion_id).with_for_update())
+
+
+def marcacion_esta_enlazada(
+    db: Session, marcacion_id: int, *, excluir_comida_id: int | None = None
+) -> bool:
+    consulta = select(ComidaMedico.id).where(ComidaMedico.marcacion_id == marcacion_id)
+    if excluir_comida_id is not None:
+        consulta = consulta.where(ComidaMedico.id != excluir_comida_id)
+    return db.scalar(consulta) is not None

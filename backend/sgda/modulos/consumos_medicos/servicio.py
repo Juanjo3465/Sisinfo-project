@@ -828,3 +828,446 @@ def editar_comida(
     _publicar_evento_comida(db, eventos.Evento.COMIDA_MODIFICADA, comida)
     db.flush()
     return obtener_comida(db, usuario, comida.id)
+
+
+# --- Contrato interno público para P6, P8, P9 y P10 [guía P7 §6] ----------------
+# Todas estas funciones corren dentro de la transacción del llamador (sin `@caso_de_uso`).
+
+
+def uso_comidas_mes_por_medicos(
+    db: Session, mes: date, medico_ids: Sequence[int]
+) -> dict[int, dict[int, int]]:
+    """Proveedor de uso de comidas para P6 (`convenios.servicio.registrar_proveedor_uso_comidas`).
+
+    Devuelve `medico_id -> {franja_id: comidas_usadas_en_dias_habiles}` en `mes` (S-01:
+    solo cuentan días hábiles; fines de semana y festivos no consumen cupo hábil).
+    """
+    if not medico_ids:
+        return {}
+    inicio = _primer_dia_mes(mes)
+    fin = _ultimo_dia_mes(inicio)
+    festivos = convenios_servicio.obtener_festivos_mes(db, inicio)
+    return repositorio.comidas_habiles_usadas_por_medicos(db, inicio, fin, medico_ids, festivos)
+
+
+def crear_comida_contingencia(
+    db: Session,
+    *,
+    usuario: UsuarioActual,
+    medico_id: int,
+    fecha: date,
+    franja_id: int,
+    fila_carga_id: int,
+    menu_dieta_id: int | None = None,
+) -> dict[str, Any]:
+    """Crea una comida de médico proveniente de carga de contingencia `pc03` (P8 `cierre`).
+
+    Admite periodos `abierto` y `en_revision` (bloquea `aprobado` con `409 periodo_aprobado`).
+    Corre en la transacción del llamador.
+    """
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+
+    medico = convenios_servicio.obtener_medicos_por_ids(db, [medico_id]).get(medico_id)
+    if medico is None:
+        raise NoEncontrado("El médico no existe.")
+    franja = _obtener_franja_para_fecha(db, franja_id, fecha)
+
+    mes = _primer_dia_mes(fecha)
+    convenio = convenios_servicio.obtener_convenio_mes(db, medico_id, mes)
+    catalogo_franja = parametros_servicio.obtener_menus_medicos_franja(db, franja_id, fecha)
+    menu_enviado: dict[str, Any] | None = None
+    if menu_dieta_id is not None:
+        menu_enviado = parametros_servicio.obtener_items_por_ids(db, [menu_dieta_id]).get(
+            menu_dieta_id
+        )
+        if menu_enviado is None:
+            raise DatosInvalidos({"menu_dieta_id": "El menú seleccionado no existe."})
+
+    resuelto_menu_id, menu_de_convenio = dominio.resolver_menu_comida(
+        menu_enviado, franja, convenio, catalogo_franja
+    )
+    es_habil = convenios_servicio.es_dia_habil(db, fecha)
+    festivos_mes = convenios_servicio.obtener_festivos_mes(db, mes)
+    usadas = (
+        repositorio.comidas_habiles_usadas_por_medicos(
+            db, mes, _ultimo_dia_mes(mes), [medico_id], festivos_mes
+        )
+        .get(medico_id, {})
+        .get(franja_id, 0)
+    )
+    estado_convenio, convenio_id = dominio.evaluar_estado_convenio(
+        fecha, franja_id, convenio, es_habil, usadas
+    )
+    marcacion = repositorio.buscar_marcacion_libre(db, medico_id, fecha, franja_id)
+    marcacion_id = marcacion.id if marcacion is not None else None
+
+    comida = ComidaMedico(
+        medico_id=medico_id,
+        fecha=fecha,
+        franja_id=franja_id,
+        menu_dieta_id=resuelto_menu_id,
+        menu_de_convenio=menu_de_convenio,
+        origen="contingencia",
+        fila_carga_id=fila_carga_id,
+        convenio_id=convenio_id,
+        estado_convenio=estado_convenio,
+        marcacion_id=marcacion_id,
+        registrada_por=usuario.id,
+        registrada_en=_instante_naive(),
+        version=1,
+    )
+    try:
+        with db.begin_nested():
+            db.add(comida)
+            db.flush()
+    except IntegrityError as exc:
+        raise _conflicto_comida_duplicada(db, medico_id, fecha, franja_id) from exc
+
+    _recalcular_mes_medico(db, medico_id, mes, excluir_evento_id=comida.id)
+    db.refresh(comida)
+
+    auditoria_servicio.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="comida_medico",
+        registro_id=comida.id,
+        antes=None,
+        despues={
+            "medico_id": comida.medico_id,
+            "fecha": comida.fecha.isoformat(),
+            "franja_id": comida.franja_id,
+            "menu_dieta_id": comida.menu_dieta_id,
+            "origen": "contingencia",
+            "fila_carga_id": fila_carga_id,
+            "estado_convenio": comida.estado_convenio,
+            "marcacion_id": comida.marcacion_id,
+            "liquidable": bool(comida.liquidable),
+        },
+    )
+    _publicar_evento_comida(db, eventos.Evento.COMIDA_REGISTRADA, comida)
+    return _serializar_para_liquidacion(comida)
+
+
+def comidas_del_periodo_para_cruce(
+    db: Session, desde: date, hasta: date
+) -> dict[str, list[dict[str, Any]]]:
+    """Entrega a P9 (`cierre`) todas las comidas y marcaciones huérfanas de `[desde, hasta]`
+    para detectar `comida_sin_convenio`, `comida_sobre_limite` (incl. `fuera_de_fecha`) y
+    `diferencia_biometrico` (incl. marcaciones fuera de franja `S-41`)."""
+    comidas = repositorio.comidas_en_rango(db, desde, hasta)
+    marcaciones_huerfanas = repositorio.marcaciones_sin_comida_en_rango(db, desde, hasta)
+    return {
+        "comidas": [_serializar_para_liquidacion(c) for c in comidas],
+        "marcaciones_sin_comida": [
+            {
+                "id": m.id,
+                "medico_id": m.medico_id,
+                "fecha": m.fecha.isoformat(),
+                "marcada_en": a_iso_utc(m.marcada_en),
+                "franja_id": m.franja_id,
+                "fila_carga_id": m.fila_carga_id,
+            }
+            for m in marcaciones_huerfanas
+        ],
+    }
+
+
+def listar_marcaciones_libres_medico_fecha(
+    db: Session, medico_id: int, fecha: date
+) -> list[dict[str, Any]]:
+    """Marcaciones disponibles (no enlazadas a ninguna comida) de un médico en una fecha,
+    incluidas las fuera de franja (`franja_id = None`), para resolución de `diferencia_biometrico`
+    en P9 [CL-12, SUP S-41]."""
+    libres = repositorio.marcaciones_sin_comida_en_rango(db, fecha, fecha, medico_id=medico_id)
+    return [
+        {
+            "id": m.id,
+            "medico_id": m.medico_id,
+            "fecha": m.fecha.isoformat(),
+            "marcada_en": a_iso_utc(m.marcada_en),
+            "franja_id": m.franja_id,
+            "fila_carga_id": m.fila_carga_id,
+        }
+        for m in libres
+    ]
+
+
+def _validar_marcacion_para_enlace(
+    db: Session,
+    marcacion_id: int,
+    *,
+    medico_id: int,
+    fecha: date,
+    excluir_comida_id: int | None = None,
+) -> Marcacion:
+    """Garantiza invariante 1-a-1 al enlazar una `marcacion` desde un ajuste P9 [CL-12, S-41]."""
+    marcacion = repositorio.obtener_marcacion_bloqueada(db, marcacion_id)
+    if marcacion is None:
+        raise NoEncontrado("La marcación indicada no existe.")
+    if marcacion.medico_id != medico_id or marcacion.fecha != fecha:
+        raise DatosInvalidos(
+            {
+                "marcacion_id": (
+                    "La marcación debe corresponder al mismo médico y fecha de la comida."
+                )
+            }
+        )
+    if repositorio.marcacion_esta_enlazada(db, marcacion_id, excluir_comida_id=excluir_comida_id):
+        raise Conflicto(
+            "La marcación ya está enlazada a otra comida de médico.",
+            codigo=Codigos.YA_EXISTE,
+        )
+    return marcacion
+
+
+def aplicar_ajuste_comida(
+    db: Session,
+    *,
+    usuario: UsuarioActual,
+    accion: str,
+    motivo: str,
+    comida_medico_id: int | None = None,
+    medico_id: int | None = None,
+    fecha: date | None = None,
+    franja_id: int | None = None,
+    menu_dieta_id: int | None = None,
+    marcacion_id: int | None = None,
+) -> dict[str, Any]:
+    """Aplica un ajuste de P9 (`cierre`, `POST /ajustes` o resolución de `diferencia_biometrico`)
+    sobre `comida_medico` dentro de la misma transacción del llamador [guía P7 §6, P9 CL-12].
+
+    Acciones admitidas:
+    - `"anadir"`: crea una comida en periodo `abierto` o `en_revision` (acepta `marcacion_id`
+      explícita validando relación 1-a-1 o busca marcación libre).
+    - `"modificar"`: modifica `menu_dieta_id` y/o enlaza una `marcacion_id` explícita (p. ej.
+      marcación fuera de franja `franja_id = NULL` en resolución de `diferencia_biometrico`),
+      garantizando relación 1-a-1 (`409 ya_existe` si ya está usada).
+    - `"anular"`: sin `DELETE` [LT 9.1]; desvincula marcación y marca `estado_convenio =
+      'sin_convenio'`, `convenio_id = None` para sacar la fila de `liquidable` (`False`).
+    """
+    motivo_limpio = _limpiar_motivo(motivo)
+    if accion not in ("anadir", "modificar", "anular"):
+        raise DatosInvalidos({"accion": "La acción de ajuste debe ser anadir, modificar o anular."})
+
+    ahora = _instante_naive()
+
+    if accion == "anadir":
+        if medico_id is None or fecha is None or franja_id is None:
+            raise DatosInvalidos(
+                {"registros": "Para añadir una comida se requieren medico_id, fecha y franja_id."}
+            )
+        parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+        if convenios_servicio.obtener_medicos_por_ids(db, [medico_id]).get(medico_id) is None:
+            raise NoEncontrado("El médico no existe.")
+        franja = _obtener_franja_para_fecha(db, franja_id, fecha)
+        mes = _primer_dia_mes(fecha)
+        convenio = convenios_servicio.obtener_convenio_mes(db, medico_id, mes)
+        catalogo = parametros_servicio.obtener_menus_medicos_franja(db, franja_id, fecha)
+        menu_env = None
+        if menu_dieta_id is not None:
+            menu_env = parametros_servicio.obtener_items_por_ids(db, [menu_dieta_id]).get(
+                menu_dieta_id
+            )
+            if menu_env is None:
+                raise DatosInvalidos({"menu_dieta_id": "El menú seleccionado no existe."})
+        resuelto_menu, menu_conv = dominio.resolver_menu_comida(
+            menu_env, franja, convenio, catalogo
+        )
+        es_habil = convenios_servicio.es_dia_habil(db, fecha)
+        festivos_mes = convenios_servicio.obtener_festivos_mes(db, mes)
+        usadas = (
+            repositorio.comidas_habiles_usadas_por_medicos(
+                db, mes, _ultimo_dia_mes(mes), [medico_id], festivos_mes
+            )
+            .get(medico_id, {})
+            .get(franja_id, 0)
+        )
+        estado_conv, conv_id = dominio.evaluar_estado_convenio(
+            fecha, franja_id, convenio, es_habil, usadas
+        )
+        if marcacion_id is not None:
+            _validar_marcacion_para_enlace(db, marcacion_id, medico_id=medico_id, fecha=fecha)
+            marc_id_final: int | None = marcacion_id
+        else:
+            libre = repositorio.buscar_marcacion_libre(db, medico_id, fecha, franja_id)
+            marc_id_final = libre.id if libre is not None else None
+
+        comida = ComidaMedico(
+            medico_id=medico_id,
+            fecha=fecha,
+            franja_id=franja_id,
+            menu_dieta_id=resuelto_menu,
+            menu_de_convenio=menu_conv,
+            origen="sistema",
+            fila_carga_id=None,
+            convenio_id=conv_id,
+            estado_convenio=estado_conv,
+            marcacion_id=marc_id_final,
+            registrada_por=usuario.id,
+            registrada_en=ahora,
+            version=1,
+        )
+        try:
+            with db.begin_nested():
+                db.add(comida)
+                db.flush()
+        except IntegrityError as exc:
+            raise _conflicto_comida_duplicada(db, medico_id, fecha, franja_id) from exc
+
+        _recalcular_mes_medico(db, medico_id, mes, excluir_evento_id=comida.id)
+        db.refresh(comida)
+        despues = _serializar_para_liquidacion(comida)
+        auditoria_servicio.registrar(
+            db,
+            usuario,
+            "ajuste_anadir",
+            tabla="comida_medico",
+            registro_id=comida.id,
+            antes=None,
+            despues={**despues, "motivo": motivo_limpio},
+        )
+        _publicar_evento_comida(db, eventos.Evento.COMIDA_REGISTRADA, comida)
+        return {
+            "tabla": "comida_medico",
+            "registro_id": comida.id,
+            "antes": None,
+            "despues": despues,
+            "liquidable": bool(comida.liquidable),
+        }
+
+    # Acciones `modificar` y `anular` exigen `comida_medico_id`.
+    if comida_medico_id is None:
+        raise DatosInvalidos({"comida_medico_id": "Debe indicar la comida de médico a ajustar."})
+
+    comida_prev = repositorio.obtener_comida(db, comida_medico_id)
+    if comida_prev is None:
+        raise NoEncontrado("La comida de médico no existe.")
+
+    # Orden de bloqueo: periodo -> registros.
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, comida_prev.fecha)
+    try:
+        comida = bloquear(db, ComidaMedico, comida_medico_id)
+    except NoResultFound as exc:
+        raise NoEncontrado("La comida de médico no existe.") from exc
+
+    antes = _serializar_para_liquidacion(comida)
+    cambios: list[tuple[str, str | None, str | None]] = []
+
+    if accion == "modificar":
+        if menu_dieta_id is not None and menu_dieta_id != comida.menu_dieta_id:
+            franja = _obtener_franja_para_fecha(db, comida.franja_id, comida.fecha)
+            catalogo = parametros_servicio.obtener_menus_medicos_franja(
+                db, comida.franja_id, comida.fecha
+            )
+            menu_env = parametros_servicio.obtener_items_por_ids(db, [menu_dieta_id]).get(
+                menu_dieta_id
+            )
+            if menu_env is None:
+                raise DatosInvalidos({"menu_dieta_id": "El menú seleccionado no existe."})
+            convenio = convenios_servicio.obtener_convenio_mes(
+                db, comida.medico_id, _primer_dia_mes(comida.fecha)
+            )
+            nuevo_menu_id, nuevo_menu_conv = dominio.resolver_menu_comida(
+                menu_env, franja, convenio, catalogo
+            )
+            cambios.append(("menu_dieta_id", str(comida.menu_dieta_id), str(nuevo_menu_id)))
+            if bool(comida.menu_de_convenio) != nuevo_menu_conv:
+                cambios.append(
+                    ("menu_de_convenio", str(bool(comida.menu_de_convenio)), str(nuevo_menu_conv))
+                )
+            comida.menu_dieta_id = nuevo_menu_id
+            comida.menu_de_convenio = nuevo_menu_conv
+
+        if marcacion_id is not None and marcacion_id != comida.marcacion_id:
+            _validar_marcacion_para_enlace(
+                db,
+                marcacion_id,
+                medico_id=comida.medico_id,
+                fecha=comida.fecha,
+                excluir_comida_id=comida.id,
+            )
+            cambios.append(
+                (
+                    "marcacion_id",
+                    None if comida.marcacion_id is None else str(comida.marcacion_id),
+                    str(marcacion_id),
+                )
+            )
+            comida.marcacion_id = marcacion_id
+    else:
+        # `anular`: saca la comida de liquidación sin usar DELETE [LT 9.1].
+        if comida.marcacion_id is not None:
+            cambios.append(("marcacion_id", str(comida.marcacion_id), None))
+            comida.marcacion_id = None
+        if comida.estado_convenio != "sin_convenio":
+            cambios.append(("estado_convenio", comida.estado_convenio, "sin_convenio"))
+            comida.estado_convenio = "sin_convenio"
+        if comida.convenio_id is not None:
+            cambios.append(("convenio_id", str(comida.convenio_id), None))
+            comida.convenio_id = None
+
+    if cambios:
+        db.flush()
+        db.refresh(comida)
+        for campo, val_ant, val_nvo in cambios:
+            db.add(
+                CambioComida(
+                    comida_medico_id=comida.id,
+                    en=ahora,
+                    campo=campo,
+                    valor_anterior=val_ant,
+                    valor_nuevo=val_nvo,
+                    motivo=motivo_limpio,
+                    usuario_id=usuario.id,
+                )
+            )
+        despues = _serializar_para_liquidacion(comida)
+        auditoria_servicio.registrar(
+            db,
+            usuario,
+            f"ajuste_{accion}",
+            tabla="comida_medico",
+            registro_id=comida.id,
+            antes=antes,
+            despues={**despues, "motivo": motivo_limpio},
+        )
+        _publicar_evento_comida(db, eventos.Evento.COMIDA_MODIFICADA, comida)
+        db.flush()
+    else:
+        despues = antes
+
+    return {
+        "tabla": "comida_medico",
+        "registro_id": comida.id,
+        "antes": antes,
+        "despues": despues,
+        "liquidable": bool(comida.liquidable),
+    }
+
+
+def _serializar_para_liquidacion(comida: ComidaMedico) -> dict[str, Any]:
+    return {
+        "id": comida.id,
+        "medico_id": comida.medico_id,
+        "fecha": comida.fecha.isoformat(),
+        "franja_id": comida.franja_id,
+        "menu_dieta_id": comida.menu_dieta_id,
+        "menu_de_convenio": bool(comida.menu_de_convenio),
+        "origen": comida.origen,
+        "fila_carga_id": comida.fila_carga_id,
+        "convenio_id": comida.convenio_id,
+        "estado_convenio": comida.estado_convenio,
+        "marcacion_id": comida.marcacion_id,
+        "liquidable": bool(comida.liquidable),
+    }
+
+
+def obtener_comida_para_liquidacion(db: Session, comida_medico_id: int) -> dict[str, Any] | None:
+    """Lee una `comida_medico` para que P10 (`liquidacion`) arme `servicio_prestado` al
+    escuchar `COMIDA_REGISTRADA` / `COMIDA_MODIFICADA` [guía P7 §6]."""
+    comida = repositorio.obtener_comida(db, comida_medico_id)
+    if comida is None:
+        return None
+    db.refresh(comida)
+    return _serializar_para_liquidacion(comida)
