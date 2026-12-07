@@ -274,22 +274,19 @@ class LectorConvenios:
     subtipos: tuple[str, ...] = ()
     campos_requeridos: tuple[str, ...] = ("mes", "modo")
 
-    def __init__(self) -> None:
-        self._cache_validacion: dict[str, Any] = {}
-
     def _contexto_validacion(self, db: Session, carga_id: int, mes: date) -> dict[str, Any]:
-        if (
-            self._cache_validacion.get("carga_id") != carga_id
-            or self._cache_validacion.get("mes") != mes
-        ):
-            self._cache_validacion = {
-                "carga_id": carga_id,
-                "mes": mes,
+        """Caché por sesión en `db.info` (aislada por sesión y thread-safe) con festivos,
+        franjas y `docs_vistos: dict[str, int]` (`documento -> primer numero_fila`)."""
+        clave = ("convenios_val", carga_id, mes)
+        ctx = db.info.get(clave)
+        if ctx is None:
+            ctx = {
                 "festivos": repositorio.fechas_festivos_activos_anio(db, mes.year),
                 "franjas": _franjas_medicos_por_clave(db, mes),
-                "docs_vistos": set(),
+                "docs_vistos": {},
             }
-        return self._cache_validacion
+            db.info[clave] = ctx
+        return ctx
 
     def permiso_cargar(self, subtipo: str | None) -> str:
         return "convenios.cargar"
@@ -392,7 +389,10 @@ class LectorConvenios:
                     valor_archivo=doc_raw,
                 )
             )
-        elif doc_raw in ctx_val["docs_vistos"]:
+        elif (
+            doc_raw in ctx_val["docs_vistos"]
+            and ctx_val["docs_vistos"][doc_raw] != fila.numero_fila
+        ):
             obs.append(
                 ObservacionDetectada(
                     tipo="ya_registrado",
@@ -402,7 +402,7 @@ class LectorConvenios:
                 )
             )
         else:
-            ctx_val["docs_vistos"].add(doc_raw)
+            ctx_val["docs_vistos"].setdefault(doc_raw, fila.numero_fila)
 
         # Nombre
         nombre_raw = str(datos.get("nombre_completo") or "").strip()

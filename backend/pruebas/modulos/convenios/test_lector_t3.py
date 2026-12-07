@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sgda.core.modelos import EventoPendiente
 from sgda.modulos.cargas import servicio as cargas_servicio
 from sgda.modulos.cargas.modelos import Carga, FilaCarga
-from sgda.modulos.cargas.servicio import ArchivoIlegible, ContextoCarga
+from sgda.modulos.cargas.servicio import ArchivoIlegible, ContextoCarga, FilaLeida
 from sgda.modulos.convenios import lector as lector_modulo
 from sgda.modulos.convenios.lector import LectorConvenios
 from sgda.modulos.convenios.modelos import (
@@ -582,3 +582,50 @@ def test_alias_comida_cena_duplicado_en_archivo_bitacora_y_reemplazar_multilote(
         assert estados[med1.id] == "vigente"
         assert estados[med2.id] == "vigente"
         assert estados[med3.id] == "terminado"
+
+
+def test_revalidar_fila_corregida_misma_carga_no_marca_duplicado(
+    app_convenios, fabrica_sesion_pruebas
+):
+    """Re-validar la misma fila (mismo `numero_fila`) en la misma `carga_id` tras una
+    corrección en B2 no debe disparar `ya_registrado`, mientras que una fila distinta
+    con el mismo documento sí debe marcarse duplicada. Además la caché vive en `db.info`
+    (no en la instancia singleton del lector)."""
+    _, ids = app_convenios
+    lector = LectorConvenios()
+    mes = date(2026, 6, 1)
+
+    with fabrica_sesion_pruebas() as db:
+        buf = _crear_excel_listado(
+            [
+                [1, "0010987654", "Ana María Torres", "ENDOCRINOLOGÍA", "Keto", 20, 20, 0, 0, ""],
+            ]
+        )
+        c_id, ctx, filas_orm = _crear_carga_y_validar(
+            db, lector, ids["docencia"], buf, mes, "novedades"
+        )
+        assert len(filas_orm) == 1
+        assert filas_orm[0].estado == "con_error"
+        assert not hasattr(lector, "_cache_validacion")
+        assert ("convenios_val", c_id, mes) in db.info
+
+        # Corregir `tipo_menu` y re-validar la misma fila (`numero_fila` igual) en la misma sesión
+        datos_corregidos = dict(filas_orm[0].datos_originales)
+        datos_corregidos["tipo_menu"] = "Normal"
+        res_reval = lector.validar(
+            db,
+            ctx,
+            FilaLeida(numero_fila=filas_orm[0].numero_fila, datos=datos_corregidos),
+        )
+        assert not res_reval.observaciones
+        assert res_reval.resultado == "nuevo"
+
+        # Otra fila (numero_fila distinto) con el mismo documento en la misma carga SÍ es duplicado
+        res_dup = lector.validar(
+            db,
+            ctx,
+            FilaLeida(numero_fila=filas_orm[0].numero_fila + 1, datos=datos_corregidos),
+        )
+        assert any(
+            o.tipo == "ya_registrado" and o.campo == "documento" for o in res_dup.observaciones
+        )
