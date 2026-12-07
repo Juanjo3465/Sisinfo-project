@@ -24,10 +24,8 @@ import { PantallaProgramacion } from './PantallaProgramacion.jsx';
 import estilos from './Programacion.module.css';
 
 const NOMBRES_CARGA = {
-  censo_hospitalizacion: 'Censo de hospitalización',
-  censo_urgencias: 'Censo de urgencias',
-  lista_dinamica_hospitalizacion: 'Lista de hospitalización',
-  lista_dinamica_urgencias: 'Lista de urgencias',
+  dinamica_hospitalizacion: 'Lista de hospitalización',
+  dinamica_urgencias: 'Lista de urgencias',
 };
 
 function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
@@ -39,7 +37,7 @@ function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
     );
   }
   const borrador = consulta.data;
-  const listas = borrador.cargas.filter((c) => c.tipo.startsWith('lista_dinamica'));
+  const listas = borrador.cargas;
   const motivoValido = motivo.trim().length >= 3;
   return (
     <Seccion
@@ -51,7 +49,7 @@ function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
       }
     >
       <div className={estilos.indicadores}>
-        <TarjetaIndicador titulo="Listas listas para publicar" valor={listas.length} />
+        <TarjetaIndicador titulo="Listas para publicar" valor={listas.length} />
         <TarjetaIndicador titulo="Dietas" valor={borrador.dietas} />
         <TarjetaIndicador
           titulo="Pacientes nuevos"

@@ -141,6 +141,18 @@ def editar_seccion(
     return _hacer(db)
 
 
+@router.get("/programacion/hoy")
+def programacion_hoy(
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.programacion_hoy(db, usuario)
+
+    return _hacer(db)
+
+
 @router.get("/versiones-programacion/borrador")
 def ver_borrador(
     consulta: Annotated[ConsultaBorrador, Query()],
