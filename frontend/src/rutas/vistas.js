@@ -18,6 +18,7 @@ import {
   HistorialVersionesPage,
   PrioridadPage,
   ProgramacionPage,
+  VersionPublicadaPage,
 } from '../features/programacion/index.js';
 
 export const VISTAS_POR_RUTA = {
@@ -45,4 +46,5 @@ export const VISTAS_POR_RUTA = {
   '/enfermeria/pacientes/:id': FichaPacientePage,
   '/nutricion/configuracion/equivalencias': EquivalenciasPage,
   '/nutricion/configuracion/prioridad': PrioridadPage,
+  '/nutricion/programacion/versiones/:id': VersionPublicadaPage,
 };

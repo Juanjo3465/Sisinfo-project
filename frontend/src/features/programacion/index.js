@@ -1,9 +1,13 @@
-export { DetalleDietaPage } from './DetalleDietaPage.jsx';
-export { DietasDelDiaPage } from './DietasDelDiaPage.jsx';
+export * from './api.js';
+export { ConsultaDietas } from './ConsultaDietas.jsx';
+export { DetalleDieta, DetalleDietaPage } from './DetalleDietaPage.jsx';
+export { DietasDelDiaPage, ListaDelDia } from './DietasDelDiaPage.jsx';
 export { EquivalenciasPage } from './EquivalenciasPage.jsx';
-export { FichaPacientePage } from './FichaPacientePage.jsx';
+export { FichaPaciente, FichaPacientePage } from './FichaPacientePage.jsx';
 export { HistorialDietasPage } from './HistorialDietasPage.jsx';
 export { HistorialVersionesPage } from './HistorialVersionesPage.jsx';
 export { PrioridadPage } from './PrioridadPage.jsx';
 export { ProgramacionPage } from './ProgramacionPage.jsx';
+export { TablaDietas } from './TablaDietas.jsx';
+export { VersionPublicada, VersionPublicadaPage } from './VersionPublicadaPage.jsx';
 export { accionesDieta, registrarAccionDieta } from './extensiones.js';

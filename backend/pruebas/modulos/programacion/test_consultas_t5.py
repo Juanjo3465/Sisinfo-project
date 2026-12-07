@@ -118,7 +118,12 @@ def test_filtros_de_la_programacion(fabrica_sesion_pruebas, publicada):
             _usuario(publicada, CONTRATISTA),
             FiltrosProgramacion(fecha=date(2026, 12, 21), franja_id=publicada["almuerzo"]),
         )
-    assert vacia == {"version": None, "definitiva": False, "servicios": []}
+    assert vacia == {
+        "version": None,
+        "definitiva": False,
+        "corte": "2026-12-21T14:00:00Z",
+        "servicios": [],
+    }
 
 
 def test_historial_de_dietas_con_filtros(fabrica_sesion_pruebas, publicada):

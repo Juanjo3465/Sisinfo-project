@@ -133,11 +133,9 @@ function Contenido({ consulta, rolBase, puedeCancelar, alCancelar }) {
   );
 }
 
-export function DetalleDietaPage({ propsPantalla }) {
-  const { id } = useParams();
-  const navegar = useNavigate();
+export function DetalleDieta({ dietaId, rolBase }) {
   const { puede } = useSesion();
-  const consulta = useDieta(id);
+  const consulta = useDieta(dietaId);
   const cancelar = useCancelarDieta();
   const clave = useClaveIdempotencia();
   const [dialogo, setDialogo] = useState(false);
@@ -146,7 +144,7 @@ export function DetalleDietaPage({ propsPantalla }) {
   const confirmarCancelacion = async (motivo) => {
     setDialogo(false);
     try {
-      await cancelar.mutateAsync({ dietaId: id, motivo, claveIdempotencia: clave.clave });
+      await cancelar.mutateAsync({ dietaId, motivo, claveIdempotencia: clave.clave });
       clave.renovar();
       setResultado({ esError: false, mensaje: 'Dieta cancelada' });
     } catch (error) {
@@ -156,11 +154,7 @@ export function DetalleDietaPage({ propsPantalla }) {
   };
 
   return (
-    <PantallaProgramacion
-      propsPantalla={propsPantalla}
-      titulo="Detalle de la dieta"
-      alVolver={() => navegar(-1)}
-    >
+    <>
       {resultado ? (
         <Aviso
           tipo={resultado.esError ? 'Error' : 'Info'}
@@ -170,7 +164,7 @@ export function DetalleDietaPage({ propsPantalla }) {
       ) : null}
       <Contenido
         consulta={consulta}
-        rolBase={propsPantalla.rolBase}
+        rolBase={rolBase}
         puedeCancelar={puede('dietas.cancelar')}
         alCancelar={() => setDialogo(true)}
       />
@@ -181,6 +175,20 @@ export function DetalleDietaPage({ propsPantalla }) {
           alCancelar={() => setDialogo(false)}
         />
       ) : null}
+    </>
+  );
+}
+
+export function DetalleDietaPage({ propsPantalla }) {
+  const { id } = useParams();
+  const navegar = useNavigate();
+  return (
+    <PantallaProgramacion
+      propsPantalla={propsPantalla}
+      titulo="Detalle de la dieta"
+      alVolver={() => navegar(-1)}
+    >
+      <DetalleDieta dietaId={id} rolBase={propsPantalla.rolBase} />
     </PantallaProgramacion>
   );
 }

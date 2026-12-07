@@ -80,6 +80,14 @@ export const RUTAS_POR_ROL = {
       permiso: 'programacion.cargar',
     },
     {
+      ruta: '/nutricion/programacion/versiones/:id',
+      titulo: 'Versión publicada',
+      paquete: 'P3',
+      horario: 'Oculto',
+      rutaMenu: '/nutricion/historiales/versiones',
+      permiso: 'programacion.cargar',
+    },
+    {
       ruta: '/nutricion/configuracion/prioridad',
       titulo: 'Prioridad',
       paquete: 'P3',
