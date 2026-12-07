@@ -716,8 +716,9 @@ Un convenio es **médico + mes**: cupo del mes por comida (desayuno, almuerzo, c
 | POST | `/convenios/{id}/terminar` | Líder de Docencia | Termina el convenio del mes, con `motivo` | Diálogo Terminar convenio |
 | GET | `/convenios/cambios` | `docencia` | Historial de cambios. Filtros: `desde`, `hasta`, `mes`, `cambio`, `origen` (`formulario`, `excel`), `q`, `pagina`, `tamano` | Historial de convenios |
 | GET | `/servicios-medicos` | `docencia`, `hoteleria` | Especialidades de los médicos | Selectores |
-| GET | `/festivos?anio=` | `docencia`, `hoteleria` | Festivos del año: definen qué es día hábil para los cupos | Calendario de festivos |
-| POST | `/festivos` | Líder de Docencia | Agrega un festivo o corrige su nombre (las semillas traen los festivos oficiales de Colombia), con `motivo` | Calendario de festivos |
+| GET | `/festivos?anio=` | `docencia`, `hoteleria` | Festivos del año (`activo = true` por defecto; acepta `incluir_inactivos=true`): definen qué es día hábil para los cupos | Calendario de festivos |
+| POST | `/festivos` | Líder de Docencia | Agrega un festivo, lo reactiva o corrige su nombre para una `fecha` fija (las semillas traen los festivos oficiales de Colombia), con `motivo` | Calendario de festivos |
+| POST | `/festivos/{fecha}/deshabilitar` | Líder de Docencia | Deshabilita un festivo (`activo = false`, sin `DELETE`) si no pertenece a un periodo aprobado, con `motivo` | Calendario de festivos |
 
 ### Reglas
 
