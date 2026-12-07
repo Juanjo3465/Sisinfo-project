@@ -213,13 +213,10 @@ def _mes_desde_contexto(carga: ContextoCarga) -> date:
 def _franjas_medicos_por_clave(db: Session, mes: date) -> dict[str, int]:
     """Mapa `clave_normalizada` ('desayuno', 'almuerzo', 'cena', 'refrigerio') -> `franja_id`."""
     ultimo = date(mes.year, mes.month, calendar.monthrange(mes.year, mes.month)[1])
-    franjas = parametros_servicio.obtener_franjas_del_dia(db, ultimo, incluir_inactivas=False)
-    mapa: dict[str, int] = {}
-    for f in franjas:
-        if f.get("tipo") == "normal" and f.get("aplica_a") in ("medicos", "ambos"):
-            clave = dominio.normalizar_texto_sin_tildes(str(f["nombre"]))
-            mapa[clave] = int(f["id"])
-    return mapa
+    franjas = parametros_servicio.obtener_franjas_activas_en_rango(
+        db, date(mes.year, mes.month, 1), ultimo, aplica_a="medicos"
+    )
+    return {dominio.normalizar_texto_sin_tildes(str(f["nombre"])): int(f["id"]) for f in franjas}
 
 
 def _datos_con_correcciones(fila: FilaParaAplicar) -> dict[str, Any]:
@@ -703,6 +700,7 @@ class LectorConvenios:
                     {
                         "convenio_id": convenio.id,
                         "medico_id": medico.id,
+                        "mes": dominio.formatear_mes(mes),
                         "fecha": mes.isoformat(),
                     },
                 )
@@ -828,6 +826,7 @@ class LectorConvenios:
                         {
                             "convenio_id": existente.id,
                             "medico_id": medico.id,
+                            "mes": dominio.formatear_mes(mes),
                             "fecha": mes.isoformat(),
                         },
                     )
@@ -869,6 +868,7 @@ class LectorConvenios:
                         {
                             "convenio_id": conv.id,
                             "medico_id": conv.medico_id,
+                            "mes": dominio.formatear_mes(mes),
                             "fecha": mes.isoformat(),
                         },
                     )

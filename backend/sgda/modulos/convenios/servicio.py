@@ -103,11 +103,10 @@ def _validar_mes_no_en_periodo_aprobado(db: Session, mes: date) -> None:
         parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha_ref)
 
 
-def _nombres_franjas(db: Session, mes: date) -> dict[int, str]:
-    franjas = parametros_servicio.obtener_franjas_del_dia(
-        db, _ultimo_dia_mes(mes), incluir_inactivas=True
-    )
-    return {int(f["id"]): str(f["nombre"]) for f in franjas}
+def _nombres_franjas(db: Session, franja_ids: Sequence[int]) -> dict[int, str]:
+    """Resuelve nombres de franjas por id (incluye históricas o inactivas) [P2 §6]."""
+    franjas = parametros_servicio.obtener_franjas_por_ids(db, franja_ids)
+    return {int(fid): str(info["nombre"]) for fid, info in franjas.items()}
 
 
 def _serializar_convenio(
@@ -224,7 +223,11 @@ def listar_convenios(db: Session, usuario: UsuarioActual, filtros: FiltrosConven
     servicios = repositorio.servicios_por_id(db, servicio_ids)
     cupos_map = repositorio.cupos_por_convenios(db, convenio_ids)
     fechas_map = repositorio.fechas_especiales_por_convenios(db, convenio_ids)
-    nombres_franjas = _nombres_franjas(db, mes)
+    franja_ids = [
+        *[c.franja_id for lista in cupos_map.values() for c in lista],
+        *[fe.franja_id for lista in fechas_map.values() for fe in lista],
+    ]
+    nombres_franjas = _nombres_franjas(db, franja_ids)
     usos = _obtener_uso_comidas(db, mes, medico_ids)
 
     elementos = [
@@ -262,7 +265,8 @@ def obtener_convenio(db: Session, usuario: UsuarioActual, convenio_id: int) -> d
     )
     cupos = repositorio.cupos_por_convenios(db, [convenio.id]).get(convenio.id, [])
     fechas = repositorio.fechas_especiales_por_convenios(db, [convenio.id]).get(convenio.id, [])
-    nombres_franjas = _nombres_franjas(db, convenio.mes)
+    franja_ids = [*(c.franja_id for c in cupos), *(fe.franja_id for fe in fechas)]
+    nombres_franjas = _nombres_franjas(db, franja_ids)
     uso_medico = _obtener_uso_comidas(db, convenio.mes, [convenio.medico_id]).get(
         convenio.medico_id, {}
     )
@@ -372,14 +376,10 @@ def _limpiar_motivo(valor: str) -> str:
 
 
 def _franjas_medicos_activas(db: Session, mes: date) -> tuple[dict[int, str], int | None]:
-    franjas = parametros_servicio.obtener_franjas_del_dia(
-        db, _ultimo_dia_mes(mes), incluir_inactivas=False
+    franjas = parametros_servicio.obtener_franjas_activas_en_rango(
+        db, date(mes.year, mes.month, 1), _ultimo_dia_mes(mes), aplica_a="medicos"
     )
-    validas = {
-        int(f["id"]): str(f["nombre"])
-        for f in franjas
-        if f.get("tipo") == "normal" and f.get("aplica_a") in ("medicos", "ambos")
-    }
+    validas = {int(f["id"]): str(f["nombre"]) for f in franjas}
     clave_defecto = dominio.normalizar_texto_sin_tildes(dominio.FRANJA_FECHA_ESPECIAL_POR_DEFECTO)
     por_defecto = next(
         (
@@ -469,13 +469,15 @@ def _snapshot_fechas(fechas: list[FechaEspecial]) -> list[dict]:
 
 
 def _publicar_convenio_actualizado(db: Session, convenio: Convenio) -> None:
-    """Publica `convenio_actualizado` solo con identificadores y fecha (sin PII) [API 17]."""
+    """Publica `convenio_actualizado` solo con identificadores, `mes` y `fecha`
+    (sin PII) [API 17]."""
     eventos.publicar(
         db,
         eventos.Evento.CONVENIO_ACTUALIZADO,
         {
             "convenio_id": convenio.id,
             "medico_id": convenio.medico_id,
+            "mes": dominio.formatear_mes(convenio.mes),
             "fecha": convenio.mes.isoformat(),
         },
     )
@@ -835,7 +837,11 @@ def guardar_festivo(db: Session, usuario: UsuarioActual, entrada: FestivoCrear) 
     eventos.publicar(
         db,
         eventos.Evento.CONVENIO_ACTUALIZADO,
-        {"fecha": festivo.fecha.isoformat(), "es_festivo": True},
+        {
+            "mes": dominio.formatear_mes(festivo.fecha),
+            "fecha": festivo.fecha.isoformat(),
+            "es_festivo": True,
+        },
     )
     db.flush()
     return _serializar_festivo(festivo)
@@ -889,7 +895,11 @@ def deshabilitar_festivo(
     eventos.publicar(
         db,
         eventos.Evento.CONVENIO_ACTUALIZADO,
-        {"fecha": festivo.fecha.isoformat(), "es_festivo": True},
+        {
+            "mes": dominio.formatear_mes(festivo.fecha),
+            "fecha": festivo.fecha.isoformat(),
+            "es_festivo": True,
+        },
     )
     db.flush()
     return _serializar_festivo(festivo)

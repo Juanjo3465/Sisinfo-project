@@ -109,6 +109,19 @@ def listar_contratos(db: Session) -> list[Contrato]:
     return list(db.execute(select(Contrato).order_by(Contrato.vigente_desde)).scalars().all())
 
 
+def listar_contratos_que_traslapan(db: Session, desde: date, hasta: date) -> list[Contrato]:
+    """Todos los contratos cuya vigencia traslapa el rango `[desde, hasta]`."""
+    return list(
+        db.execute(
+            select(Contrato)
+            .where(Contrato.vigente_desde <= hasta, Contrato.vigente_hasta >= desde)
+            .order_by(Contrato.vigente_desde.asc(), Contrato.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
 def reemplazar_vigencias(db: Session, contrato_id: int, vigencias) -> None:
     """Deja las vigencias del contrato exactamente como la lista dada: actualiza las
     existentes por año, crea las nuevas y borra las que ya no están. `vigencia_
@@ -412,6 +425,39 @@ def franjas_normales_de(db: Session, franja_ids: list[int]) -> list[Franja]:
     if not franja_ids:
         return []
     return list(db.execute(select(Franja).where(Franja.id.in_(franja_ids))).scalars().all())
+
+
+def franjas_activas_con_horario_hasta(
+    db: Session,
+    contrato_ids: list[int],
+    hasta: date,
+    *,
+    aplica_a: str | None = None,
+) -> list[Franja]:
+    """Franjas normales activas de los contratos dados que tengan al menos un
+    `HorarioFranja` con `vigente_desde <= hasta`."""
+    from sqlalchemy import exists
+
+    if not contrato_ids:
+        return []
+    consulta = select(Franja).where(
+        Franja.contrato_id.in_(contrato_ids),
+        Franja.tipo == "normal",
+        Franja.activa.is_(True),
+        exists(
+            select(HorarioFranja.id).where(
+                HorarioFranja.franja_id == Franja.id,
+                HorarioFranja.vigente_desde <= hasta,
+            )
+        ),
+    )
+    if aplica_a == "medicos":
+        consulta = consulta.where(Franja.aplica_a.in_(("medicos", "ambos")))
+    elif aplica_a == "pacientes":
+        consulta = consulta.where(Franja.aplica_a.in_(("pacientes", "ambos")))
+    elif aplica_a is not None:
+        consulta = consulta.where(Franja.aplica_a == aplica_a)
+    return list(db.execute(consulta.order_by(Franja.orden.asc(), Franja.id.asc())).scalars().all())
 
 
 def costos_abiertos_del_contrato(

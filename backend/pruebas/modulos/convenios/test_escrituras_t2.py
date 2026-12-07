@@ -151,6 +151,7 @@ def test_crear_convenio_duplicado_idempotencia_y_evento_sin_pii(
         assert datos_ev == {
             "convenio_id": creado["id"],
             "medico_id": creado["medico"]["id"],
+            "mes": "2026-06",
             "fecha": "2026-06-01",
         }
         assert "0010555666" not in str(datos_ev)
@@ -329,7 +330,9 @@ def test_festivos_crear_renombrar_deshabilitar_reactivar_y_eventos(
             select(EventoPendiente).where(EventoPendiente.nombre == "convenio_actualizado")
         ).all()
         assert len(evs) == 4
-        assert all(e.datos == {"fecha": "2026-06-08", "es_festivo": True} for e in evs)
+        assert all(
+            e.datos == {"mes": "2026-06", "fecha": "2026-06-08", "es_festivo": True} for e in evs
+        )
 
 
 def test_d2_bloqueo_periodo_aprobado_en_convenios_y_festivos(
@@ -520,3 +523,70 @@ def test_endurecimiento_d2_quincena_festivo_en_uso_noop_y_cambio_nombre_medico(
         assert bit_med is not None
         assert bit_med.antes == {"nombre_completo": "NOMBRE INICIAL"}
         assert bit_med.despues["nombre_completo"] == "NOMBRE ACTUALIZADO"
+
+
+def test_franjas_historicas_y_vigencia_mitad_de_mes_sin_dia_unico(
+    app_convenios,
+    fabrica_sesion_pruebas,
+    cliente_docencia_lider,
+):
+    """Verifica el contrato de rango de P2 (`obtener_franjas_activas_en_rango` y
+    `obtener_franjas_por_ids`): una franja cuya vigencia inicia a mitad de mes es válida
+    al crear el convenio, y una franja desactivada conserva su `franja_nombre` al leer."""
+    from datetime import time
+
+    from sgda.modulos.parametros.modelos import Franja, HorarioFranja
+
+    _, ids = app_convenios
+    with fabrica_sesion_pruebas() as db:
+        contrato = db.scalars(select(Contrato)).first()
+        assert contrato is not None
+        f_media = Franja(
+            contrato_id=contrato.id,
+            nombre="Refrigerio Nocturno",
+            tipo="normal",
+            aplica_a="medicos",
+            orden=9,
+            activa=True,
+        )
+        db.add(f_media)
+        db.flush()
+        db.add(
+            HorarioFranja(
+                franja_id=f_media.id,
+                desde=time(22, 0),
+                hasta=time(23, 0),
+                vigente_desde=date(2026, 6, 15),  # inicia a mitad de junio
+                motivo="Vigencia mitad de mes",
+                registrado_por=ids["docencia_lider"],
+                registrado_en=datetime(2026, 6, 1, 12, 0, 0),
+            )
+        )
+        db.commit()
+        f_media_id = f_media.id
+
+    r_crear = cliente_docencia_lider.post(
+        "/api/v1/convenios",
+        json={
+            "documento": "0010888999",
+            "nombre_completo": "Médico Turno Nocturno",
+            "mes": "2026-06",
+            "tipo_menu": "normal",
+            "cupos": [{"franja_id": f_media_id, "cantidad": 5}],
+            "motivo": "Prueba vigencia mitad de mes",
+        },
+        headers=_hdr("k-franja-mitad"),
+    )
+    assert r_crear.status_code == 201
+    conv_id = r_crear.json()["id"]
+
+    # Desactivar la franja después: `GET /convenios/{id}` debe seguir resolviendo su nombre
+    with fabrica_sesion_pruebas() as db:
+        f_db = db.get(Franja, f_media_id)
+        assert f_db is not None
+        f_db.activa = False
+        db.commit()
+
+    r_get = cliente_docencia_lider.get(f"/api/v1/convenios/{conv_id}")
+    assert r_get.status_code == 200
+    assert r_get.json()["cupos"][0]["franja_nombre"] == "Refrigerio Nocturno"
