@@ -322,6 +322,32 @@ def obtener_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
     return db.get(MenuDieta, menu_dieta_id)
 
 
+def items_por_ids(db: Session, item_ids: list[int]) -> list[MenuDieta]:
+    if not item_ids:
+        return []
+    return list(db.execute(select(MenuDieta).where(MenuDieta.id.in_(item_ids))).scalars().all())
+
+
+def menus_medicos_en_franja(db: Session, franja_id: int, fecha: date) -> list[MenuDieta]:
+    """Ítems `menu_medico` (con servicio) vigentes en `fecha` y asociados a `franja_id`."""
+    return list(
+        db.execute(
+            select(MenuDieta)
+            .join(MenuFranja, MenuFranja.menu_dieta_id == MenuDieta.id)
+            .where(
+                MenuFranja.franja_id == franja_id,
+                MenuDieta.categoria == "menu_medico",
+                MenuDieta.sin_servicio.is_(False),
+                MenuDieta.disponible_desde <= fecha,
+                (MenuDieta.disponible_hasta.is_(None)) | (MenuDieta.disponible_hasta >= fecha),
+            )
+            .order_by(MenuDieta.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
 def bloquear_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
     """Toma el ítem con `FOR UPDATE` para editarlo [LT 7.4]."""
     return db.execute(
