@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Select, func, select, update
+from sqlalchemy import Select, and_, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -271,3 +271,69 @@ def filas_con_registro_censo(db: Session, fila_carga_ids: list[int]) -> set[int]
             )
         )
     )
+
+
+def ultimos_censos(db: Session) -> dict[int, datetime]:
+    consulta = (
+        select(Servicio.area_id, func.max(RegistroCenso.generado_en))
+        .join(Seccion, Seccion.servicio_id == Servicio.id)
+        .join(RegistroCenso, RegistroCenso.seccion_id == Seccion.id)
+        .group_by(Servicio.area_id)
+    )
+    return dict(db.execute(consulta).all())
+
+
+def ultimo_registro_de_paciente(
+    db: Session, paciente_id: int
+) -> tuple[RegistroCenso, Seccion, Servicio, Area, Cama | None] | None:
+    fila = db.execute(
+        select(RegistroCenso, Seccion, Servicio, Area, Cama)
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .join(Area, Area.id == Servicio.area_id)
+        .outerjoin(Cama, Cama.id == RegistroCenso.cama_id)
+        .where(RegistroCenso.paciente_id == paciente_id)
+        .order_by(RegistroCenso.generado_en.desc(), RegistroCenso.id.desc())
+        .limit(1)
+    ).first()
+    return tuple(fila) if fila else None
+
+
+def pacientes_en_ultimo_censo(
+    db: Session,
+    ultimos: dict[int, datetime],
+    q: str,
+    servicio_id: int | None,
+    seccion_id: int | None,
+    limite: int,
+) -> list[int]:
+    if not ultimos:
+        return []
+    consulta = (
+        select(RegistroCenso.paciente_id)
+        .join(Paciente, Paciente.id == RegistroCenso.paciente_id)
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .outerjoin(Cama, Cama.id == RegistroCenso.cama_id)
+        .where(
+            or_(
+                *(
+                    and_(Servicio.area_id == area_id, RegistroCenso.generado_en == generado_en)
+                    for area_id, generado_en in ultimos.items()
+                )
+            ),
+            or_(
+                Paciente.nombre.contains(q, autoescape=True),
+                Paciente.historia_clinica.startswith(q, autoescape=True),
+                Cama.codigo.startswith(q, autoescape=True),
+            ),
+        )
+    )
+    if servicio_id is not None:
+        consulta = consulta.where(Servicio.id == servicio_id)
+    if seccion_id is not None:
+        consulta = consulta.where(Seccion.id == seccion_id)
+    consulta = consulta.group_by(RegistroCenso.paciente_id, Paciente.nombre).order_by(
+        Paciente.nombre, RegistroCenso.paciente_id
+    )
+    return list(db.scalars(consulta.limit(limite)))
