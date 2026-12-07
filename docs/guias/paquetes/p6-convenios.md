@@ -214,7 +214,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 ### T6 · Frontend: Cargar Excel de convenios, Calendario de festivos e Historial
 
 **Hacer** siguiendo `cargar-excel-convenios.md`, `calendario-festivos.md` y `historial-convenios.md`:
-- `CargarExcelConveniosPage`: reutiliza `FormularioCarga` y `PanelRevisarCarga` de B2 con selector de `mes` (prellenado automáticamente al seleccionar el archivo con el nombre de archivo/hoja, S-04) y selector de `modo` (`novedades` por defecto / `reemplazar`, mostrando en el diálogo de confirmación cuántos convenios vigentes del mes pasarán a `terminado`).
+- `CargarExcelConveniosPage`: reutiliza `FormularioCarga` y `PanelRevisarCarga` de B2 con selector de `mes` (prellenado automáticamente al seleccionar el archivo con el nombre de archivo/hoja, S-04) y selector de `modo` (`novedades` por defecto / `reemplazar`, mostrando en el diálogo de confirmación cuántos convenios vigentes del mes pasarán a `terminado`). En el callback `alAplicada` de `PanelRevisarCarga`, debe invalidar `['convenios']` y `['servicios-medicos']` en TanStack Query antes de navegar a `/docencia/convenios`.
 - `CalendarioFestivosPage`: lista por año de `GET /festivos?anio=`; botón «Agregar festivo» / editar nombre visible solo para líder de Docencia (`festivos.editar`) con `motivo`.
 - `HistorialConveniosPage`: tabla filtrable de `GET /convenios/cambios`.
 - Registrar rutas en `src/rutas/` con `<ConPermiso>`.

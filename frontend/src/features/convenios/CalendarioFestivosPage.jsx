@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ConPermiso } from '../../api/sesion.jsx';
 import { Pantalla } from '../../components/layout/index.js';
 import {
@@ -12,17 +12,34 @@ import {
   useEstadoDeConsulta,
   useNotificaciones,
 } from '../../components/ui/index.js';
+import { formatearFechaLarga } from '../../formato.js';
 import { Campana } from '../inicio/index.js';
-import { useDeshabilitarFestivo, useFestivos, useGuardarFestivo } from './api.js';
+import {
+  anioActualBogota,
+  claveIdempotenciaAleatoria,
+  formatearErrorApi,
+  useDeshabilitarFestivo,
+  useFestivos,
+  useGuardarFestivo,
+} from './api.js';
 import estilos from './Convenios.module.css';
 
-const ANIOS_OPCIONES = ['2025', '2026', '2027', '2028'].map((a) => ({ valor: a, etiqueta: a }));
+function construirOpcionesAnios(anioBase) {
+  const opciones = [];
+  for (let a = anioBase - 1; a <= anioBase + 4; a += 1) {
+    opciones.push({ valor: String(a), etiqueta: String(a) });
+  }
+  return opciones;
+}
 
 export function CalendarioFestivosPage({ propsPantalla }) {
   const { sesion, rolBase, menu, rutaActual, alSalir, tema, alCambiarTema } = propsPantalla;
   const { notificar } = useNotificaciones();
 
-  const [anio, setAnio] = useState(String(new Date().getFullYear()));
+  const anioBase = anioActualBogota();
+  const opcionesAnios = useMemo(() => construirOpcionesAnios(anioBase), [anioBase]);
+
+  const [anio, setAnio] = useState(String(anioBase));
   const [incluirInactivos, setIncluirInactivos] = useState(false);
   const [mostrandoForm, setMostrandoForm] = useState(false);
   const [fechaFija, setFechaFija] = useState(false);
@@ -32,6 +49,10 @@ export function CalendarioFestivosPage({ propsPantalla }) {
   const [errorForm, setErrorForm] = useState(null);
   const [festivoADeshabilitar, setFestivoADeshabilitar] = useState(null);
   const [motivoDeshabilitar, setMotivoDeshabilitar] = useState('');
+  const [errorDialogo, setErrorDialogo] = useState(null);
+
+  const claveGuardarRef = useRef(claveIdempotenciaAleatoria('fest-guardar'));
+  const claveDeshabilitarRef = useRef(claveIdempotenciaAleatoria('fest-deshab'));
 
   const consulta = useFestivos(Number(anio), incluirInactivos);
   const estadoConsulta = useEstadoDeConsulta(consulta, {
@@ -49,6 +70,7 @@ export function CalendarioFestivosPage({ propsPantalla }) {
     setMotivo('');
     setFechaFija(false);
     setErrorForm(null);
+    claveGuardarRef.current = claveIdempotenciaAleatoria('fest-guardar');
     setMostrandoForm(true);
   };
 
@@ -58,6 +80,7 @@ export function CalendarioFestivosPage({ propsPantalla }) {
     setMotivo('');
     setFechaFija(true);
     setErrorForm(null);
+    claveGuardarRef.current = claveIdempotenciaAleatoria('fest-guardar');
     setMostrandoForm(true);
   };
 
@@ -71,39 +94,49 @@ export function CalendarioFestivosPage({ propsPantalla }) {
     try {
       await mutGuardar.mutateAsync({
         datos: { fecha, nombre: nombre.trim(), motivo: motivo.trim() },
+        claveIdempotencia: claveGuardarRef.current,
       });
+      claveGuardarRef.current = claveIdempotenciaAleatoria('fest-guardar');
       setMostrandoForm(false);
       notificar({ mensaje: 'Festivo guardado' });
     } catch (err) {
-      setErrorForm(err?.mensaje ?? 'No se pudo guardar el festivo.');
+      setErrorForm(formatearErrorApi(err, 'No se pudo guardar el festivo.'));
     }
   };
 
   const alConfirmarDeshabilitar = async () => {
     if (!festivoADeshabilitar) return;
+    setErrorDialogo(null);
     if (motivoDeshabilitar.trim().length < 3) {
-      setErrorForm('El motivo para deshabilitar es obligatorio (mínimo 3 caracteres).');
+      setErrorDialogo('El motivo para deshabilitar es obligatorio (mínimo 3 caracteres).');
       return;
     }
     try {
       await mutDeshabilitar.mutateAsync({
         fecha: festivoADeshabilitar.fecha,
         motivo: motivoDeshabilitar.trim(),
+        claveIdempotencia: claveDeshabilitarRef.current,
       });
+      claveDeshabilitarRef.current = claveIdempotenciaAleatoria('fest-deshab');
       setFestivoADeshabilitar(null);
       setMotivoDeshabilitar('');
+      setErrorDialogo(null);
       notificar({ mensaje: 'Festivo deshabilitado' });
     } catch (err) {
-      setErrorForm(err?.mensaje ?? 'No se pudo deshabilitar el festivo.');
+      setErrorDialogo(formatearErrorApi(err, 'No se pudo deshabilitar el festivo.'));
     }
   };
 
   const columnas = [
-    { clave: 'fecha', etiqueta: 'Fecha' },
-    { clave: 'nombre', etiqueta: 'Nombre del festivo' },
+    {
+      clave: 'fecha_larga',
+      titulo: 'Fecha',
+      render: (fila) => formatearFechaLarga(fila.fecha),
+    },
+    { clave: 'nombre', titulo: 'Nombre del festivo' },
     {
       clave: 'estado_texto',
-      etiqueta: 'Estado',
+      titulo: 'Estado',
       render: (fila) => (
         <span className={fila.activo ? estilos.estadoVigente : estilos.estadoTerminado}>
           {fila.activo ? 'Activo' : 'Deshabilitado'}
@@ -112,7 +145,7 @@ export function CalendarioFestivosPage({ propsPantalla }) {
     },
     {
       clave: 'acciones',
-      etiqueta: 'Acciones',
+      titulo: 'Acciones',
       render: (fila) => (
         <ConPermiso codigo="festivos.editar">
           <div className={estilos.accionesCelda}>
@@ -127,7 +160,9 @@ export function CalendarioFestivosPage({ propsPantalla }) {
                 texto="Deshabilitar"
                 alHacerClic={() => {
                   setErrorForm(null);
+                  setErrorDialogo(null);
                   setMotivoDeshabilitar('');
+                  claveDeshabilitarRef.current = claveIdempotenciaAleatoria('fest-deshab');
                   setFestivoADeshabilitar(fila);
                 }}
               />
@@ -206,7 +241,7 @@ export function CalendarioFestivosPage({ propsPantalla }) {
             etiqueta="Año"
             valor={anio}
             alCambiar={setAnio}
-            opciones={ANIOS_OPCIONES}
+            opciones={opcionesAnios}
             nombre="anio"
           />
           <Boton
@@ -227,8 +262,14 @@ export function CalendarioFestivosPage({ propsPantalla }) {
             filas={consulta.data.elementos.map((f) => ({
               ...f,
               id: f.fecha,
+              fecha_larga: formatearFechaLarga(f.fecha),
               estado_texto: f.activo ? 'Activo' : 'Deshabilitado',
             }))}
+            mapearAMovil={(fila) => ({
+              titulo: fila.nombre,
+              detalle: formatearFechaLarga(fila.fecha),
+              valor: fila.activo ? 'Activo' : 'Deshabilitado',
+            })}
           />
         )}
       </Seccion>
@@ -236,12 +277,18 @@ export function CalendarioFestivosPage({ propsPantalla }) {
       <DialogoConfirmacion
         abierto={Boolean(festivoADeshabilitar)}
         titulo="Deshabilitar festivo"
-        mensaje={`El festivo del ${festivoADeshabilitar?.fecha ?? ''} (${festivoADeshabilitar?.nombre ?? ''}) dejará de contarse como festivo y pasará a estado deshabilitado.`}
+        mensaje={`El festivo del ${festivoADeshabilitar ? formatearFechaLarga(festivoADeshabilitar.fecha) : ''} (${festivoADeshabilitar?.nombre ?? ''}) dejará de contarse como festivo y pasará a estado deshabilitado.`}
         textoConfirmar="Sí, deshabilitar"
         tipoConfirmar="Alerta"
-        alCancelar={() => setFestivoADeshabilitar(null)}
+        alCancelar={() => {
+          setErrorDialogo(null);
+          setFestivoADeshabilitar(null);
+        }}
         alConfirmar={alConfirmarDeshabilitar}
       >
+        {errorDialogo ? (
+          <Aviso tipo="Error" titulo="No se pudo deshabilitar" detalle={errorDialogo} />
+        ) : null}
         <CampoTexto
           etiqueta="Motivo"
           valor={motivoDeshabilitar}

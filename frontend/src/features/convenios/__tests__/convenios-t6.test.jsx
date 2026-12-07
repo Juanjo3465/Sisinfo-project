@@ -167,17 +167,131 @@ describe('P6 T6 · Cargar Excel de convenios, Calendario de festivos e Historial
     expect(await screen.findByText('Festivo deshabilitado')).toBeInTheDocument();
   }, 15000);
 
-  it('CalendarioFestivosPage muestra sin permiso a Docencia general', async () => {
+  it('CalendarioFestivosPage permite lectura a Docencia general sin botones de edición', async () => {
     configurarUsuario(DOCENCIA_GENERAL);
-    renderizarRuta('/docencia/festivos');
-    expect(await screen.findByText(/no tienes permiso/i)).toBeInTheDocument();
+    const { container } = renderizarRuta('/docencia/festivos');
+
+    expect((await screen.findAllByText('Inmaculada Concepción')).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Agregar festivo' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Editar nombre' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Deshabilitar' })).not.toBeInTheDocument();
+    await auditarAxe(container);
   });
 
-  it('HistorialConveniosPage muestra cambios filtrables con enlace al detalle', async () => {
+  it('CalendarioFestivosPage muestra error 409 de festivo en uso dentro del diálogo', async () => {
+    const usuario = userEvent.setup();
+    configurarUsuario(DOCENCIA_LIDER);
+    servidor.use(
+      http.post('/api/v1/festivos/:fecha/deshabilitar', () =>
+        HttpResponse.json(
+          {
+            error: {
+              codigo: 'operacion_no_permitida',
+              mensaje: 'No se puede deshabilitar el festivo: está usado en 2 convenio(s).',
+            },
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderizarRuta('/docencia/festivos');
+    const botonesDeshab = await screen.findAllByRole('button', { name: 'Deshabilitar' });
+    await usuario.click(botonesDeshab[0]);
+    await usuario.type(await screen.findByLabelText('Motivo'), 'Intento sobre festivo en uso');
+    await usuario.click(screen.getByRole('button', { name: 'Sí, deshabilitar' }));
+
+    expect(
+      await screen.findByText('No se puede deshabilitar el festivo: está usado en 2 convenio(s).')
+    ).toBeInTheDocument();
+  }, 15000);
+
+  it('CargarExcelConveniosPage invalida convenios y servicios-medicos al aplicar carga', async () => {
+    const usuario = userEvent.setup();
+    let consultasConvenios = 0;
+    let consultasServicios = 0;
+    let aplicada = false;
+
+    configurarUsuario(DOCENCIA_GENERAL);
+    servidor.use(
+      http.get('/api/v1/convenios', () => {
+        consultasConvenios += 1;
+        return HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 50 });
+      }),
+      http.get('/api/v1/servicios-medicos', () => {
+        consultasServicios += 1;
+        return HttpResponse.json({ elementos: [] });
+      }),
+      http.post('/api/v1/cargas', () =>
+        HttpResponse.json(
+          { recurso: '/api/v1/cargas/88', trabajo: { id: 902, estado: 'pendiente' } },
+          { status: 202 }
+        )
+      ),
+      http.get('/api/v1/trabajos/902', () =>
+        HttpResponse.json({ id: 902, estado: 'terminado', progreso: 100 })
+      ),
+      http.get('/api/v1/cargas/88', () =>
+        HttpResponse.json({
+          id: 88,
+          tipo: 'convenios',
+          estado: aplicada ? 'incluida' : 'lista',
+          cargada_en: '2026-12-06T14:00:00Z',
+          cargada_por: { id: 6, nombre: 'Carlos Méndez' },
+          archivo: { id: 1, nombre: 'Novedad JUNIO 2026.xlsx', tamano: 1024 },
+          campos: { mes: '2026-06', modo: 'novedades' },
+          filas_leidas: 1,
+          filas_validas: 1,
+          filas_con_error: 0,
+          filas_novedad: 0,
+          resumen: { nuevos: 1, modificados: 0, sin_cambios: 0, a_terminar: 0 },
+        })
+      ),
+      http.get('/api/v1/cargas/88/observaciones', () =>
+        HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 25 })
+      ),
+      http.post('/api/v1/cargas/88/aplicar', () => {
+        aplicada = true;
+        return HttpResponse.json(
+          { recurso: '/api/v1/cargas/88', trabajo: { id: 903, estado: 'pendiente' } },
+          { status: 202 }
+        );
+      }),
+      http.get('/api/v1/trabajos/903', () =>
+        HttpResponse.json({ id: 903, estado: 'terminado', progreso: 100 })
+      )
+    );
+
+    const { container } = renderizarRuta('/docencia/convenios/cargar');
+    expect(
+      await screen.findByRole('heading', { name: 'Cargar Excel de convenios' })
+    ).toBeInTheDocument();
+
+    const inputArchivo = container.querySelector('input[type="file"]');
+    const archivo = new File(['contenido'], 'Novedad JUNIO 2026.xlsx', {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+    await usuario.upload(inputArchivo, archivo);
+    await usuario.click(screen.getByRole('button', { name: 'Revisar archivo' }));
+
+    const btnAplicar = await screen.findByRole('button', { name: /aplicar/i });
+    await usuario.click(btnAplicar);
+    const btnConfirmar = await screen.findByRole('button', { name: /sí, aplicar/i });
+    await usuario.click(btnConfirmar);
+
+    expect(
+      await screen.findByRole('heading', { name: 'Convenios del mes' })
+    ).toBeInTheDocument();
+    expect(consultasConvenios).toBeGreaterThan(0);
+    expect(consultasServicios).toBeGreaterThan(0);
+  }, 15000);
+
+  it('HistorialConveniosPage muestra cambios filtrables con etiquetas legibles y enlace al detalle', async () => {
     configurarUsuario(DOCENCIA_GENERAL);
     const { container } = renderizarRuta('/docencia/historiales/convenios');
 
     expect((await screen.findAllByText('CARLOS ALBERTO GÓMEZ')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Excel').length).toBeGreaterThan(0);
     expect(screen.getAllByRole('link', { name: 'Ver detalle' }).length).toBeGreaterThan(0);
     await auditarAxe(container);
   });

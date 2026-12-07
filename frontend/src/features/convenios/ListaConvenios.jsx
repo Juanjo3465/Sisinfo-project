@@ -9,6 +9,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { formatearFechaLarga } from '../../formato.js';
 import { mesActualIso, useConvenios, useServiciosMedicos } from './api.js';
 import estilos from './Convenios.module.css';
 
@@ -71,7 +72,7 @@ export function ListaConvenios({
   const columnas = [
     {
       clave: 'medico_nombre',
-      etiqueta: 'Médico',
+      titulo: 'Médico',
       render: (fila) => (
         <div>
           <strong>{fila.medico.nombre_completo}</strong>
@@ -81,17 +82,17 @@ export function ListaConvenios({
     },
     {
       clave: 'servicio_nombre',
-      etiqueta: 'Especialidad',
+      titulo: 'Especialidad',
       render: (fila) => fila.servicio_medico?.nombre ?? '—',
     },
     {
       clave: 'tipo_menu',
-      etiqueta: 'Menú',
+      titulo: 'Menú',
       render: (fila) => etiquetaMenu(fila.tipo_menu),
     },
     {
       clave: 'estado',
-      etiqueta: 'Estado',
+      titulo: 'Estado',
       render: (fila) => (
         <span
           className={fila.estado === 'terminado' ? estilos.estadoTerminado : estilos.estadoVigente}
@@ -102,7 +103,7 @@ export function ListaConvenios({
     },
     {
       clave: 'cupos',
-      etiqueta: 'Cupos / uso',
+      titulo: 'Cupos / uso',
       render: (fila) =>
         fila.cupos.length > 0 ? (
           <div className={estilos.listaCompacta}>
@@ -118,17 +119,17 @@ export function ListaConvenios({
     },
     {
       clave: 'fechas_especiales',
-      etiqueta: 'Fechas especiales',
+      titulo: 'Fechas especiales',
       render: (fila) =>
         fila.fechas_especiales.length > 0
           ? `${fila.fechas_especiales.length} (${fila.fechas_especiales
-              .map((fe) => fe.fecha.slice(8, 10))
+              .map((fe) => formatearFechaLarga(fe.fecha))
               .join(', ')})`
           : '—',
     },
     {
       clave: 'acciones',
-      etiqueta: 'Acciones',
+      titulo: 'Acciones',
       render: (fila) => (
         <div className={estilos.accionesCelda}>
           <Link to={`${rutaDetalleBase}/${fila.id}`} className={estilos.enlaceAccion}>
@@ -224,12 +225,21 @@ export function ListaConvenios({
             medico_nombre: f.medico.nombre_completo,
             servicio_nombre: f.servicio_medico?.nombre ?? '—',
           }))}
+          mapearAMovil={(fila) => ({
+            titulo: fila.medico.nombre_completo,
+            detalle: `${fila.medico.documento} · ${fila.servicio_medico?.nombre ?? 'Sin especialidad'} · ${etiquetaMenu(fila.tipo_menu)}`,
+            valor: etiquetaEstado(fila.estado),
+            a: `${rutaDetalleBase}/${fila.id}`,
+          })}
           paginacion={{
             pagina: consulta.data.pagina,
             tamano: consulta.data.tamano,
-            total: consulta.data.total,
-            alCambiarPagina: setPagina,
+            totalPaginas: Math.max(
+              1,
+              Math.ceil((consulta.data.total ?? 0) / (consulta.data.tamano || 50))
+            ),
           }}
+          alCambiarPagina={setPagina}
         />
       )}
     </Seccion>

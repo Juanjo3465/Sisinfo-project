@@ -2,10 +2,24 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/cliente.js';
 
 export function mesActualIso() {
-  const hoy = new Date();
-  const anio = hoy.getFullYear();
-  const mes = String(hoy.getMonth() + 1).padStart(2, '0');
-  return `${anio}-${mes}`;
+  const hoyBogota = new Intl.DateTimeFormat('fr-CA', {
+    timeZone: 'America/Bogota',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date());
+  return hoyBogota.slice(0, 7);
+}
+
+export function anioActualBogota() {
+  return Number(mesActualIso().slice(0, 4));
+}
+
+function ultimoDiaMesIso(mes) {
+  if (!mes || !/^\d{4}-\d{2}$/.test(mes)) return undefined;
+  const [anio, mesNum] = mes.split('-').map(Number);
+  const ultimoDia = new Date(Date.UTC(anio, mesNum, 0)).getUTCDate();
+  return `${mes}-${String(ultimoDia).padStart(2, '0')}`;
 }
 
 function construirQuery(parametros) {
@@ -19,11 +33,42 @@ function construirQuery(parametros) {
   return cadena ? `?${cadena}` : '';
 }
 
-function claveIdempotenciaAleatoria(prefijo) {
+export function claveIdempotenciaAleatoria(prefijo) {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefijo}-${crypto.randomUUID()}`;
   }
   return `${prefijo}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function formatearErrorApi(err, respaldo = 'No se pudo completar la operación.') {
+  const base = err?.message || respaldo;
+  const campos = err?.campos && typeof err.campos === 'object' ? Object.entries(err.campos) : [];
+  if (campos.length === 0) return base;
+  const detalleCampos = campos.map(([campo, texto]) => `${campo}: ${texto}`).join(' · ');
+  return `${base} (${detalleCampos})`;
+}
+
+const ETIQUETAS_CAMBIO = {
+  creado: 'Creado',
+  cupos: 'Cupos',
+  fechas_especiales: 'Fechas especiales',
+  tipo_menu: 'Tipo de menú',
+  servicio: 'Especialidad',
+  observaciones: 'Observaciones',
+  terminado: 'Terminado',
+};
+
+const ETIQUETAS_ORIGEN = {
+  formulario: 'Formulario',
+  excel: 'Excel',
+};
+
+export function etiquetaCambio(codigo) {
+  return ETIQUETAS_CAMBIO[codigo] ?? codigo ?? '—';
+}
+
+export function etiquetaOrigen(codigo) {
+  return ETIQUETAS_ORIGEN[codigo] ?? codigo ?? '—';
 }
 
 export function useConvenios(filtros) {
@@ -88,7 +133,7 @@ export function useFestivos(anio, incluirInactivos = false) {
 }
 
 export function useFranjasMedicos(mes) {
-  const fecha = mes ? `${mes}-01` : undefined;
+  const fecha = ultimoDiaMesIso(mes);
   const qs = construirQuery({ fecha });
   return useQuery({
     queryKey: ['franjas', 'medicos', fecha],
@@ -129,6 +174,11 @@ export function useEditarConvenio(id) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['convenios'] });
       qc.invalidateQueries({ queryKey: ['servicios-medicos'] });
+    },
+    onError: (err) => {
+      if (err?.codigo === 'cambio_concurrente') {
+        qc.invalidateQueries({ queryKey: ['convenios'] });
+      }
     },
   });
 }

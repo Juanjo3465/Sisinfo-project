@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useSesion } from '../../api/sesion.jsx';
 import { Pantalla, SalirSinGuardar } from '../../components/layout/index.js';
@@ -14,14 +14,19 @@ import {
   useEstadoDeConsulta,
   useNotificaciones,
 } from '../../components/ui/index.js';
-import { formatearFechaHora } from '../../formato.js';
+import { formatearFechaHora, formatearFechaLarga } from '../../formato.js';
 import { Campana } from '../inicio/index.js';
 import {
+  claveIdempotenciaAleatoria,
+  etiquetaCambio,
+  etiquetaOrigen,
+  formatearErrorApi,
   mesActualIso,
   useConvenio,
   useCrearConvenio,
   useEditarConvenio,
   useFranjasMedicos,
+  useServiciosMedicos,
   useTerminarConvenio,
 } from './api.js';
 import estilos from './Convenios.module.css';
@@ -75,17 +80,30 @@ export function DetalleEditarConvenioPage({
   const [form, setForm] = useState(() => estadoInicialDesdeConvenio(null));
   const [nuevaFecha, setNuevaFecha] = useState('');
   const [hayCambios, setHayCambios] = useState(false);
+  const [guardadoDestino, setGuardadoDestino] = useState(null);
   const [errorForm, setErrorForm] = useState(null);
   const [dialogoTerminar, setDialogoTerminar] = useState(false);
   const [motivoTerminar, setMotivoTerminar] = useState('');
+  const [errorDialogo, setErrorDialogo] = useState(null);
+
+  const claveCrearRef = useRef(claveIdempotenciaAleatoria('conv-crear'));
+  const claveTerminarRef = useRef(claveIdempotenciaAleatoria('conv-term'));
 
   const mesParaFranjas = editando ? form.mes : (convenio?.mes ?? mesActualIso());
   const consultaFranjas = useFranjasMedicos(mesParaFranjas);
   const franjas = consultaFranjas.data ?? [];
+  const consultaServicios = useServiciosMedicos();
+  const serviciosMedicos = consultaServicios.data?.elementos ?? [];
 
   const mutCrear = useCrearConvenio();
   const mutEditar = useEditarConvenio(id);
   const mutTerminar = useTerminarConvenio(id);
+
+  useEffect(() => {
+    if (guardadoDestino && !hayCambios) {
+      navegar(guardadoDestino, { replace: true });
+    }
+  }, [guardadoDestino, hayCambios, navegar]);
 
   const abrirEdicion = () => {
     setForm(estadoInicialDesdeConvenio(convenio));
@@ -158,10 +176,12 @@ export function DetalleEditarConvenioPage({
             observaciones: form.observaciones.trim() || null,
             motivo: form.motivo.trim(),
           },
+          claveIdempotencia: claveCrearRef.current,
         });
+        claveCrearRef.current = claveIdempotenciaAleatoria('conv-crear');
         setHayCambios(false);
         notificar({ mensaje: 'Convenio creado' });
-        navegar(`/docencia/convenios/${creado.id}`, { replace: true });
+        setGuardadoDestino(`/docencia/convenios/${creado.id}`);
       } else {
         await mutEditar.mutateAsync({
           version: convenio.version,
@@ -177,22 +197,28 @@ export function DetalleEditarConvenioPage({
         notificar({ mensaje: 'Convenio actualizado' });
       }
     } catch (err) {
-      setErrorForm(err?.mensaje ?? 'No se pudo guardar el convenio.');
+      setErrorForm(formatearErrorApi(err, 'No se pudo guardar el convenio.'));
     }
   };
 
   const alConfirmarTerminar = async () => {
+    setErrorDialogo(null);
     if (motivoTerminar.trim().length < 3) {
-      setErrorForm('El motivo para terminar es obligatorio (mínimo 3 caracteres).');
+      setErrorDialogo('El motivo para terminar es obligatorio (mínimo 3 caracteres).');
       return;
     }
     try {
-      await mutTerminar.mutateAsync({ motivo: motivoTerminar.trim() });
+      await mutTerminar.mutateAsync({
+        motivo: motivoTerminar.trim(),
+        claveIdempotencia: claveTerminarRef.current,
+      });
+      claveTerminarRef.current = claveIdempotenciaAleatoria('conv-term');
       setDialogoTerminar(false);
       setMotivoTerminar('');
+      setErrorDialogo(null);
       notificar({ mensaje: 'Convenio terminado' });
     } catch (err) {
-      setErrorForm(err?.mensaje ?? 'No se pudo terminar el convenio.');
+      setErrorDialogo(formatearErrorApi(err, 'No se pudo terminar el convenio.'));
     }
   };
 
@@ -205,19 +231,27 @@ export function DetalleEditarConvenioPage({
   const columnasCambios = [
     {
       clave: 'en',
-      etiqueta: 'Fecha',
+      titulo: 'Fecha',
       render: (fila) => formatearFechaHora(fila.en),
     },
-    { clave: 'cambio', etiqueta: 'Cambio' },
-    { clave: 'origen', etiqueta: 'Origen' },
+    {
+      clave: 'cambio',
+      titulo: 'Cambio',
+      render: (fila) => etiquetaCambio(fila.cambio),
+    },
+    {
+      clave: 'origen',
+      titulo: 'Origen',
+      render: (fila) => etiquetaOrigen(fila.origen),
+    },
     {
       clave: 'usuario_nombre',
-      etiqueta: 'Usuario',
+      titulo: 'Usuario',
       render: (fila) => fila.usuario_nombre ?? `Usuario #${fila.usuario_id}`,
     },
     {
       clave: 'motivo',
-      etiqueta: 'Motivo',
+      titulo: 'Motivo',
       render: (fila) => fila.motivo ?? '—',
     },
   ];
@@ -279,7 +313,13 @@ export function DetalleEditarConvenioPage({
                 alCambiar={(v) => actualizarCampo('servicio_medico', v)}
                 opcional
                 nombre="servicio_medico"
+                list="lista-servicios-medicos"
               />
+              <datalist id="lista-servicios-medicos">
+                {serviciosMedicos.map((s) => (
+                  <option key={s.id} value={s.nombre} />
+                ))}
+              </datalist>
               <Selector
                 etiqueta="Tipo de menú"
                 valor={form.tipo_menu}
@@ -335,7 +375,7 @@ export function DetalleEditarConvenioPage({
                 <div className={estilos.listaFechas}>
                   {form.fechas_especiales.map((fe) => (
                     <span key={fe} className={estilos.etiquetaFecha}>
-                      <span className="texto-dato">{fe}</span>
+                      <span className="texto-dato">{formatearFechaLarga(fe)}</span>
                       <Boton
                         tipo="Secundario"
                         texto="Quitar"
@@ -386,7 +426,12 @@ export function DetalleEditarConvenioPage({
                 <Boton
                   tipo="Alerta"
                   texto="Terminar convenio"
-                  alHacerClic={() => setDialogoTerminar(true)}
+                  alHacerClic={() => {
+                    setErrorDialogo(null);
+                    setMotivoTerminar('');
+                    claveTerminarRef.current = claveIdempotenciaAleatoria('conv-term');
+                    setDialogoTerminar(true);
+                  }}
                 />
               </div>
             ) : null}
@@ -428,7 +473,7 @@ export function DetalleEditarConvenioPage({
               <div className={estilos.listaFechas}>
                 {convenio.fechas_especiales.map((fe) => (
                   <span key={`${fe.fecha}-${fe.franja_id}`} className={estilos.etiquetaFecha}>
-                    {fe.fecha} · {fe.franja_nombre ?? 'Almuerzo'}
+                    {formatearFechaLarga(fe.fecha)} · {fe.franja_nombre ?? 'Almuerzo'}
                   </span>
                 ))}
               </div>
@@ -439,7 +484,15 @@ export function DetalleEditarConvenioPage({
 
           <Seccion titulo="Historial de cambios">
             {convenio.cambios?.length > 0 ? (
-              <Tabla columnas={columnasCambios} filas={convenio.cambios} />
+              <Tabla
+                columnas={columnasCambios}
+                filas={convenio.cambios}
+                mapearAMovil={(fila) => ({
+                  titulo: etiquetaCambio(fila.cambio),
+                  detalle: `${formatearFechaHora(fila.en)} · ${etiquetaOrigen(fila.origen)} · ${fila.motivo ?? 'Sin motivo'}`,
+                  valor: fila.usuario_nombre ?? `Usuario #${fila.usuario_id}`,
+                })}
+              />
             ) : (
               <p className="texto-cuerpo">Sin cambios registrados.</p>
             )}
@@ -451,9 +504,15 @@ export function DetalleEditarConvenioPage({
             mensaje="El convenio pasará a estado terminado para este mes. Esta acción queda registrada en el historial."
             textoConfirmar="Sí, terminar convenio"
             tipoConfirmar="Alerta"
-            alCancelar={() => setDialogoTerminar(false)}
+            alCancelar={() => {
+              setErrorDialogo(null);
+              setDialogoTerminar(false);
+            }}
             alConfirmar={alConfirmarTerminar}
           >
+            {errorDialogo ? (
+              <Aviso tipo="Error" titulo="No se pudo terminar" detalle={errorDialogo} />
+            ) : null}
             <CampoTexto
               etiqueta="Motivo"
               valor={motivoTerminar}
