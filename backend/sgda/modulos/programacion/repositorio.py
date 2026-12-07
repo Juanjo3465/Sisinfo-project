@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from sqlalchemy import Select, and_, delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -514,3 +515,85 @@ def secciones_por_id(db: Session, ids: set[int]) -> dict[int, Seccion]:
     if not ids:
         return {}
     return {s.id: s for s in db.scalars(select(Seccion).where(Seccion.id.in_(ids)))}
+
+
+_PUBLICADAS = ("vigente", "definitiva")
+
+
+def consulta_dietas(
+    desde: date | None,
+    hasta: date | None,
+    franja_id: int | None,
+    servicio_id: int | None,
+    seccion_id: int | None,
+    estado: str | None,
+    prioritaria: bool | None,
+    criterio_prioridad_id: int | None,
+    q: str | None,
+    paciente_id: int | None = None,
+) -> Select[tuple[DietaProgramada]]:
+    consulta = (
+        select(DietaProgramada)
+        .join(VersionProgramacion, VersionProgramacion.id == DietaProgramada.version_id)
+        .where(VersionProgramacion.estado.in_(_PUBLICADAS))
+    )
+    if desde is not None:
+        consulta = consulta.where(DietaProgramada.fecha >= desde)
+    if hasta is not None:
+        consulta = consulta.where(DietaProgramada.fecha <= hasta)
+    iguales = (
+        (DietaProgramada.franja_id, franja_id),
+        (DietaProgramada.servicio_id, servicio_id),
+        (DietaProgramada.seccion_id, seccion_id),
+        (DietaProgramada.estado, estado),
+        (DietaProgramada.criterio_prioridad_id, criterio_prioridad_id),
+        (DietaProgramada.paciente_id, paciente_id),
+    )
+    for columna, valor in iguales:
+        if valor is not None:
+            consulta = consulta.where(columna == valor)
+    if prioritaria is not None:
+        consulta = consulta.where(
+            DietaProgramada.prioridad_orden.is_not(None)
+            if prioritaria
+            else DietaProgramada.prioridad_orden.is_(None)
+        )
+    if q:
+        consulta = (
+            consulta.join(Paciente, Paciente.id == DietaProgramada.paciente_id)
+            .outerjoin(Cama, Cama.id == DietaProgramada.cama_id)
+            .where(
+                or_(
+                    Paciente.nombre.contains(q, autoescape=True),
+                    Paciente.historia_clinica.startswith(q, autoescape=True),
+                    Cama.codigo.startswith(q, autoescape=True),
+                    DietaProgramada.dieta_texto.contains(q, autoescape=True),
+                )
+            )
+        )
+    return consulta.order_by(
+        DietaProgramada.fecha.desc(), DietaProgramada.franja_id, DietaProgramada.id.desc()
+    )
+
+
+def dietas_para_lista(
+    db: Session, version_id: int, servicio_id: int | None, seccion_id: int | None
+) -> list[DietaProgramada]:
+    consulta = select(DietaProgramada).where(DietaProgramada.version_id == version_id)
+    if servicio_id is not None:
+        consulta = consulta.where(DietaProgramada.servicio_id == servicio_id)
+    if seccion_id is not None:
+        consulta = consulta.where(DietaProgramada.seccion_id == seccion_id)
+    return list(db.scalars(consulta.order_by(DietaProgramada.id)))
+
+
+def bloquear_dieta(db: Session, dieta_id: int) -> DietaProgramada | None:
+    return db.scalar(
+        select(DietaProgramada).where(DietaProgramada.id == dieta_id).with_for_update()
+    )
+
+
+def por_ids(db: Session, modelo: type, ids: set[int]) -> dict[int, Any]:
+    if not ids:
+        return {}
+    return {fila.id: fila for fila in db.scalars(select(modelo).where(modelo.id.in_(ids)))}

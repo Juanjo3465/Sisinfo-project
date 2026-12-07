@@ -40,6 +40,7 @@ from sgda.modulos.programacion.esquemas import (
 )
 from sgda.modulos.programacion.modelos import (
     Area,
+    AreaServicio,
     Cama,
     CambioPrioridad,
     CriterioPrioridad,
@@ -1403,6 +1404,371 @@ def listar_versiones(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
             }
             for v in pagina.elementos
         ],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+PERMISO_CONSULTAR_DIETAS = "dietas.consultar"
+PERMISO_CANCELAR_DIETA = "dietas.cancelar"
+PERMISO_BUSCAR_PACIENTES = "peticiones.registrar"
+_PERMISOS_DATOS_DE_SALUD = ("programacion.cargar", "peticiones.registrar", "envios.confirmar")
+LIMITE_PACIENTES = 50
+
+
+def ve_datos_de_salud(usuario: UsuarioActual) -> bool:
+    return any(p in usuario.permisos for p in _PERMISOS_DATOS_DE_SALUD)
+
+
+class _Nombres:
+    def __init__(self, db: Session, dietas: list[DietaProgramada]) -> None:
+        self.db = db
+        self.pacientes = repositorio.por_ids(db, Paciente, {d.paciente_id for d in dietas})
+        self.secciones = repositorio.por_ids(db, Seccion, {d.seccion_id for d in dietas})
+        self.servicios = repositorio.por_ids(db, Servicio, {d.servicio_id for d in dietas})
+        self.camas = repositorio.por_ids(db, Cama, {d.cama_id for d in dietas if d.cama_id})
+        self.areas = repositorio.por_ids(
+            db, AreaServicio, {d.area_servicio_id for d in dietas if d.area_servicio_id}
+        )
+        self.criterios = repositorio.criterios_por_id(db)
+        self.adicionales: dict[int, list[ObservacionDieta]] = defaultdict(list)
+        for obs in repositorio.observaciones_de_dietas(db, [d.id for d in dietas]):
+            self.adicionales[obs.dieta_programada_id].append(obs)
+        enriquecer = gancho("enriquecedor_peticiones")
+        self.peticiones = enriquecer(db, [d.id for d in dietas]) if enriquecer else {}
+        self._items: dict[int, dict | None] = {}
+
+    def item(self, menu_dieta_id: int | None) -> dict | None:
+        if menu_dieta_id is None:
+            return None
+        if menu_dieta_id not in self._items:
+            try:
+                item = parametros.obtener_item(self.db, menu_dieta_id)
+                self._items[menu_dieta_id] = {
+                    "id": item.id,
+                    "nombre": item.nombre,
+                    "sin_servicio": item.sin_servicio,
+                }
+            except NoEncontrado:
+                self._items[menu_dieta_id] = {"id": menu_dieta_id, "nombre": None}
+        return self._items[menu_dieta_id]
+
+
+def _dieta_salida(dieta: DietaProgramada, nombres: _Nombres, salud: bool) -> dict:
+    paciente = nombres.pacientes[dieta.paciente_id]
+    seccion = nombres.secciones[dieta.seccion_id]
+    cama = nombres.camas.get(dieta.cama_id)
+    criterio = nombres.criterios.get(dieta.criterio_prioridad_id or 0)
+    salida = {
+        "id": dieta.id,
+        "version_id": dieta.version_id,
+        "fecha": dieta.fecha.isoformat(),
+        "franja_id": dieta.franja_id,
+        "registro": dieta.registro,
+        "paciente": {
+            "id": paciente.id,
+            "nombre": paciente.nombre,
+            "historia_clinica": paciente.historia_clinica,
+        },
+        "servicio": {"id": dieta.servicio_id, "piso": nombres.servicios[dieta.servicio_id].piso},
+        "seccion": {"id": seccion.id, "codigo": seccion.codigo, "nombre": seccion.nombre},
+        "cama": cama.codigo if cama else None,
+        "dieta": nombres.item(dieta.menu_dieta_id),
+        "sin_dieta": dieta.sin_dieta,
+        "prioridad": {"orden": dieta.prioridad_orden, "criterio": criterio.nombre}
+        if criterio
+        else None,
+        "cambio": dieta.cambio,
+        "dieta_anterior": nombres.item(dieta.dieta_anterior_id),
+        "estado": dieta.estado,
+        "envio_id": dieta.envio_id,
+        "adicionales": [
+            {
+                "id": obs.id,
+                "producto": nombres.item(obs.menu_dieta_id),
+                "cantidad": obs.cantidad,
+                "estado": obs.estado,
+            }
+            for obs in nombres.adicionales[dieta.id]
+        ],
+        "peticiones": nombres.peticiones.get(dieta.id, []),
+        "cancelacion": {
+            "por": dieta.cancelada_por,
+            "en": _iso(dieta.cancelada_en),
+            "motivo": dieta.motivo_cancelacion,
+        }
+        if dieta.estado == "cancelada"
+        else None,
+    }
+    if salud:
+        area = nombres.areas.get(dieta.area_servicio_id)
+        salida |= {
+            "dieta_texto": dieta.dieta_texto,
+            "observaciones": dieta.observaciones,
+            "restricciones": dieta.restricciones,
+            "area_servicio": area.nombre if area else None,
+            "ordenada_en": _iso(dieta.ordenada_en),
+        }
+    return salida
+
+
+def _orden_de_lista(dieta: DietaProgramada, nombres: _Nombres) -> tuple:
+    cama = nombres.camas.get(dieta.cama_id)
+    return (
+        dieta.prioridad_orden is None,
+        dieta.prioridad_orden or 0,
+        cama.codigo if cama else "",
+        dieta.registro,
+    )
+
+
+def programacion_del_dia(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
+    exigir_permiso(usuario, PERMISO_CONSULTAR_DIETAS)
+    version = repositorio.version_activa(db, filtros.fecha, filtros.franja_id)
+    if version is None:
+        return {
+            "version": None,
+            "definitiva": False,
+            "servicios": [],
+        }
+    dietas = repositorio.dietas_para_lista(db, version.id, filtros.servicio_id, filtros.seccion_id)
+    nombres = _Nombres(db, dietas)
+    if filtros.prioritaria is not None:
+        dietas = [d for d in dietas if (d.prioridad_orden is not None) == filtros.prioritaria]
+    if filtros.con_cambios:
+        dietas = [d for d in dietas if d.cambio in ("ingreso", "cambio")]
+    if filtros.con_extras:
+        dietas = [d for d in dietas if nombres.adicionales[d.id] or nombres.peticiones.get(d.id)]
+    salud = ve_datos_de_salud(usuario)
+    por_seccion: dict[int, list[DietaProgramada]] = defaultdict(list)
+    for dieta in dietas:
+        por_seccion[dieta.seccion_id].append(dieta)
+    servicios: dict[int, dict] = {}
+    for seccion_id in sorted(por_seccion, key=lambda s: nombres.secciones[s].codigo):
+        seccion = nombres.secciones[seccion_id]
+        servicio_piso = nombres.servicios[seccion.servicio_id]
+        grupo = servicios.setdefault(
+            servicio_piso.id,
+            {
+                "id": servicio_piso.id,
+                "piso": servicio_piso.piso,
+                "nombre": servicio_piso.nombre,
+                "secciones": [],
+            },
+        )
+        ordenadas = sorted(por_seccion[seccion_id], key=lambda d: _orden_de_lista(d, nombres))
+        grupo["secciones"].append(
+            {
+                "id": seccion.id,
+                "codigo": seccion.codigo,
+                "nombre": seccion.nombre,
+                "dietas": [_dieta_salida(d, nombres, salud) for d in ordenadas],
+            }
+        )
+    return {
+        "version": {
+            "id": version.id,
+            "numero": version.numero,
+            "estado": version.estado,
+            "publicada_en": _iso(version.publicada_en),
+            "vista_por_cocina_en": _iso(version.vista_por_cocina_en),
+        },
+        "definitiva": version.estado == "definitiva",
+        "servicios": sorted(servicios.values(), key=lambda s: s["piso"]),
+    }
+
+
+def listar_dietas(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
+    exigir_permiso(usuario, PERMISO_CONSULTAR_DIETAS)
+    texto = " ".join((filtros.q or "").split()) or None
+    consulta = repositorio.consulta_dietas(
+        filtros.desde,
+        filtros.hasta,
+        filtros.franja_id,
+        filtros.servicio_id,
+        filtros.seccion_id,
+        filtros.estado,
+        filtros.prioritaria,
+        filtros.criterio_prioridad_id,
+        texto,
+    )
+    pagina = paginar(db, consulta, filtros)
+    dietas = list(pagina.elementos)
+    nombres = _Nombres(db, dietas)
+    salud = ve_datos_de_salud(usuario)
+    return {
+        "elementos": [_dieta_salida(d, nombres, salud) for d in dietas],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+def obtener_dieta(db: Session, usuario: UsuarioActual, dieta_id: int) -> dict:
+    exigir_permiso(usuario, PERMISO_CONSULTAR_DIETAS)
+    dieta = db.get(DietaProgramada, dieta_id)
+    if dieta is None:
+        raise NoEncontrado("La dieta no existe.")
+    version = db.get(VersionProgramacion, dieta.version_id)
+    salida = _dieta_salida(dieta, _Nombres(db, [dieta]), ve_datos_de_salud(usuario))
+    salida["version"] = {"id": version.id, "numero": version.numero, "estado": version.estado}
+    return salida
+
+
+def cancelar_dieta(
+    db: Session,
+    usuario: UsuarioActual,
+    dieta_id: int,
+    motivo: str,
+    ahora: datetime | None = None,
+) -> dict:
+    exigir_permiso(usuario, PERMISO_CANCELAR_DIETA)
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    dieta = repositorio.bloquear_dieta(db, dieta_id)
+    if dieta is None:
+        raise NoEncontrado("La dieta no existe.")
+    estado_periodo = parametros.estado_periodo_de_fecha(db, dieta.fecha)
+    if estado_periodo == "aprobado":
+        raise Conflicto("El periodo de esa fecha ya está aprobado.", Codigos.PERIODO_APROBADO)
+    if estado_periodo in ("cerrando", "en_revision"):
+        raise Conflicto("El periodo de esa fecha está en revisión.", Codigos.PERIODO_EN_REVISION)
+    version = repositorio.bloquear_version(db, dieta.version_id)
+    if version.estado != "vigente" or corte_ya_paso(db, dieta.fecha, dieta.franja_id, momento):
+        raise Conflicto(
+            "Ya pasó el corte de esta franja; la dieta ya no se puede cancelar.",
+            Codigos.EDICION_VENCIDA,
+        )
+    if dieta.estado != "programada":
+        codigo = (
+            Codigos.OPERACION_NO_PERMITIDA
+            if dieta.estado
+            in (
+                "cancelada",
+                "reemplazada",
+            )
+            else Codigos.YA_ENVIADO
+        )
+        raise Conflicto(f"La dieta ya está {dieta.estado.replace('_', ' ')}.", codigo)
+    dieta.estado = "cancelada"
+    dieta.cancelada_por = usuario.id
+    dieta.cancelada_en = momento
+    dieta.motivo_cancelacion = motivo
+    canceladas = 0
+    for obs in repositorio.observaciones_de_dietas(db, [dieta.id]):
+        if obs.estado == "programada":
+            obs.estado = "cancelada"
+            canceladas += 1
+    db.flush()
+    auditoria.registrar(
+        db,
+        usuario,
+        "cancelar",
+        tabla="dieta_programada",
+        registro_id=dieta.id,
+        antes={"estado": "programada"},
+        despues={"estado": "cancelada", "motivo": motivo, "adicionales_cancelados": canceladas},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.DIETA_CANCELADA,
+        {
+            "dieta_id": dieta.id,
+            "version_id": dieta.version_id,
+            "fecha": dieta.fecha.isoformat(),
+            "franja_id": dieta.franja_id,
+        },
+    )
+    return obtener_dieta(db, usuario, dieta.id)
+
+
+def _paciente_salida(db: Session, paciente: Paciente) -> dict:
+    ubicacion = ubicacion_actual(db, paciente.id)
+    prioridad = prioridad_para(db, ubicacion.edad, ubicacion.seccion_id)
+    criterios = repositorio.criterios_por_id(db)
+    return {
+        "id": paciente.id,
+        "nombre": paciente.nombre,
+        "historia_clinica": paciente.historia_clinica,
+        "edad": ubicacion.edad,
+        "prioridad": {"orden": prioridad[0], "criterio": criterios[prioridad[1]].nombre}
+        if prioridad
+        else None,
+        "area": ubicacion.area_codigo,
+        "servicio": {"id": ubicacion.servicio_id, "piso": ubicacion.piso},
+        "seccion": {
+            "id": ubicacion.seccion_id,
+            "codigo": ubicacion.seccion_codigo,
+            "nombre": ubicacion.seccion_nombre,
+        },
+        "cama": ubicacion.cama_codigo,
+        "censo_generado_en": _iso(ubicacion.generado_en),
+    }
+
+
+def buscar_pacientes(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
+    exigir_permiso(usuario, PERMISO_BUSCAR_PACIENTES)
+    ids = pacientes_que_coinciden(
+        db,
+        filtros.q or "",
+        servicio_id=filtros.servicio_id,
+        seccion_id=filtros.seccion_id,
+        limite=LIMITE_PACIENTES,
+    )
+    pacientes = repositorio.por_ids(db, Paciente, set(ids))
+    return {"elementos": [_paciente_salida(db, pacientes[i]) for i in ids]}
+
+
+def ficha_paciente(
+    db: Session, usuario: UsuarioActual, paciente_id: int, hoy: date | None = None
+) -> dict:
+    exigir_permiso(usuario, PERMISO_BUSCAR_PACIENTES)
+    paciente = db.get(Paciente, paciente_id)
+    if paciente is None:
+        raise NoEncontrado("El paciente no existe.")
+    ficha = _paciente_salida(db, paciente)
+    dia = hoy or parametros.fecha_hoy()
+    dietas = list(
+        db.scalars(
+            repositorio.consulta_dietas(
+                dia, dia, None, None, None, None, None, None, None, paciente_id=paciente.id
+            )
+        )
+    )
+    nombres = _Nombres(db, dietas)
+    ficha["fecha"] = dia.isoformat()
+    ficha["dietas_de_hoy"] = [
+        _dieta_salida(d, nombres, True)
+        for d in sorted(dietas, key=lambda d: (d.franja_id, d.registro))
+    ]
+    return ficha
+
+
+def consumos_paciente(db: Session, usuario: UsuarioActual, paciente_id: int, filtros: Any) -> dict:
+    exigir_permiso(usuario, PERMISO_BUSCAR_PACIENTES)
+    if db.get(Paciente, paciente_id) is None:
+        raise NoEncontrado("El paciente no existe.")
+    consulta = repositorio.consulta_dietas(
+        filtros.desde,
+        filtros.hasta,
+        filtros.franja_id,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        paciente_id=paciente_id,
+    )
+    pagina = paginar(db, consulta, filtros)
+    dietas = list(pagina.elementos)
+    nombres = _Nombres(db, dietas)
+    proveedor = gancho("proveedor_consumos_peticiones")
+    return {
+        "elementos": [_dieta_salida(d, nombres, True) for d in dietas],
+        "peticiones": proveedor(db, paciente_id, filtros.desde, filtros.hasta, filtros.franja_id)
+        if proveedor
+        else [],
         "total": pagina.total,
         "pagina": pagina.pagina,
         "tamano": pagina.tamano,
