@@ -242,7 +242,7 @@ export function DetalleEditarConvenioPage({
       <SalirSinGuardar hayCambios={hayCambios && editando} />
 
       {errorForm ? (
-        <Aviso tipo="Error" titulo="No se pudo completar la operación" mensaje={errorForm} />
+        <Aviso tipo="Error" titulo="No se pudo completar la operación" detalle={errorForm} />
       ) : null}
 
       {!esNuevo && !estadoConsulta.listo ? (

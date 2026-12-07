@@ -25,7 +25,7 @@ Construir el módulo `convenios` (nivel 3) del backend (consultas, escrituras po
 | T3 | Lector de los dos Excel de Docencia (`convenios/lector.py`) registrado en B2 (`tipo = "convenios"`): filas 1–3 combinadas, encabezados normalizados, documento como texto, fechas especiales por número de día (`test_s02`, `test_s03`), modo `novedades` (`test_s05`) y modo `reemplazar` | Implementado |
 | T4 | Servicios públicos para P7 (`obtener_convenio_mes`, `es_dia_habil`, `buscar_medico_por_documento`, `registrar_proveedor_uso_comidas`), resumen Inicio Docencia (`convenios/resumen.py`) y semillas idempotentes (`sgda/semillas/convenios.py`: 36 festivos Colombia 2026–2027 `test_s07`, 6 especialidades `test_s12`, 5 convenios sintéticos `2026-12`) | Implementado |
 | T5 | Frontend: hooks TanStack Query (`api.js`), estilos solo con tokens (`Convenios.module.css`), `ListaConvenios` compartida (`ConveniosMesPage` en Docencia y `MedicosConveniosPage` en Hotelería), `DetalleEditarConvenioPage` (nuevo/editar con `version`, `motivo`, `SalirSinGuardar` y terminar con `DialogoConfirmacion`), rutas en `RutasSgda.jsx`/`vistas.js`, y pruebas Vitest + MSW + `axe` | Implementado |
-| T6 | Frontend: `CargarExcelConveniosPage`, `CalendarioFestivosPage`, `HistorialConveniosPage` y rutas | Pendiente |
+| T6 | Frontend: `CargarExcelConveniosPage` (sobre `FormularioCarga`/`PanelRevisarCarga` de B2 con sugerencia automática de mes S-04 `deducirMesDesdeNombreArchivo` y alerta `a_terminar` en modo `reemplazar`), `CalendarioFestivosPage` (crear/editar nombre/deshabilitar/reactivar con `motivo` sin `DELETE`, solo `festivos.editar`), `HistorialConveniosPage`, rutas en `vistas.js`/`RutasSgda.jsx` y pruebas Vitest + MSW + `axe` | Implementado |
 
 ## Verificación acumulada
 
@@ -34,8 +34,9 @@ Construir el módulo `convenios` (nivel 3) del backend (consultas, escrituras po
 - **T3:** 15 pruebas en verde contra MySQL 8 (`test_lector_t3.py`: registro en `cargas.servicio`, archivos `.xlsx` sintéticos «Listado del mes» y «Novedad del mes», `test_s02`, `test_s03`, `test_s05`, modo `reemplazar` con `a_terminar` y terminación de ausentes, documento preservando ceros; más `test_main.py`).
 - **T4:** 13 pruebas en verde contra MySQL 8 (`test_servicios_semillas_t4.py`: `test_s07` semillas idempotentes y festivos 2026–2027, `test_s12` especialidades independientes, contrato P7 y `GET /panel` como `cmendez` sin PII; más `test_semillas.py`).
 - **T5:** 6 pruebas Vitest + MSW + `axe` en `convenios.test.jsx` + `sin-valores-sueltos.test.js`, `npm run lint` y `npm run build` en verde.
-- **Linters:** `ruff check`, `ruff format --check`, `gitleaks`, `lint-imports` (14 contratos KEPT, 0 rotos), `alembic heads` (1 cabeza: `e5f8c4d6a032`) y `eslint` en verde.
+- **T6:** 5 pruebas Vitest + MSW + `axe` en `convenios-t6.test.jsx` (incl. `test_s04_deducir_mes_desde_nombre_archivo`, carga en modo `reemplazar`, festivos crear/deshabilitar e historial) + `FormularioCarga.test.jsx` + `sin-valores-sueltos.test.js`, `npm run lint` y `npm run build` en verde.
+- **Linters y arquitectura:** `ruff check`, `ruff format --check`, `gitleaks`, `lint-imports` (14 contratos KEPT, 0 rotos), `alembic heads` (1 cabeza: `e5f8c4d6a032`) y `eslint` en verde.
 
 ## Siguiente acción recomendada
 
-Iniciar **T6 · Frontend: Cargar Excel de convenios, Calendario de festivos e Historial** desde rama `p6/t6-frontend-excel-festivos` sacada de `paquete/p6`.
+Paquete **P6** completo en la rama `paquete/p6`. Revisar y confirmar con supervisión la fusión de `paquete/p6` → `main` para desbloquear P7 (`consumos_medicos`).
