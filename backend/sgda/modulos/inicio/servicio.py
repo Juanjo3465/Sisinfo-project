@@ -10,7 +10,7 @@ import hashlib
 import logging
 from collections import defaultdict
 from collections.abc import Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -92,6 +92,12 @@ def _calcular_etag(marca: datetime, elementos: list[ElementoAviso]) -> str:
     return f'W/"{huella.hexdigest()[:16]}"'
 
 
+def _a_utc(instante: datetime) -> datetime:
+    if instante.tzinfo is None:
+        return instante.replace(tzinfo=UTC)
+    return instante.astimezone(UTC)
+
+
 def obtener_notificaciones(
     db: Session,
     usuario: Any,
@@ -102,13 +108,18 @@ def obtener_notificaciones(
     if rol == "admin_ti":
         raise SinPermiso("Administración TI no recibe notificaciones operativas.")
 
-    desde_efectivo = desde if desde is not None else ahora_utc() - timedelta(hours=24)
+    desde_efectivo = _a_utc(desde) if desde is not None else ahora_utc() - timedelta(hours=24)
     elementos: list[ElementoAviso] = []
 
-    for proveedor in _proveedores_avisos.get(rol or "", []):
-        for item in proveedor(db, usuario, desde_efectivo):
-            aviso = item if isinstance(item, ElementoAviso) else ElementoAviso.model_validate(item)
-            elementos.append(aviso)
+    for indice, proveedor in enumerate(_proveedores_avisos.get(rol or "", [])):
+        try:
+            for item in proveedor(db, usuario, desde_efectivo):
+                aviso = (
+                    item if isinstance(item, ElementoAviso) else ElementoAviso.model_validate(item)
+                )
+                elementos.append(aviso.model_copy(update={"en": _a_utc(aviso.en)}))
+        except Exception:
+            _log.exception("Fallo en proveedor de avisos %s para rol %s", indice, rol)
 
     elementos.sort(key=lambda e: e.en, reverse=True)
     marca = elementos[0].en if elementos else desde_efectivo

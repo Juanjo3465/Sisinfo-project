@@ -150,8 +150,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 
 **Hacer** [LT 10], [ADR 007], [MD 5 `archivo`], [API 5]:
 - Crear `backend/sgda/modulos/archivos/s3.py` (único archivo que importa `boto3`) con `subir_objeto(sha256_hex, flujo, tamano, content_type)`, `obtener_objeto(sha256_hex)` y `eliminar_objeto(sha256_hex)` usando la configuración `S3_*` de `core.config`.
-- Crear `backend/sgda/modulos/archivos/validacion.py`: validar tamaño ≤ 20 MB, detectar tipo real por firma binaria (`xls` OLE2, `xlsx` ZIP+OOXML, `csv` texto delimitado válido sin nulos binarios), calcular SHA-256 en streaming sin cargar archivos enormes sin límite.
-- Crear `backend/sgda/modulos/archivos/repositorio.py` y `servicio.py`: `guardar_archivo(db, *, nombre_original, clase, flujo, subido_por, expira_en=None)` y `obtener_para_descarga(db, archivo_id, usuario)`.
+- Crear `backend/sgda/modulos/archivos/validacion.py`: validar tamaño ≤ 20 MB, detectar tipo real por firma binaria (`xls` OLE2, `xlsx` ZIP+OOXML validado con `openpyxl`, `csv` texto delimitado válido sin nulos binarios en todo el flujo ni cabeceras HTML/XML), calcular SHA-256 en streaming sin cargar archivos enormes sin límite (`SpooledTemporaryFile` con umbral de 4 MB).
+- Crear `backend/sgda/modulos/archivos/repositorio.py`, `modelos.py` (con índices `ix_archivo_sha256` sobre `(sha256)` e `ix_archivo_clase_expira` sobre `(clase, expira_en)`) y `servicio.py`: `guardar_archivo(db, *, nombre_original, clase, flujo, subido_por, expira_en=None)` y `obtener_para_descarga(db, archivo_id, usuario)`.
 - Agregar `xlrd` a `pyproject.toml`/`uv.lock` si D5 fue aprobado, y utilidades de lectura segura de celdas (valor cacheado en fórmulas; error claro si falta valor).
 
 **Aceptación**
@@ -163,7 +163,7 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T2 · Endpoint `GET /archivos/{id}` y gancho de depuración de exportaciones
 
 **Hacer** [API 5], [LT 10], `docs/tareas-pendientes.md` (TP-04):
-- Crear `backend/sgda/modulos/archivos/api.py`: `GET /archivos/{id}` verifica permiso mediante `registrar_verificador_acceso` (D4), devuelve `StreamingResponse` con `Content-Disposition: attachment; filename="..."` saneado y `media_type = archivo.tipo_mime`, y registra `auditoria.registrar(..., accion="descargar")` en bitácora.
+- Crear `backend/sgda/modulos/archivos/api.py`: `GET /archivos/{id}` verifica existencia/vigencia/permiso mediante `registrar_verificador_acceso` (D4) con `verificar_descarga`, abre primero el stream en S3 (`flujo_para_descarga`) para devolver 503 si falta el objeto sin dejar traza falsa, y recién entonces registra `auditoria.registrar(..., accion="descargar")` en bitácora (`registrar_descarga`, cerrando el iterador si falla la BD); entrega `StreamingResponse` con `Content-Disposition: attachment; filename="..."` saneado y `media_type = archivo.tipo_mime`.
 - Implementar y registrar `registrar_gancho_exportaciones` en `core.tareas` para depurar archivos de `clase = 'exportacion'` con `expira_en < ahora_utc()` (borra en S3 y marca/depura tabla según regla de `core.tareas`).
 
 **Aceptación**
@@ -191,10 +191,10 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 
 **Hacer** [API 5], [MD 5], [LT 8]:
 - Crear `backend/sgda/modulos/cargas/repositorio.py`, `esquemas.py` y `api.py`:
-  - `POST /cargas` (`multipart/form-data`, `Idempotency-Key`): valida permiso según `(tipo, subtipo)` (D3), campos requeridos del tipo (`fecha_servicio`, `franja_id`, `mes`, `modo`, `subtipo`, `motivo`), estado del periodo vía gancho D1 (marca `tardia = true` si `en_revision`, rechaza 409 `periodo_aprobado` si `aprobado`), guarda el archivo con `archivos.servicio.guardar_archivo`, crea `carga` (`estado = 'validando'`) + `carga_archivo`, registra en bitácora y encola trabajo `validar_carga`. Responde **202** con `{trabajo, recurso}`.
-- Crear `backend/sgda/modulos/cargas/trabajos.py` con `@manejador("validar_carga")`:
-  - Abre el archivo desde `archivos`, invoca `lector.leer(...)` (tope 5.000 filas), inserta `fila_carga` y `observacion_carga` por lotes con `guardar_punto_control` y `avanzar`, registra `carga_alcance` (secciones), calcula `filas_leidas`, `filas_validas`, `filas_con_error`, `filas_novedad` y deja `estado` en `rechazada`, `por_corregir` o `lista`.
-  - Si falla estructura del archivo o faltan columnas, deja `rechazada` con `mensaje_rechazo` claro [API 5].
+  - `POST /cargas` (`multipart/form-data`, `Idempotency-Key` con huella determinista sobre campos ordenados y SHA-256/nombre/tamaño de cada `UploadFile`): valida permiso según `(tipo, subtipo)` (D3), campos requeridos del tipo (`fecha_servicio`, `franja_id`, `mes`, `modo`, `motivo`), estado del periodo vía gancho D1 (marca `tardia = true` si `en_revision`, rechaza 409 `periodo_aprobado` si `aprobado`), sube el archivo a S3 fuera de la transacción de escritura, crea `carga` (`estado = 'validando'`) + `carga_archivo`, registra en bitácora y encola trabajo `validar_carga`. Responde **202** con `{trabajo, recurso}`.
+- Crear `backend/sgda/modulos/cargas/trabajos.py` con `@manejador("validar_carga", ..., al_fallar=...)`:
+  - Abre el archivo desde `archivos` fuera de la transacción de BD, invoca `lector.leer(...)` (tope 5.000 filas), inserta `fila_carga` y `observacion_carga` por lotes con `guardar_punto_control` y `avanzar`, registra `carga_alcance` (secciones), calcula `filas_leidas`, `filas_validas`, `filas_con_error`, `filas_novedad` y deja `estado` en `rechazada`, `por_corregir` o `lista`.
+  - Si falla estructura del archivo, faltan columnas o falta valor cacheado en fórmula, deja `rechazada` con `mensaje_rechazo` claro [API 5]. Si el trabajo agota reintentos (`fallido`), el callback `al_fallar` pasa `validando` → `rechazada` y registra en `bitacora` (en `aplicar_carga`, pasa `aplicando` → `lista` + `bitacora`).
 
 **Aceptación**
 - Pruebas contra MySQL + MinIO con un `LectorFalso` en pruebas: archivo válido → `lista`; archivo con observaciones → `por_corregir`; archivo roto o > 5.000 filas → `rechazada`; idempotencia con misma `Idempotency-Key` no duplica carga; usuario sin permiso → 403.
@@ -204,10 +204,10 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T5 · Consultas de cargas: `GET /cargas`, `GET /cargas/{id}` y `GET /cargas/{id}/observaciones`
 
 **Hacer** [API 5], [API 1.5], [API 16], [LT 9.4]:
-- `GET /cargas`: paginado con lista blanca de filtros (`tipo`, `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q`), rango de fechas con tope, alcance por rol (`hoteleria` ve todas; `nutricion`, `docencia`, `contratista` solo las de sus tipos).
+- `GET /cargas`: paginado con lista blanca de filtros (`tipo`, `tipos` separado por comas para `ArchivosCargadosPage` en «Todas», `estado`, `periodo_id`, `fecha_servicio`, `franja_id`, `tardia`, `desde`, `hasta`, `q`), rango de fechas con tope, alcance por rol (`hoteleria` ve todas; `nutricion`, `docencia`, `contratista` solo las de sus tipos).
 - `GET /cargas/{id}`: devuelve la estructura de [API 5] (archivo, secciones de `carga_alcance`, usuario, periodo, contadores y `resumen` del lector).
 - `GET /cargas/{id}/observaciones`: filtros `tipo`, `estado`, paginado; solo rol del tipo o `hoteleria`.
-- Verificar con `EXPLAIN` las consultas sobre los índices `(tipo, cargada_en)`, `(fecha_servicio, franja_id, estado)`, `(periodo_id, estado)` y `(carga_id, estado, id)`.
+- Verificar con `EXPLAIN` las consultas sobre los índices `(tipo, cargada_en)`, `ix_carga_cargada_en_id` `(cargada_en, id)`, `(fecha_servicio, franja_id, estado)`, `(periodo_id, estado)` y `(carga_id, estado, id)`.
 
 **Aceptación**
 - Pruebas de filtros válidos, filtro desconocido → 400 `filtro_no_permitido`, aislamiento por rol → 403/404, y salida `EXPLAIN` documentada en el PR.
@@ -217,8 +217,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T6 · Revisión de carga: corregir observaciones, aceptar sugerencias y descartar
 
 **Hacer** [API 5], [MD 5]:
-- `PATCH /cargas/{id}/observaciones/{observacion_id}`: valida permiso del rol de la carga y que la carga esté en `por_corregir` o `lista` (409 si ya fue `aplicada`/`publicada`/`descartada`); guarda `correccion`, `nota`, `guardar_equivalencia`, `corregida_por`, `corregida_en`, estado `corregida` o `aceptada`; si `guardar_equivalencia=True`, invoca el gancho del lector (D2); actualiza `fila_carga.estado` y contadores de `carga`, pasando la carga a `lista` cuando ya no quedan observaciones `por_corregir` bloqueantes.
-- `POST /cargas/{id}/sugerencias` (`Idempotency-Key`): acepta todas las observaciones pendientes que tengan `sugerencia` no vacía en una sola transacción y recalcula contadores/estado.
+- `PATCH /cargas/{id}/observaciones/{observacion_id}`: valida permiso del rol de la carga y que la carga esté en `por_corregir` o `lista` (409 si ya fue `aplicada`/`publicada`/`descartada`); guarda `correccion`, `nota`, `guardar_equivalencia`, `corregida_por`, `corregida_en`, estado `corregida` o `aceptada`; si `guardar_equivalencia=True`, invoca el gancho del lector (D2); actualiza `fila_carga.estado` (`descartada` si tiene observación aceptada sin corrección o de `TIPOS_SOLO_ACEPTAR`, `corregida` en caso contrario) y contadores de `carga` (`filas_validas` solo suma `valida + corregida`), pasando la carga a `lista` cuando ya no quedan observaciones `por_corregir` bloqueantes.
+- `POST /cargas/{id}/sugerencias` (`Idempotency-Key`): acepta todas las observaciones pendientes que tengan `sugerencia` no vacía (excluyendo `TIPOS_SOLO_ACEPTAR`) en una sola transacción y recalcula contadores/estado.
 - `POST /cargas/{id}/descartar` (`Idempotency-Key`): solo `nutricion` sobre `dinamica_*` o `censo_*` que no estén `publicada`; verifica corte vía gancho D1 (409 `corte_pasado`), bloquea `carga` con `FOR UPDATE`, deja `descartada` con `descartada_por` y `descartada_en`, y registra en bitácora.
 
 **Aceptación**
@@ -229,8 +229,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 ### T7 · Aplicar carga (`POST /cargas/{id}/aplicar`), eventos y pruebas de concurrencia
 
 **Hacer** [API 5], [API 17], [LT 7.4], [LT 8]:
-- `POST /cargas/{id}/aplicar` (`Idempotency-Key`): aplica a `convenios`, `biometrico`, `contingencia`. Bloquea `carga` con `FOR UPDATE`; si `estado != 'lista'` → 409 `observaciones_abiertas`; si ya está `aplicando` → 409 `tarea_en_curso`. Pasa a `aplicando`, encola trabajo `aplicar_carga` y responde **202**.
-- En `trabajos.py`, `@manejador("aplicar_carga")`: recorre `fila_carga` válidas/corregidas por lotes con punto de control llamando a `lector.aplicar(db, fila_carga)`, marca filas como `incluida` y al final pasa `carga.estado` a `incluida`, publicando `carga_aplicada` (y `datos_tardios_incluidos` si `carga.tardia` y periodo `en_revision`) en la misma transacción.
+- `POST /cargas/{id}/aplicar` (`Idempotency-Key`): aplica a `convenios`, `biometrico`, `contingencia`. Bloquea `carga` con `FOR UPDATE`; devuelve 409 diferenciado según estado: `tarea_en_curso` si `aplicando`, `observaciones_abiertas` si `por_corregir`, `cambio_concurrente` si está en otro estado (`incluida`, `rechazada`, `descartada`, `validando`), y `periodo_aprobado` si el periodo ya fue aprobado. Pasa a `aplicando`, encola trabajo `aplicar_carga` y responde **202**.
+- En `trabajos.py`, `@manejador("aplicar_carga")`: recorre `fila_carga` válidas/corregidas por lotes con punto de control llamando a `lector.aplicar(db, fila_carga)`, marca filas como `incluida` y al final pasa `carga.estado` a `incluida`, publicando `carga_aplicada` (y `datos_tardios_incluidos` si `carga.tardia` y el periodo sigue `en_revision` según su resolutor/verificador) en la misma transacción.
 - Exponer en `cargas/servicio.py` las funciones públicas de la sección 6 (`marcar_publicadas`, `hay_cargas_aplicando`, `listar_filas_validas`).
 - Pruebas de concurrencia (dos procesos/hilos lanzando `POST /cargas/{id}/aplicar` a la vez: uno responde 202 y el otro 409).
 
@@ -244,8 +244,8 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 **Hacer** en `frontend/src/features/cargas/` [LT 4.1–4.3], [PROTO `b2/`]:
 - Hooks de TanStack Query en `api.js`: `useCargas`, `useCarga`, `useObservacionesCarga`, `useSubirCarga`, `useCorregirObservacion`, `useAceptarSugerencias`, `useDescartarCarga`, `useAplicarCarga`, `descargarArchivo`.
 - Componentes reutilizables para todos los roles que cargan archivos:
-  - `FormularioCarga`: `ZonaCarga` (validación cliente de extensión y 20 MB), campos dinámicos según `tipo`, `RielPasos`, seguimiento del trabajo 202 con `useTrabajo`.
-  - `PanelRevisarCarga`: resumen de contadores, pestañas/filtros de observaciones, `PanelDeslizante` «Corregir fila» (incluye checkbox «Guardar equivalencia» cuando `tipo === 'dieta_no_reconocida'`), diálogo «Aceptar sugerencias», «Descartar carga» y «Aplicar carga» con `DialogoConfirmacion`.
+  - `FormularioCarga`: `ZonaCarga` (validación cliente de extensión y 20 MB), campos dinámicos según `tipo` (reiniciando estado al cambiar `tipo`), `RielPasos`, seguimiento del trabajo 202 con `useTrabajo` (mostrando `ultimo_error` si falla).
+  - `PanelRevisarCarga`: resumen de contadores, pestañas/filtros de observaciones, `PanelDeslizante` «Corregir fila» (incluye checkbox «Guardar equivalencia» cuando `tipo === 'dieta_no_reconocida'`), diálogo «Aceptar sugerencias», «Descartar carga» y «Aplicar carga» con `DialogoConfirmacion` (con `Idempotency-Key` fija por decisión, conteo `filas_validas + filas_novedad` y aviso/notificación de error si `aplicar_carga` termina en `fallido`).
 
 **Aceptación**
 - Pruebas con Vitest + Testing Library + MSW cubriendo subida 202 → progreso → `por_corregir`, corrección de fila → `lista`, aplicar 202 → `incluida`, archivo inválido y error 409.
@@ -257,7 +257,11 @@ Llévalas a quien supervisa. Cada una trae una propuesta por defecto para agiliz
 **Hacer** siguiendo cada ficha de `docs/prototipo/b2/` y sus nodos de Figma:
 - `CargarArchivosPage` (`cargar-archivos.md`), `RevisarCargaPage` (`revisar-carga.md`), `ArchivosCargadosPage` (`archivos-cargados.md`), `HistorialCargasPage` (`historial-cargas.md`).
 - Envoltorios de ruta para `cargar-biometrico.md` y `cargar-contingencia.md` usando `FormularioCarga` (listos para que P7 y P8 solo conecten sus lectores en backend).
-- Registrar las rutas en `src/rutas/` con `<ConPermiso>` según el rol.
+- Registrar las rutas en `src/rutas/rutasPorRol.js` con `permiso` explícito por ruta:
+  - `programacion.cargar`: `/nutricion/cargas/nueva`
+  - `cargas.biometrico`: `/hoteleria/archivos/biometrico`
+  - `cargas.contingencia_hoteleria`: `/hoteleria/archivos/contingencia`
+  - `cargas.consultar`: `/nutricion/historiales/cargas`, `/nutricion/cargas/:id`, `/hoteleria/archivos`, `/hoteleria/cargas/:id`, `/hoteleria/historiales/cargas`, `/docencia/historiales/cargas` y `/docencia/cargas/:id`
 
 **Aceptación**
 - Pantallas probadas en escritorio (1440 px) y móvil (390 px), sin errores de `axe`, estados cargando/vacío/error/sin permiso/carga tardía cubiertos, `npm run lint`, `npm test` y `npm run build` en verde.
@@ -275,7 +279,8 @@ Revisar contra el catálogo sembrado en B1 §5 (`sgda/semillas/acceso.py`). Si f
 | `cargas.biometrico` | `hoteleria` | No | `POST /cargas` (`biometrico`), revisar, aplicar |
 | `cargas.contingencia_envios` | `contratista` | No | `POST /cargas` (`contingencia` `pc02`), revisar, aplicar |
 | `cargas.contingencia_hoteleria` | `hoteleria` | No | `POST /cargas` (`contingencia` `pc01`, `pc03`), revisar, aplicar |
-| `cargas.consultar` *(verificar si se añade)* | `nutricion`, `docencia`, `hoteleria`, `contratista` | No | Lectura de `GET /cargas`, `GET /cargas/{id}` y `GET /archivos/{id}` acotada al alcance del rol |
+| `cargas.consultar` | `nutricion`, `docencia`, `hoteleria`, `contratista` | No | Lectura de `GET /cargas`, `GET /cargas/{id}` y `GET /archivos/{id}` acotada al alcance del rol |
+| `cargas.consultar_todas` | `hoteleria` | No | Lectura global de cargas de todos los tipos y descarga de sus archivos (`clase="carga"`) |
 
 ---
 
@@ -287,7 +292,7 @@ Cambiar cualquiera de estas firmas es un cambio de contrato: se avisa al equipo 
 |---|---|---|
 | `archivos.servicio` | `guardar_archivo`, `abrir_archivo`, `registrar_verificador_acceso` | Subir/leer objetos S3 desde `cargas` y `reportes` (P11) |
 | `cargas.dominio` | `Lector`, `FilaLeida`, `ObservacionDetectada` | Interfaz que implementan P3, P6, P7 y P8 |
-| `cargas.servicio` | `registrar_lector`, `registrar_verificador_periodo`, `registrar_verificador_corte` | Registro desacoplado de lectores y reglas de periodo/corte |
+| `cargas.servicio` | `registrar_lector`, `registrar_verificador_periodo`, `registrar_verificador_corte`, `registrar_resolutor` | Registro desacoplado de lectores, reglas de periodo/corte y resolutores de nombres (`periodo`, `franja`, `seccion`) |
 | `cargas.servicio` | `marcar_publicadas`, `hay_cargas_aplicando`, `listar_filas_validas` | Integración con P3 (`programacion`) y P9 (`cierre`) |
 | `frontend/src/features/cargas/` | `FormularioCarga`, `PanelRevisarCarga`, hooks de `api.js` | Reutilización en vistas de carga de P3, P6, P7 y P8 |
 

@@ -273,7 +273,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 | Módulo | Función o pieza | Para qué |
 |---|---|---|
-| `programacion.servicio` | `obtener_version_definitiva`, `obtener_dieta_para_peticion`, `reemplazar_dieta_por_peticion` | Integración síncrona con P4 (`peticiones`) en la misma transacción |
+| `programacion.servicio` | `ubicacion_actual`, `prioridad_de`, `pacientes_que_coinciden`, `obtener_version_definitiva`, `obtener_dieta_para_peticion`, `reemplazar_dieta_por_peticion` | Integración síncrona con P4 (`peticiones`) en la misma transacción y filtro `q` |
 | `programacion.servicio` | `marcar_enviadas`, `marcar_entrega` | Integración síncrona con P5 (`envios`) en la misma transacción |
 | `programacion.servicio` | `crear_dieta_contingencia` | Integración con P8 (contingencia `pc01`) |
 | `programacion.servicio` | `registrar_enriquecedor_peticiones`, `registrar_enriquecedor_envios`, `registrar_proveedor_consumos_peticiones` | Enriquecimiento desacoplado de consultas sin violar niveles (D1–D2) |

@@ -298,3 +298,40 @@ def test_muestra_contar_se_registra_solo_en_pruebas(monkeypatch):
     monkeypatch.setattr("sgda.core.config.ajustes", SimpleNamespace(entorno="pruebas"))
     trabajos.registrar_muestra()
     assert "muestra_contar" in trabajos._manejadores
+
+
+def test_al_fallar_solo_se_invoca_al_agotar_reintentos(entorno, monkeypatch):
+    monkeypatch.setattr(trabajos, "_manejadores", {})
+    llamadas = []
+
+    def _cuando_falla(db, trabajo, error):
+        llamadas.append((trabajo.id, error))
+        raise RuntimeError("error en callback no debe tumbar al worker")
+
+    @trabajos.manejador("falla_con_callback", al_fallar=_cuando_falla)
+    def _falla(db, trabajo, yo):
+        raise RuntimeError("fallo técnico")
+
+    ahora = ahora_utc().replace(tzinfo=None)
+    with entorno() as db:
+        trabajo = Trabajo(
+            tipo="falla_con_callback",
+            datos={},
+            estado="pendiente",
+            intentos=0,
+            max_intentos=2,
+            disponible_desde=ahora,
+            creado_en=ahora,
+        )
+        db.add(trabajo)
+        db.commit()
+        trabajo_id = trabajo.id
+
+    trabajos.procesar_uno("w", ahora=ahora_utc())
+    assert llamadas == []
+    assert _estado(entorno, trabajo_id).estado == "pendiente"
+
+    trabajos.procesar_uno("w", ahora=ahora_utc() + timedelta(minutes=10))
+    assert len(llamadas) == 1
+    assert llamadas[0][0] == trabajo_id
+    assert _estado(entorno, trabajo_id).estado == "fallido"

@@ -11,6 +11,7 @@ from collections.abc import Iterable
 from datetime import timedelta
 from types import SimpleNamespace
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sgda.core import bitacora, eventos
@@ -1023,3 +1024,27 @@ def datos_me(usuario: UsuarioActual) -> dict:
 
 # `acceso` registra su resolutor en `core.seguridad` al importarse (regla 4).
 registrar_resolutor_sesion(resolver_sesion)
+
+
+def nombres_de_usuarios(db: Session, ids: Iterable[int]) -> dict[int, str]:
+    """Nombre completo de cada usuario, por id, para mostrar «quién» en listas de otros
+    módulos. Los ids que no existen no aparecen."""
+    ids = set(ids)
+    if not ids:
+        return {}
+    filas = db.execute(select(Usuario.id, Usuario.nombre_completo).where(Usuario.id.in_(ids))).all()
+    return {fila[0]: fila[1] for fila in filas}
+
+
+def ids_de_usuarios_por_nombre(db: Session, prefijo: str, limite: int = 200) -> list[int]:
+    """Ids de usuarios cuyo nombre completo empieza por `prefijo` (para el filtro `q` de
+    listas de otros módulos)."""
+    patron = prefijo.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    return list(
+        db.scalars(
+            select(Usuario.id)
+            .where(Usuario.nombre_completo.like(patron, escape="\\"))
+            .order_by(Usuario.id)
+            .limit(limite)
+        )
+    )

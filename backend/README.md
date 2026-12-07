@@ -92,12 +92,29 @@ def registrar(db, usuario, datos):
 - Listas: `core.paginacion` (`FiltrosBase`, `RangoFechas`, `paginar`). Bloqueos de estado:
   `core.concurrencia.bloquear` [LT §7.4].
 - Eventos: `eventos.publicar(db, Evento.X, {...})` y `@eventos.al("x")` [LT §6].
-- Trabajos: `trabajos.encolar/manejador/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8].
+- Trabajos: `trabajos.encolar/manejador(..., al_fallar=...)/avanzar/guardar_punto_control/respuesta_aceptada` [LT §8]. El callback opcional `al_fallar` se ejecuta solo cuando un trabajo agota reintentos y pasa a `fallido` (p. ej. `cargas` revierte `validando` → `rechazada` y `aplicando` → `lista` con registro en `bitacora`).
 - Tareas del trabajador: `@tareas.programada("nombre")` [LT §7.5]. Parámetros:
   `configuracion.valor(db, clave)` (única fuente, sin caché) [LT §13.6].
-- Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local`. Excel/CSV seguros:
+- Fechas/zonas: `tiempo.ahora_utc/fecha_local/a_local/a_iso_utc` (`a_iso_utc` serializa instantes UTC con sufijo `Z`). Excel/CSV seguros:
   `exportacion.escribir_texto/valor_csv/libro_desde_filas` [LT §11.4].
 - Bitácora: `auditoria.servicio.registrar(db, usuario, accion, tabla, registro_id, antes, despues)`.
+
+### Piezas de B2 (archivos y cargas; guía B2 §6)
+
+- Archivos: `archivos.servicio.guardar_archivo/abrir_archivo/registrar_verificador_acceso`. El
+  almacén es un protocolo (`archivos.almacenamiento`, [ADR 014](../docs/adr/014-almacen-detras-de-un-protocolo.md));
+  `archivos.manejadores` registra el adaptador S3.
+- Lectores: cada fuente implementa `cargas.dominio.Lector` (`tipo`, `subtipos`, `campos_requeridos`,
+  `permiso_cargar`, `validar_campos`, `leer`, `validar`, `aplicar`, `resumen`) y lo registra con
+  `cargas.servicio.registrar_lector`. Para guardar equivalencias de dietas (D2) implementa además
+  `al_corregir_observacion` (`LectorConCorreccion`). `aplicar` recibe `FilaParaAplicar` con
+  `correcciones` (`{campo: valor}`) y `ContextoCarga.campos` (`mes`, `modo`…).
+- Ganchos: `registrar_verificador_periodo` (`parametros`), `registrar_verificador_corte`
+  (`programacion`), `registrar_resolutor(clase, fn)` (mostrar el nombre de un periodo, franja o sección sin leer sus tablas).
+- Para `programacion` y `cierre`: `cargas.servicio.marcar_publicadas(db, usuario, carga_ids)`,
+  `hay_cargas_aplicando(db, periodo_id=None)`, `listar_filas_validas(db, carga_id, despues_de_id, limite)`.
+- Un archivo `trabajos.py` de un módulo no se importa solo: el módulo lo importa desde su
+  `manejadores.py` (el trabajador y la web solo cargan `manejadores`, `lector`, `resumen`, `tareas`).
 
 ## 3. Prohibido (rompe la build o la revisión)
 
@@ -118,11 +135,12 @@ def registrar(db, usuario, datos):
 - **Manejadores de eventos idempotentes**: un evento puede llegar dos veces; no puede duplicar efecto [LT §6].
 - **`Annotated[Filtros, Query()]`** en las listas: sin eso, `extra="forbid"` no aplica a los
   parámetros de consulta y un filtro inválido no da 400.
+- **Contratos y reglas de B2 (`archivos` / `cargas`)**: `cargas.consultar_todas` da lectura global (Hotelería); `cargas.servicio.registrar_resolutor` resuelve nombres de `periodo`, `franja` y `seccion`; el índice `ix_carga_cargada_en_id` cubre el listado general por `(cargada_en, id)`; y al aceptar observaciones de `TIPOS_SOLO_ACEPTAR` (sin corrección), `fila_carga.estado` pasa a `'descartada'` (no cuenta en `filas_validas`).
 
 ## 5. Cómo probar
 
 - Contra **MySQL 8 en Docker**, nunca SQLite [LT §13.2]. Fixtures de `pruebas/conftest.py`:
-  `fabrica_sesion_pruebas` (sesión) y `esquema_creable` (70 tablas, limpio por prueba). La sesión
+  `fabrica_sesion_pruebas` (sesión), `esquema_creable` (70 tablas, limpio por prueba) y `sesion_de(cliente, usuario)` (crea sesión directa en BD, coloca cookies y devuelve el token CSRF). La sesión
   propia de core (idempotencia, eventos, trabajos, resolutor) se apunta a la de pruebas con
   `monkeypatch.setattr("sgda.core.<mod>.FabricaSesion", fabrica_sesion_pruebas)`.
 - **Reloj simulado**: pasa `ahora=` a las funciones que lo aceptan (`eventos`, `trabajos`, `tareas`);

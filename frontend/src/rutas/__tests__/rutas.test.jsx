@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router';
+import { useLocation } from 'react-router';
 import { http, HttpResponse } from 'msw';
 import { servidor } from '../../pruebas/servidor.js';
+import { renderizarConRouter } from '../../pruebas/renderizarConRouter.jsx';
 import { USUARIOS_SEMILLA } from '../../pruebas/manejadores.js';
 import { ConPermiso } from '../../api/sesion.jsx';
 import { RutasSgda } from '../RutasSgda.jsx';
@@ -15,14 +16,12 @@ function VisorRuta() {
 }
 
 function renderizarConRuta(rutaInicial) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
-    <QueryClientProvider client={qc}>
-      <MemoryRouter initialEntries={[rutaInicial]}>
-        <RutasSgda />
-        <VisorRuta />
-      </MemoryRouter>
-    </QueryClientProvider>
+  return renderizarConRouter(
+    <>
+      <RutasSgda />
+      <VisorRuta />
+    </>,
+    { rutaInicial }
   );
 }
 
@@ -153,5 +152,26 @@ describe('Sesión, permisos y rutas por rol (T8)', () => {
       expect(screen.getByRole('heading', { name: 'Ingreso al SGDA' })).toBeInTheDocument()
     );
     expect(logoutLlamado).toHaveBeenCalledTimes(1);
+  });
+
+  it('rutas públicas (/recuperar-contrasena y /restablecer-contrasena) no redirigen a /ingreso si /auth/me da 401', async () => {
+    servidor.use(
+      http.get('/api/v1/auth/me', () =>
+        HttpResponse.json({ error: { codigo: 'sin_sesion', mensaje: 'Sin sesión' } }, { status: 401 })
+      )
+    );
+
+    const { unmount } = renderizarConRuta('/recuperar-contrasena');
+    expect(
+      await screen.findByRole('heading', { name: 'Recuperar contraseña' })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('ruta-actual').textContent).toBe('/recuperar-contrasena');
+    unmount();
+
+    renderizarConRuta('/restablecer-contrasena?token=abc');
+    expect(
+      await screen.findByRole('heading', { name: 'Crear nueva contraseña' })
+    ).toBeInTheDocument();
+    expect(screen.getByTestId('ruta-actual').textContent).toBe('/restablecer-contrasena?token=abc');
   });
 });

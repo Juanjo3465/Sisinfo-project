@@ -2,7 +2,7 @@ const CLAVE_PREFERENCIAS = 'sgda_preferencias_v1';
 
 const VALORES_POR_DEFECTO = {
   tema: 'claro',
-  tamanoPagina: 25,
+  tamanoPagina: 50,
   filtrosPorVista: {},
 };
 
