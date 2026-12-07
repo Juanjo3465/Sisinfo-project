@@ -162,7 +162,20 @@ def test_adicional_con_costo_unico_y_nada_via_oral(cliente, fabrica_sesion_prueb
 
 def test_s06_menu_medico_vegetariano(cliente, fabrica_sesion_pruebas):
     # S-06: existe el menú vegetariano de médicos, configurable.
-    _, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    contrato_id, _ = _contrato_con_franja(fabrica_sesion_pruebas)
+    with fabrica_sesion_pruebas() as db:
+        franja_med = Franja(
+            contrato_id=contrato_id,
+            tipo="normal",
+            nombre="Almuerzo médicos",
+            orden=1,
+            aplica_a="medicos",
+            activa=True,
+            version=1,
+        )
+        db.add(franja_med)
+        db.commit()
+        franja_id = franja_med.id
     csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
     r = cliente.post(
         "/menus-dietas",

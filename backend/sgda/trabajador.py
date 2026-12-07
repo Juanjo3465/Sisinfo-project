@@ -90,6 +90,26 @@ def registrar_manejadores() -> None:
                 continue  # el submódulo no existe aún: se salta
             importlib.import_module(nombre)  # existe: si falla el import, que reviente
     trabajos.registrar_muestra()
+    _conectar_verificador_periodo()
+
+
+def _conectar_verificador_periodo() -> None:
+    if (
+        importlib.util.find_spec("sgda.modulos.cargas.servicio") is None
+        or importlib.util.find_spec("sgda.modulos.parametros.servicio") is None
+    ):
+        return
+    from sgda.modulos.cargas import servicio as cargas_servicio
+    from sgda.modulos.parametros import servicio as parametros_servicio
+
+    def _verificador(db, fecha):
+        p = parametros_servicio.periodo_de_fecha(db, fecha)
+        return None if p is None else cargas_servicio.PeriodoInfo(id=p.id, estado=p.estado)
+
+    try:
+        cargas_servicio.registrar_verificador_periodo(_verificador)
+    except ValueError:
+        pass
 
 
 # --- Latido en hilo aparte [LT 8.4] ---------------------------------------------

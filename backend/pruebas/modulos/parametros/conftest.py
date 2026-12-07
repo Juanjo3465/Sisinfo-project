@@ -79,7 +79,15 @@ def app_parametros(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             alcance="-",
             pantalla_inicio="/docencia/convenios",
         )
-        db.add_all([r_hot, r_nut, r_doc])
+        r_con = Rol(
+            codigo="contratista",
+            nombre="Contratista",
+            es_lider=False,
+            descripcion="-",
+            alcance="-",
+            pantalla_inicio="/contratista/inicio",
+        )
+        db.add_all([r_hot, r_nut, r_doc, r_con])
         db.flush()
         r_hot_lider = Rol(
             codigo="hoteleria_lider",
@@ -132,6 +140,7 @@ def app_parametros(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             "nutricion": r_nut.id,
             "nutricion_lider": r_nut_lider.id,
             "docencia": r_doc.id,
+            "contratista": r_con.id,
         }
         for i, (nombre_rol, rol_id) in enumerate(usuarios.items(), start=1):
             db.add(

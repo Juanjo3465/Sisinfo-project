@@ -327,9 +327,26 @@ def test_historial_reglas_403_y_get_franjas_campos_completos(cliente, fabrica_se
             .first()
             .id
         )
-    iniciar_sesion(cliente, fabrica_sesion_pruebas, "contratista")
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "docencia")
     assert cliente.get(f"/franjas/{franja_id}/reglas").status_code == 403
     assert cliente.get("/franjas?incluir_inactivas=true").status_code == 403
+
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    assert (
+        cliente.post(
+            "/franjas",
+            json={
+                "nombre": "Merienda",
+                "aplica_a": "pacientes",
+                "desde": "21:00",
+                "hasta": "21:30",
+                "vigente_desde": "2026-12-01",
+                "motivo": "Generar intermedias",
+            },
+            headers={"X-CSRF-Token": csrf, **_idem()},
+        ).status_code
+        == 201
+    )
 
     iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria")
     r = cliente.get("/franjas?fecha=2026-12-15")
@@ -542,6 +559,19 @@ def test_patch_franja_y_duplicados_horarios_reglas(cliente, fabrica_sesion_prueb
             .first()
             .id
         )
+    assert (
+        cliente.post(
+            f"/franjas/{desayuno_id}/reglas",
+            json={
+                "antelacion_corte_min": 40,
+                "ventana_dietas_min": 20,
+                "vigente_desde": "2026-12-01",
+                "motivo": "x",
+            },
+            headers={"X-CSRF-Token": csrf_nut, **_idem()},
+        ).status_code
+        == 201
+    )
     r_dup_r = cliente.post(
         f"/franjas/{desayuno_id}/reglas",
         json={

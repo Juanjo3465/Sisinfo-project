@@ -151,3 +151,73 @@ def test_semillas_catalogo_cambio_periodo_y_no_restaura_ediciones(
     r = cliente.get("/menus-dietas")
     assert r.status_code == 200
     assert r.json()["total"] >= 10
+
+
+def test_e2e_gancho_cargas_rechaza_periodo_aprobado(sembrar_todo, fabrica_sesion_pruebas):
+    """Tras sembrar `todo` y conectar el verificador en main/trabajador, una carga de
+    B2 con fecha en un periodo aprobado de P2 responde 409 `periodo_aprobado`."""
+    from dataclasses import dataclass
+    from io import BytesIO
+
+    from sgda.core.errores import Conflicto
+    from sgda.core.seguridad import UsuarioActual
+    from sgda.main import _conectar_verificador_periodo
+    from sgda.modulos.cargas import servicio as cargas_servicio
+    from sgda.modulos.parametros import servicio as parametros_servicio
+
+    sembrar_todo()
+    _conectar_verificador_periodo()
+
+    with fabrica_sesion_pruebas() as db:
+        periodo = db.execute(select(Periodo)).scalar_one()
+        fecha_prueba = periodo.desde
+        periodo_id = periodo.id
+        parametros_servicio.cambiar_estado_periodo(db, periodo_id, "abierto", "cerrando")
+        parametros_servicio.cambiar_estado_periodo(db, periodo_id, "cerrando", "en_revision")
+        parametros_servicio.cambiar_estado_periodo(db, periodo_id, "en_revision", "aprobado")
+        db.commit()
+
+        info = cargas_servicio.periodo_de(db, fecha_prueba)
+        assert info is not None
+        assert info.id == periodo_id
+        assert info.estado == "aprobado"
+
+    @dataclass
+    class _LectorPrueba:
+        tipo: str = "censo"
+        subtipos: tuple[str, ...] = ()
+        campos_requeridos: tuple[str, ...] = ("fecha_servicio",)
+        campos_opcionales: tuple[str, ...] = ()
+
+        def permiso_cargar(self, subtipo=None) -> str:
+            return "cargas.cargar"
+
+        def validar_campos(self, db, campos) -> dict:
+            return {}
+
+    cargas_servicio._lectores.setdefault("censo", _LectorPrueba())
+    usuario = UsuarioActual(
+        id=1,
+        usuario="docencia",
+        nombre="Docencia",
+        rol="docencia",
+        rol_base="docencia",
+        es_lider=False,
+        permisos=frozenset({"cargas.cargar"}),
+        sesion_id=1,
+    )
+    with fabrica_sesion_pruebas() as db:
+        try:
+            cargas_servicio.crear_carga(
+                db,
+                usuario,
+                tipo="censo",
+                subtipo=None,
+                campos_crudos={"fecha_servicio": fecha_prueba.isoformat()},
+                flujo=BytesIO(b"contenido"),
+                nombre_archivo="censo.xlsx",
+            )
+            raise AssertionError("debió rechazar con 409 periodo_aprobado")
+        except Conflicto as e:
+            assert e.http == 409
+            assert e.codigo == "periodo_aprobado"

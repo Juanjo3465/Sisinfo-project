@@ -37,6 +37,7 @@ Construir el módulo `parametros` del backend sobre la base de B1 (contratos y s
 
 ## Verificación
 
-- Backend: 65 pruebas en verde contra MySQL 8; `ruff` e `import-linter` (14 contratos KEPT, 0 rotos) limpios.
+- Backend: 103 pruebas en verde contra MySQL 8 (incluyendo concurrencia y E2E con `cargas`); `ruff` e `import-linter` (14 contratos KEPT, 0 rotos) limpios.
+- Frontend: 10 pruebas en `parametros.test.jsx` (MSW + `axe`) y 3 en `formato.test.js` en verde; `eslint` y `vite build` limpios.
 - Frontend: `npm run build`, `eslint` y `prettier` en verde; Vitest de `parametros` en verde (6 casos con MSW y auditoría `axe`): catálogo con precios, ocultamiento de acciones sin permiso, previsualización del incremento, `409 periodo_aprobado` al aplicar, y separación S-27 en reglas de franjas.
 - Nota: la prueba `src/__tests__/a11y/accesibilidad.test.jsx` (de P1, atajos y preferencias) falla por `localStorage` no disponible en el entorno de Node sin `--localstorage-file`; es preexistente e independiente de P2.
