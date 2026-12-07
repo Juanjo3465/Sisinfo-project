@@ -160,4 +160,104 @@ describe('P6 T5 · Convenios del mes, Médicos y convenios y Detalle/Edición', 
     await usuario.click(screen.getByRole('button', { name: 'Guardar convenio' }));
     expect(await screen.findByText('Convenio creado')).toBeInTheDocument();
   });
+
+  it('muestra err.message en 409 periodo_aprobado y reutiliza claveIdempotencia al reintentar', async () => {
+    const usuario = userEvent.setup();
+    const clavesRecibidas = [];
+
+    configurarUsuario(DOCENCIA_LIDER);
+    servidor.use(
+      http.post('/api/v1/convenios', ({ request }) => {
+        clavesRecibidas.push(request.headers.get('Idempotency-Key'));
+        return HttpResponse.json(
+          {
+            error: {
+              codigo: 'periodo_aprobado',
+              mensaje: 'El periodo de junio 2026 ya está aprobado.',
+            },
+          },
+          { status: 409 }
+        );
+      })
+    );
+
+    renderizarRuta('/docencia/convenios/nuevo');
+    await usuario.type(await screen.findByLabelText('Documento de identidad'), '0099887766');
+    await usuario.type(screen.getByLabelText('Nombres y apellidos'), 'Elena Sofía Paredes');
+    await usuario.type(screen.getByLabelText('Motivo del cambio'), 'Intento en periodo cerrado');
+    await usuario.click(screen.getByRole('button', { name: 'Guardar convenio' }));
+    expect(await screen.findByText('El periodo de junio 2026 ya está aprobado.')).toBeInTheDocument();
+
+    // Reintentar reutiliza la misma claveIdempotencia
+    await usuario.click(screen.getByRole('button', { name: 'Guardar convenio' }));
+    expect(clavesRecibidas.length).toBe(2);
+    expect(clavesRecibidas[0]).toBeTruthy();
+    expect(clavesRecibidas[1]).toBe(clavesRecibidas[0]);
+  }, 15000);
+
+  it('muestra err.message en 409 cambio_concurrente (invalida convenios) y error dentro del diálogo al terminar', async () => {
+    const usuario = userEvent.setup();
+    let recargasDetalle = 0;
+
+    configurarUsuario(DOCENCIA_LIDER);
+    servidor.use(
+      http.get('/api/v1/convenios/101', () => {
+        recargasDetalle += 1;
+        return HttpResponse.json({
+          id: 101,
+          version: recargasDetalle,
+          medico: { id: 1, documento: '0010987654', nombre_completo: 'CARLOS ALBERTO GÓMEZ' },
+          mes: '2026-12',
+          servicio_medico: { id: 1, nombre: 'ENDOCRINOLOGÍA' },
+          tipo_menu: 'normal',
+          observaciones: null,
+          estado: 'vigente',
+          cupos: [{ franja_id: 1, franja_nombre: 'Desayuno', cantidad: 20, usadas: 4 }],
+          fechas_especiales: [],
+          cambios: [],
+        });
+      }),
+      http.patch('/api/v1/convenios/101', () =>
+        HttpResponse.json(
+          {
+            error: {
+              codigo: 'cambio_concurrente',
+              mensaje: 'Otro usuario modificó este convenio.',
+            },
+          },
+          { status: 409 }
+        )
+      ),
+      http.post('/api/v1/convenios/101/terminar', () =>
+        HttpResponse.json(
+          {
+            error: {
+              codigo: 'periodo_aprobado',
+              mensaje: 'No se puede terminar en periodo aprobado.',
+            },
+          },
+          { status: 409 }
+        )
+      )
+    );
+
+    renderizarRuta('/docencia/convenios/101');
+    expect(await screen.findByText('CARLOS ALBERTO GÓMEZ')).toBeInTheDocument();
+    const recargasAntes = recargasDetalle;
+
+    await usuario.click(screen.getByRole('button', { name: 'Editar convenio' }));
+    await usuario.type(await screen.findByLabelText('Motivo del cambio'), 'Cambio simultáneo');
+    await usuario.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    expect(await screen.findByText('Otro usuario modificó este convenio.')).toBeInTheDocument();
+    expect(recargasDetalle).toBeGreaterThan(recargasAntes);
+
+    // Cancelar edición y probar error dentro del diálogo de terminar
+    await usuario.click(screen.getByRole('button', { name: 'Cancelar' }));
+    await usuario.click(screen.getByRole('button', { name: 'Terminar convenio' }));
+    await usuario.type(await screen.findByLabelText('Motivo'), 'Retiro en mes cerrado');
+    await usuario.click(screen.getByRole('button', { name: 'Sí, terminar convenio' }));
+    expect(
+      await screen.findByText('No se puede terminar en periodo aprobado.')
+    ).toBeInTheDocument();
+  }, 15000);
 });

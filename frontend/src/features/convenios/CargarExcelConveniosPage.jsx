@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router';
 import { Pantalla } from '../../components/layout/index.js';
 import { Aviso, Seccion } from '../../components/ui/index.js';
@@ -15,6 +16,7 @@ export function CargarExcelConveniosPage({
   alCambiarTema,
 }) {
   const navegar = useNavigate();
+  const qc = useQueryClient();
   const [cargaValidada, setCargaValidada] = useState(null);
 
   const aTerminar = Number(cargaValidada?.resumen?.a_terminar ?? 0);
@@ -58,7 +60,13 @@ export function CargarExcelConveniosPage({
           <PanelRevisarCarga
             cargaId={cargaValidada.id}
             puedeOperar
-            alAplicada={() => navegar('/docencia/convenios')}
+            alAplicada={async () => {
+              await Promise.all([
+                qc.invalidateQueries({ queryKey: ['convenios'] }),
+                qc.invalidateQueries({ queryKey: ['servicios-medicos'] }),
+              ]);
+              navegar('/docencia/convenios');
+            }}
           />
         </>
       )}

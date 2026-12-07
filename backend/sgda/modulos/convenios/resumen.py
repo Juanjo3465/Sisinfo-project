@@ -68,7 +68,7 @@ def resumen_docencia(db: Session, _usuario) -> list[dict]:
             "valor": str(total_cambios_mes),
             "detalle": ultimo_detalle,
             "tono": "neutro",
-            "accion": {"texto": "Ver historial", "ruta": "/docencia/historial"},
+            "accion": {"texto": "Ver historial", "ruta": "/docencia/historiales/convenios"},
         },
     ]
 

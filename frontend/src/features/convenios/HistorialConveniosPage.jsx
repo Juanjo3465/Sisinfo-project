@@ -10,7 +10,7 @@ import {
 } from '../../components/ui/index.js';
 import { formatearFechaHora } from '../../formato.js';
 import { Campana } from '../inicio/index.js';
-import { useCambiosConvenios } from './api.js';
+import { etiquetaCambio, etiquetaOrigen, useCambiosConvenios } from './api.js';
 import estilos from './Convenios.module.css';
 
 const OPCIONES_ORIGEN = [
@@ -59,12 +59,12 @@ export function HistorialConveniosPage({ propsPantalla }) {
   const columnas = [
     {
       clave: 'fecha_texto',
-      etiqueta: 'Fecha',
+      titulo: 'Fecha',
       render: (fila) => formatearFechaHora(fila.en),
     },
     {
       clave: 'medico_nombre',
-      etiqueta: 'Médico',
+      titulo: 'Médico',
       render: (fila) =>
         fila.medico ? (
           <div>
@@ -75,22 +75,30 @@ export function HistorialConveniosPage({ propsPantalla }) {
           '—'
         ),
     },
-    { clave: 'mes', etiqueta: 'Mes' },
-    { clave: 'cambio', etiqueta: 'Cambio' },
-    { clave: 'origen', etiqueta: 'Origen' },
+    { clave: 'mes', titulo: 'Mes' },
+    {
+      clave: 'cambio_texto',
+      titulo: 'Cambio',
+      render: (fila) => etiquetaCambio(fila.cambio),
+    },
+    {
+      clave: 'origen_texto',
+      titulo: 'Origen',
+      render: (fila) => etiquetaOrigen(fila.origen),
+    },
     {
       clave: 'usuario_nombre',
-      etiqueta: 'Usuario',
+      titulo: 'Usuario',
       render: (fila) => fila.usuario_nombre ?? `Usuario #${fila.usuario_id}`,
     },
     {
       clave: 'motivo',
-      etiqueta: 'Motivo',
+      titulo: 'Motivo',
       render: (fila) => fila.motivo ?? '—',
     },
     {
       clave: 'acciones',
-      etiqueta: 'Acción',
+      titulo: 'Acción',
       render: (fila) => (
         <Link to={`/docencia/convenios/${fila.convenio_id}`} className={estilos.enlaceAccion}>
           Ver detalle
@@ -182,13 +190,24 @@ export function HistorialConveniosPage({ propsPantalla }) {
               ...ch,
               fecha_texto: formatearFechaHora(ch.en),
               medico_nombre: ch.medico?.nombre_completo ?? '—',
+              cambio_texto: etiquetaCambio(ch.cambio),
+              origen_texto: etiquetaOrigen(ch.origen),
             }))}
+            mapearAMovil={(fila) => ({
+              titulo: `${fila.medico?.nombre_completo ?? 'Convenio'} · ${etiquetaCambio(fila.cambio)}`,
+              detalle: `${formatearFechaHora(fila.en)} · ${etiquetaOrigen(fila.origen)} · ${fila.motivo ?? 'Sin motivo'}`,
+              valor: fila.mes,
+              a: `/docencia/convenios/${fila.convenio_id}`,
+            })}
             paginacion={{
               pagina: consulta.data.pagina,
               tamano: consulta.data.tamano,
-              total: consulta.data.total,
-              alCambiarPagina: setPagina,
+              totalPaginas: Math.max(
+                1,
+                Math.ceil((consulta.data.total ?? 0) / (consulta.data.tamano || 50))
+              ),
             }}
+            alCambiarPagina={setPagina}
           />
         )}
       </Seccion>
