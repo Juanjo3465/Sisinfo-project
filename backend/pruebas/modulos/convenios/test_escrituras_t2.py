@@ -229,11 +229,17 @@ def test_editar_convenio_concurrencia_version_y_terminar(
     assert r_term.status_code == 200
     assert r_term.json()["estado"] == "terminado"
 
-    # Sigue existiendo en BD (nunca DELETE)
+    # Sigue existiendo en BD (nunca DELETE) y bitácora de edición tiene antes/despues reales
     with fabrica_sesion_pruebas() as db:
         fila = db.get(Convenio, cid)
         assert fila is not None
         assert fila.estado == "terminado"
+        bit_ed = db.scalars(
+            select(Bitacora).where(Bitacora.tabla == "convenio", Bitacora.accion == "editar")
+        ).first()
+        assert bit_ed is not None
+        assert bit_ed.antes is not None and "tipo_menu" in bit_ed.antes
+        assert bit_ed.despues is not None and "tipo_menu" in bit_ed.despues
 
     # No se puede editar ni volver a terminar
     assert (
@@ -406,3 +412,111 @@ def test_d2_bloqueo_periodo_aprobado_en_convenios_y_festivos(
         headers=_hdr("k-d2-2027"),
     )
     assert r_2027.status_code == 201
+
+
+def test_endurecimiento_d2_quincena_festivo_en_uso_noop_y_cambio_nombre_medico(
+    app_convenios,
+    fabrica_sesion_pruebas,
+    cliente_docencia_lider,
+):
+    _, ids = app_convenios
+    franja_alm = ids["franjas"]["Almuerzo"]
+
+    # 1) D2 sobre rango completo del mes: periodo aprobado solo en segunda quincena de abril
+    with fabrica_sesion_pruebas() as db:
+        contrato = db.scalars(select(Contrato)).first()
+        assert contrato is not None
+        db.add(
+            Periodo(
+                contrato_id=contrato.id,
+                nombre="Abril 2026 Q2",
+                tipo="quincenal",
+                desde=date(2026, 4, 16),
+                hasta=date(2026, 4, 30),
+                estado="aprobado",
+            )
+        )
+        db.commit()
+
+    r_q2 = cliente_docencia_lider.post(
+        "/api/v1/convenios",
+        json={
+            "documento": "1044556677",
+            "nombre_completo": "Camila Rojas",
+            "mes": "2026-04",
+            "tipo_menu": "normal",
+            "cupos": [{"franja_id": franja_alm, "cantidad": 10}],
+            "motivo": "Prueba D2 segunda quincena",
+        },
+        headers=_hdr("k-q2-abr"),
+    )
+    assert r_q2.status_code == 409
+    assert r_q2.json()["error"]["codigo"] == "periodo_aprobado"
+
+    # 2) guardar_festivo sin cambios efectivos no duplica bitácora ni evento
+    r_f1 = cliente_docencia_lider.post(
+        "/api/v1/festivos",
+        json={"fecha": "2026-06-08", "nombre": "Corpus Christi", "motivo": "Alta inicial"},
+        headers=_hdr("k-noop-1"),
+    )
+    assert r_f1.status_code == 201
+    r_f2 = cliente_docencia_lider.post(
+        "/api/v1/festivos",
+        json={"fecha": "2026-06-08", "nombre": "Corpus Christi", "motivo": "Sin cambios"},
+        headers=_hdr("k-noop-2"),
+    )
+    assert r_f2.status_code == 201
+    with fabrica_sesion_pruebas() as db:
+        assert len(db.scalars(select(Bitacora).where(Bitacora.tabla == "festivo")).all()) == 1
+        assert (
+            len(
+                db.scalars(
+                    select(EventoPendiente).where(EventoPendiente.nombre == "convenio_actualizado")
+                ).all()
+            )
+            == 1
+        )
+
+    # 3) Deshabilitar festivo usado en fecha_especial de un convenio vigente -> 409
+    r_c1 = cliente_docencia_lider.post(
+        "/api/v1/convenios",
+        json={
+            "documento": "0010777888",
+            "nombre_completo": "Nombre Inicial",
+            "mes": "2026-06",
+            "tipo_menu": "normal",
+            "cupos": [{"franja_id": franja_alm, "cantidad": 15}],
+            "fechas_especiales": [{"fecha": "2026-06-08", "franja_id": franja_alm}],
+            "motivo": "Convenio con festivo",
+        },
+        headers=_hdr("k-fest-uso"),
+    )
+    assert r_c1.status_code == 201
+
+    r_des_uso = cliente_docencia_lider.post(
+        "/api/v1/festivos/2026-06-08/deshabilitar",
+        json={"motivo": "Intento deshabilitar en uso"},
+        headers=_hdr("k-fest-des-uso"),
+    )
+    assert r_des_uso.status_code == 409
+    assert r_des_uso.json()["error"]["codigo"] == "operacion_no_permitida"
+
+    # 4) Cambio de nombre de médico existente al crear convenio de otro mes -> bitácora en medico
+    r_c2 = cliente_docencia_lider.post(
+        "/api/v1/convenios",
+        json={
+            "documento": "0010777888",
+            "nombre_completo": "Nombre Actualizado",
+            "mes": "2026-07",
+            "tipo_menu": "normal",
+            "cupos": [{"franja_id": franja_alm, "cantidad": 15}],
+            "motivo": "Corrección de nombre",
+        },
+        headers=_hdr("k-med-nom"),
+    )
+    assert r_c2.status_code == 201
+    with fabrica_sesion_pruebas() as db:
+        bit_med = db.scalars(select(Bitacora).where(Bitacora.tabla == "medico")).first()
+        assert bit_med is not None
+        assert bit_med.antes == {"nombre_completo": "NOMBRE INICIAL"}
+        assert bit_med.despues["nombre_completo"] == "NOMBRE ACTUALIZADO"

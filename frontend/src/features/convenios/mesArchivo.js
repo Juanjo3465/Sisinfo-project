@@ -33,7 +33,8 @@ const RE_NOMBRE_ANIO = new RegExp(
     .join('|')})(?:\\s*(?:de|del)?\\s*|[-_/]+)(20\\d{2})(?!\\d)`
 );
 
-const RE_ISO = /(?<!\d)(20\d{2})[-_/](\d{1,2})(?!\d)/;
+const RE_ISO = /(?<!\d)(20\d{2})[-_/](\d{1,2})(?![-_/\d])/;
+const RE_MM_AAAA = /(?<!\d[-_/])(?<!\d)(\d{1,2})[-_/](20\d{2})(?!\d)/;
 
 /**
  * Sugiere `AAAA-MM` a partir del nombre de archivo de Docencia [SUP S-04].
@@ -55,6 +56,13 @@ export function deducirMesDesdeNombreArchivo(nombreArchivo) {
     const mesNum = Number(matchIso[2]);
     if (mesNum >= 1 && mesNum <= 12) {
       return `${matchIso[1]}-${String(mesNum).padStart(2, '0')}`;
+    }
+  }
+  const matchMmAaaa = normalizado.match(RE_MM_AAAA);
+  if (matchMmAaaa) {
+    const mesNum = Number(matchMmAaaa[1]);
+    if (mesNum >= 1 && mesNum <= 12) {
+      return `${matchMmAaaa[2]}-${String(mesNum).padStart(2, '0')}`;
     }
   }
   return '';

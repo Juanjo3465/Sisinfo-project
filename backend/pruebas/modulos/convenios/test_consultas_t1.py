@@ -171,10 +171,17 @@ def test_listar_convenios_filtros_permisos_y_gancho_d1(
     assert r_vig.status_code == 200
     assert r_vig.json()["total"] == 1
 
+    # Filtro q según [API 1.5]: vacío se ignora; numérico es exacto; texto es prefijo
+    assert cliente_docencia.get("/api/v1/convenios?mes=2026-06&q=%20%20%20").json()["total"] == 2
+
     r_q = cliente_docencia.get("/api/v1/convenios?mes=2026-06&q=0010987654")
     assert r_q.status_code == 200
     assert r_q.json()["total"] == 1
     assert r_q.json()["elementos"][0]["id"] == datos["c1"]
+    assert cliente_docencia.get("/api/v1/convenios?mes=2026-06&q=10987").json()["total"] == 0
+
+    assert cliente_docencia.get("/api/v1/convenios?mes=2026-06&q=CARLOS").json()["total"] == 1
+    assert cliente_docencia.get("/api/v1/convenios?mes=2026-06&q=ALBERTO").json()["total"] == 0
 
     # Gancho D1 registrado por P7 devuelve las comidas usadas en lote.
     franja_almuerzo = ids["franjas"]["Almuerzo"]

@@ -40,7 +40,8 @@ ORIGENES_CAMBIO = frozenset({"formulario", "excel"})
 
 _RE_ESPACIOS = re.compile(r"\s+")
 _RE_MES_ISO = re.compile(r"^(\d{4})-(\d{2})(?:-01)?$")
-_RE_MES_ISO_EN_TEXTO = re.compile(r"(?<!\d)(20\d{2})[-_/](\d{1,2})(?!\d)")
+_RE_MES_ISO_EN_TEXTO = re.compile(r"(?<!\d)(20\d{2})[-_/](\d{1,2})(?![-_/\d])")
+_RE_MES_MM_AAAA_EN_TEXTO = re.compile(r"(?<!\d[-_/])(?<!\d)(\d{1,2})[-_/](20\d{2})(?!\d)")
 
 _MESES_ESPANOL: dict[str, int] = {
     "enero": 1,
@@ -203,6 +204,12 @@ def deducir_mes_desde_texto(texto: str) -> date | None:
     if m_iso:
         anio = int(m_iso.group(1))
         mes_num = int(m_iso.group(2))
+        if 1 <= mes_num <= 12:
+            return date(anio, mes_num, 1)
+    m_mm_aaaa = _RE_MES_MM_AAAA_EN_TEXTO.search(normalizado)
+    if m_mm_aaaa:
+        mes_num = int(m_mm_aaaa.group(1))
+        anio = int(m_mm_aaaa.group(2))
         if 1 <= mes_num <= 12:
             return date(anio, mes_num, 1)
     return None

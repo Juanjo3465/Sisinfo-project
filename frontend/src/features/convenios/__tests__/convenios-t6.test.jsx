@@ -71,6 +71,8 @@ describe('P6 T6 · Cargar Excel de convenios, Calendario de festivos e Historial
     ).toBe('2026-06');
     expect(deducirMesDesdeNombreArchivo('Novedad 1 Alimentación Marzo 2026.xlsx')).toBe('2026-03');
     expect(deducirMesDesdeNombreArchivo('convenios-2026-11.xlsx')).toBe('2026-11');
+    expect(deducirMesDesdeNombreArchivo('convenios_06-2026.xlsx')).toBe('2026-06');
+    expect(deducirMesDesdeNombreArchivo('reporte_2026-05-30.xlsx')).toBe('');
     expect(deducirMesDesdeNombreArchivo('sin_fecha.xlsx')).toBe('');
   });
 
