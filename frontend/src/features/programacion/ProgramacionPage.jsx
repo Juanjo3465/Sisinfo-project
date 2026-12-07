@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
+  AccionEnLinea,
   Aviso,
   Boton,
   CampoTexto,
@@ -18,7 +19,9 @@ import {
   usePublicarVersion,
   useRetirarVersion,
 } from './api.js';
+import { useSesion } from '../../api/sesion.jsx';
 import { ListaDelDia } from './DietasDelDiaPage.jsx';
+import { TableroHoy } from './TableroHoy.jsx';
 import { FiltroFechaFranja } from './FiltroFechaFranja.jsx';
 import { PantallaProgramacion } from './PantallaProgramacion.jsx';
 import estilos from './Programacion.module.css';
@@ -67,7 +70,12 @@ function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
         <ul>
           {borrador.cargas.map((c) => (
             <li key={c.id}>
-              {NOMBRES_CARGA[c.tipo] ?? c.tipo} · {c.filas_validas} filas
+              {NOMBRES_CARGA[c.tipo] ?? c.tipo} · {c.filas_validas} filas{' '}
+              <AccionEnLinea
+                texto="Revisar"
+                a={`/nutricion/cargas/${c.id}`}
+                nombreAccesible={`Revisar ${NOMBRES_CARGA[c.tipo] ?? c.tipo}`}
+              />
             </li>
           ))}
         </ul>
@@ -111,6 +119,7 @@ function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
 
 export function ProgramacionPage({ propsPantalla }) {
   const navegar = useNavigate();
+  const { puede } = useSesion();
   const [pregunta, setPregunta] = useState(null);
   const [resultado, setResultado] = useState(null);
   const confirmar = (opciones) => new Promise((resolver) => setPregunta({ ...opciones, resolver }));
@@ -184,7 +193,24 @@ export function ProgramacionPage({ propsPantalla }) {
         texto: 'Cargar archivos',
         alHacerClic: () => navegar('/nutricion/cargas/nueva'),
       }}
+      accionesSecundarias={
+        <>
+          <AccionEnLinea
+            texto="Equivalencias de textos"
+            a="/nutricion/configuracion/equivalencias"
+          />
+          {puede('prioridad.configurar') ? (
+            <AccionEnLinea texto="Prioridad" a="/nutricion/configuracion/prioridad" />
+          ) : null}
+        </>
+      }
     >
+      <TableroHoy
+        alElegir={(fecha, franjaId) => {
+          setResultado(null);
+          setFiltro({ fecha, franjaId: String(franjaId) });
+        }}
+      />
       <FiltroFechaFranja
         fecha={filtro.fecha}
         franjaId={filtro.franjaId}
@@ -209,7 +235,7 @@ export function ProgramacionPage({ propsPantalla }) {
             ocupado={publicar.isPending || retirar.isPending}
           />
           <Seccion titulo="Lo que está publicado">
-            <ListaDelDia consulta={publicado} />
+            <ListaDelDia consulta={publicado} rolBase={propsPantalla.rolBase} />
           </Seccion>
         </>
       ) : (

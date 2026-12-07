@@ -10,9 +10,13 @@ import {
   RevisarCargaPage,
 } from '../features/cargas/index.js';
 import {
+  DetalleDietaPage,
   DietasDelDiaPage,
+  EquivalenciasPage,
+  FichaPacientePage,
   HistorialDietasPage,
   HistorialVersionesPage,
+  PrioridadPage,
   ProgramacionPage,
 } from '../features/programacion/index.js';
 
@@ -34,4 +38,11 @@ export const VISTAS_POR_RUTA = {
   '/enfermeria/dietas': DietasDelDiaPage,
   '/enfermeria/historiales/dietas': HistorialDietasPage,
   '/hoteleria/historiales/dietas': HistorialDietasPage,
+  '/nutricion/dietas/:id': DetalleDietaPage,
+  '/enfermeria/dietas/:id': DetalleDietaPage,
+  '/hoteleria/dietas/:id': DetalleDietaPage,
+  '/nutricion/pacientes/:id': FichaPacientePage,
+  '/enfermeria/pacientes/:id': FichaPacientePage,
+  '/nutricion/configuracion/equivalencias': EquivalenciasPage,
+  '/nutricion/configuracion/prioridad': PrioridadPage,
 };

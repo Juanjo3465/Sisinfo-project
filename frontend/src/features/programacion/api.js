@@ -104,3 +104,129 @@ export function useCancelarDieta() {
     onSuccess: () => clienteConsultas.invalidateQueries({ queryKey: clavesProgramacion.todas }),
   });
 }
+
+export function useProgramacionHoy() {
+  return useQuery({
+    queryKey: [RAIZ, 'hoy'],
+    queryFn: () => api('/programacion/hoy'),
+  });
+}
+
+export function useDieta(dietaId) {
+  return useQuery({
+    queryKey: [RAIZ, 'dieta', String(dietaId)],
+    queryFn: () => api(`/dietas-programadas/${dietaId}`),
+    enabled: Boolean(dietaId),
+  });
+}
+
+export function usePaciente(pacienteId) {
+  return useQuery({
+    queryKey: [RAIZ, 'paciente', String(pacienteId)],
+    queryFn: () => api(`/pacientes/${pacienteId}`),
+    enabled: Boolean(pacienteId),
+  });
+}
+
+export function useConsumosPaciente(pacienteId, filtros, { habilitado = true } = {}) {
+  return useQuery({
+    queryKey: [RAIZ, 'consumos', String(pacienteId), filtros],
+    queryFn: () => api(`/pacientes/${pacienteId}/consumos${consultaUrl(filtros)}`),
+    enabled: habilitado && Boolean(pacienteId),
+    placeholderData: (anterior) => anterior,
+  });
+}
+
+export function useEquivalencias(filtros) {
+  return useQuery({
+    queryKey: [RAIZ, 'equivalencias', filtros],
+    queryFn: () => api(`/equivalencias${consultaUrl(filtros)}`),
+    placeholderData: (anterior) => anterior,
+  });
+}
+
+export function useCatalogo() {
+  return useQuery({
+    queryKey: [RAIZ, 'catalogo'],
+    queryFn: () => api('/menus-dietas?tamano=200'),
+    staleTime: 5 * 60_000,
+    select: (datos) =>
+      (datos?.elementos ?? []).map((m) => ({ id: m.id, nombre: m.nombre, categoria: m.categoria })),
+  });
+}
+
+function useEscritura(construir) {
+  const clienteConsultas = useQueryClient();
+  return useMutation({
+    mutationFn: (variables) => {
+      const { ruta, metodo, cuerpo, claveIdempotencia } = construir(variables);
+      return api(ruta, { metodo, cuerpo, claveIdempotencia });
+    },
+    onSuccess: () => clienteConsultas.invalidateQueries({ queryKey: clavesProgramacion.todas }),
+  });
+}
+
+export function useCrearEquivalencia() {
+  return useEscritura(({ cuerpo, claveIdempotencia }) => ({
+    ruta: '/equivalencias',
+    metodo: 'POST',
+    cuerpo,
+    claveIdempotencia,
+  }));
+}
+
+export function useEditarEquivalencia() {
+  return useEscritura(({ id, cuerpo }) => ({
+    ruta: `/equivalencias/${id}`,
+    metodo: 'PATCH',
+    cuerpo,
+  }));
+}
+
+export function useCriterios() {
+  return useQuery({
+    queryKey: [RAIZ, 'criterios'],
+    queryFn: () => api('/criterios-prioridad'),
+  });
+}
+
+export function useServicios() {
+  return useQuery({
+    queryKey: [RAIZ, 'servicios'],
+    queryFn: () => api('/servicios'),
+  });
+}
+
+export function useCrearCriterio() {
+  return useEscritura(({ cuerpo, claveIdempotencia }) => ({
+    ruta: '/criterios-prioridad',
+    metodo: 'POST',
+    cuerpo,
+    claveIdempotencia,
+  }));
+}
+
+export function useOrdenarCriterios() {
+  return useEscritura(({ cuerpo, claveIdempotencia }) => ({
+    ruta: '/criterios-prioridad/orden',
+    metodo: 'POST',
+    cuerpo,
+    claveIdempotencia,
+  }));
+}
+
+export function useEditarCriterio() {
+  return useEscritura(({ id, cuerpo }) => ({
+    ruta: `/criterios-prioridad/${id}`,
+    metodo: 'PATCH',
+    cuerpo,
+  }));
+}
+
+export function useEditarSeccion() {
+  return useEscritura(({ id, cuerpo }) => ({
+    ruta: `/secciones/${id}`,
+    metodo: 'PATCH',
+    cuerpo,
+  }));
+}

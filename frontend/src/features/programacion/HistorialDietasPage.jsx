@@ -3,12 +3,12 @@ import { CampoTexto, Selector, useEstadoDeConsulta } from '../../components/ui/i
 import { useDietas } from './api.js';
 import { PantallaProgramacion } from './PantallaProgramacion.jsx';
 import { TablaDietas } from './TablaDietas.jsx';
-import { ESTADOS_DIETA } from './textos.js';
+import { ESTADOS_DIETA, rutaDetalleDe } from './textos.js';
 import estilos from './Programacion.module.css';
 
 const TAMANO = 25;
 
-function Resultados({ consulta, pagina, alCambiarPagina }) {
+function Resultados({ consulta, pagina, alCambiarPagina, rolBase }) {
   const estado = useEstadoDeConsulta(consulta, {
     tituloVacio: 'Sin dietas',
     detalleVacio: 'No hay dietas con estos filtros.',
@@ -27,6 +27,7 @@ function Resultados({ consulta, pagina, alCambiarPagina }) {
         tamano: TAMANO,
       }}
       alCambiarPagina={alCambiarPagina}
+      rutaDetalle={rutaDetalleDe(rolBase)}
     />
   );
 }
@@ -91,6 +92,7 @@ export function HistorialDietasPage({ propsPantalla }) {
         consulta={consulta}
         pagina={filtros.pagina}
         alCambiarPagina={(pagina) => setFiltros({ ...filtros, pagina })}
+        rolBase={propsPantalla.rolBase}
       />
     </PantallaProgramacion>
   );

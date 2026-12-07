@@ -122,7 +122,10 @@ async function auditarAxe(contenedor) {
 function renderizarRuta(ruta, usuario) {
   servidor.use(
     http.get('/api/v1/auth/me', () => HttpResponse.json(usuario)),
-    http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS))
+    http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
+    http.get('/api/v1/programacion/hoy', () =>
+      HttpResponse.json({ fecha: '2026-12-07', franjas: [] })
+    )
   );
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
