@@ -48,6 +48,7 @@ function FormularioCargaInterno({
   tipo,
   franjas = [],
   subtipos = SUBTIPOS_CONTINGENCIA,
+  deducirMes = null,
   alTerminar,
   alCancelar,
 }) {
@@ -109,6 +110,13 @@ function FormularioCargaInterno({
     setArchivo(elegido);
     setErrorArchivo(validarArchivo(elegido));
     setErrorGeneral(null);
+    if (elegido && deducirMes && config.campos.includes('mes')) {
+      const sugerido = deducirMes(elegido.name);
+      if (sugerido) {
+        setValores((previo) => (previo.mes ? previo : { ...previo, mes: sugerido }));
+        setErroresCampos((previo) => ({ ...previo, mes: undefined }));
+      }
+    }
   };
 
   const enviar = async (evento) => {
