@@ -206,3 +206,51 @@ class RetiroVersion(BaseModel):
     @classmethod
     def _limpiar(cls, v: object) -> object:
         return _sin_espacios_extremos(v)
+
+
+EstadoDieta = Literal[
+    "programada", "reemplazada", "cancelada", "enviada", "no_elaborada", "no_entregada"
+]
+
+
+class FiltrosProgramacion(FiltrosBase):
+    fecha: date
+    franja_id: int = Field(ge=1)
+    servicio_id: int | None = Field(default=None, ge=1)
+    seccion_id: int | None = Field(default=None, ge=1)
+    prioritaria: bool | None = None
+    con_cambios: bool = False
+    con_extras: bool = False
+
+
+class FiltrosDietas(FiltrosBase):
+    desde: date | None = None
+    hasta: date | None = None
+    franja_id: int | None = Field(default=None, ge=1)
+    servicio_id: int | None = Field(default=None, ge=1)
+    seccion_id: int | None = Field(default=None, ge=1)
+    estado: EstadoDieta | None = None
+    prioritaria: bool | None = None
+    criterio_prioridad_id: int | None = Field(default=None, ge=1)
+
+
+class FiltrosPacientes(FiltrosBase):
+    servicio_id: int | None = Field(default=None, ge=1)
+    seccion_id: int | None = Field(default=None, ge=1)
+
+
+class FiltrosConsumos(FiltrosBase):
+    desde: date | None = None
+    hasta: date | None = None
+    franja_id: int | None = Field(default=None, ge=1)
+
+
+class CancelacionDieta(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    motivo: str = Field(min_length=3, max_length=255)
+
+    @field_validator("motivo", mode="before")
+    @classmethod
+    def _limpiar(cls, v: object) -> object:
+        return _sin_espacios_extremos(v)

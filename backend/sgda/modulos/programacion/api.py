@@ -10,12 +10,17 @@ from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.programacion import servicio
 from sgda.modulos.programacion.esquemas import (
+    CancelacionDieta,
     ConsultaBorrador,
     CriterioEditar,
     CriterioNuevo,
     EquivalenciaEditar,
     EquivalenciaNueva,
+    FiltrosConsumos,
+    FiltrosDietas,
     FiltrosEquivalencias,
+    FiltrosPacientes,
+    FiltrosProgramacion,
     FiltrosVersiones,
     OrdenCriterios,
     RespuestaCriterios,
@@ -208,3 +213,73 @@ def marcar_vista(
         return servicio.marcar_vista(db, usuario, version_id)
 
     return _hacer(db)
+
+
+@router.get("/programacion")
+def programacion_del_dia(
+    filtros: Annotated[FiltrosProgramacion, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.programacion_del_dia(db, usuario, filtros)
+
+
+@router.get("/dietas-programadas")
+def listar_dietas(
+    filtros: Annotated[FiltrosDietas, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_dietas(db, usuario, filtros)
+
+
+@router.get("/dietas-programadas/{dieta_id}")
+def obtener_dieta(
+    dieta_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_dieta(db, usuario, dieta_id)
+
+
+@router.post("/dietas-programadas/{dieta_id}/cancelar")
+@con_idempotencia
+def cancelar_dieta(
+    dieta_id: int,
+    entrada: CancelacionDieta,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.cancelar_dieta(db, usuario, dieta_id, entrada.motivo)
+
+    return _hacer(db)
+
+
+@router.get("/pacientes")
+def buscar_pacientes(
+    filtros: Annotated[FiltrosPacientes, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.buscar_pacientes(db, usuario, filtros)
+
+
+@router.get("/pacientes/{paciente_id}")
+def ficha_paciente(
+    paciente_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.ficha_paciente(db, usuario, paciente_id)
+
+
+@router.get("/pacientes/{paciente_id}/consumos")
+def consumos_paciente(
+    paciente_id: int,
+    filtros: Annotated[FiltrosConsumos, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.consumos_paciente(db, usuario, paciente_id, filtros)
