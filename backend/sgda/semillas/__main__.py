@@ -35,14 +35,18 @@ def _clave_desarrollo() -> str:
 def principal(argumentos: list[str] | None = None) -> int:
     analizador = argparse.ArgumentParser(prog="python -m sgda.semillas")
     analizador.add_argument(
-        "--grupo", choices=("core", "acceso", "parametros", "todo"), default="todo"
+        "--grupo",
+        choices=("core", "acceso", "parametros", "programacion", "todo"),
+        default="todo",
     )
     analizador.add_argument("--volumen", action="store_true", help="datos ficticios de volumen")
     analizador.add_argument("--tamano", type=int, default=0)
     args = analizador.parse_args(argumentos)
     configurar_registro()
 
-    grupos = ["core", "acceso", "parametros"] if args.grupo == "todo" else [args.grupo]
+    grupos = (
+        ["core", "acceso", "parametros", "programacion"] if args.grupo == "todo" else [args.grupo]
+    )
     # La contraseña solo hace falta si se crean usuarios de demostración.
     necesita_clave = "acceso" in grupos and ajustes.entorno != "produccion"
 

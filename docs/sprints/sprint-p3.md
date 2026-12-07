@@ -23,6 +23,8 @@ Construir el módulo `programacion`: lectores de censo y de listas de Dinámica 
 - **Pantallas de B2 reutilizadas:** «Cargar archivos» e «Inconsistencias / comparación con el censo» se abren en las pantallas de B2 (`/nutricion/cargas/nueva`, `/nutricion/cargas/:id`) desde el tablero de Programación de hoy, sin duplicarlas. **Implementado**.
 - **Entrada a Equivalencias y Prioridad:** la pantalla de Configuración es de P2 y no tiene esos accesos; se enlazan desde Programación de hoy (Prioridad solo con `prioridad.configurar`). **Implementado**.
 - **Resultados en la misma pantalla:** Programación de hoy muestra el resultado de publicar/retirar como aviso en la pantalla, porque la prueba de accesibilidad de P1 la abre sin los proveedores de notificaciones y diálogos. **Implementado**.
+- **CLI de semillas:** se registró el grupo `programacion` (`depende_de=("parametros",)`) en `sgda/semillas/__init__.py` (`_TODOS` y la importación) y en las `choices` de `sgda/semillas/__main__.py`, igual que P2 (autorizado). Corre con `python -m sgda.semillas --grupo programacion` o `--grupo todo`. **Implementado**.
+- **TP-04:** se actualizó su estado en `docs/tareas-pendientes.md` con la tarea `marcar_versiones_definitivas` de P3. **Implementado**.
 - **Extensiones para P4 y P5:** `registrarAccionDieta(Componente)` (exportado en `features/programacion`) monta botones de otros paquetes en Detalle de la dieta; cada componente recibe `dieta` y `rolBase`. **Implementado**.
 
 ## Entregables por tarea
@@ -41,7 +43,6 @@ Construir el módulo `programacion`: lectores de censo y de listas de Dinámica 
 ## Pendiente fuera de P3
 
 - Copiar al PR de `paquete/p3` a `main` el resultado de `test_explain_dietas_t5.py` (índices `fecha_franja_estado`, `seccion_fecha_franja`, `servicio_fecha` y `paciente_fecha`).
-- Registrar el grupo `programacion` en el CLI de semillas de B1 cuando B1 lo autorice (hoy corre con `python -m sgda.semillas.programacion`).
 
 ## Verificación
 

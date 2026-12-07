@@ -240,3 +240,23 @@ def test_comando_propio_de_las_semillas(semillas, monkeypatch):
     _sembrar(semillas)
     assert semillas_programacion.principal() == 0
     assert _contar(semillas, CriterioPrioridad) == 5
+
+
+def test_el_comando_general_siembra_programacion(semillas, monkeypatch):
+    from sgda.core.seguridad import hash_contrasena
+    from sgda.semillas import ErrorSemilla
+    from sgda.semillas import __main__ as comando
+
+    with semillas() as db, pytest.raises(ErrorSemilla, match="depende de 'parametros'"):
+        aplicar(Contexto(db=db, entorno="desarrollo", clave_hash=""), ["programacion"])
+    with semillas() as db:
+        aplicar(
+            Contexto(db=db, entorno="desarrollo", clave_hash=hash_contrasena("clave-de-prueba")),
+            ["core", "acceso", "parametros"],
+        )
+    monkeypatch.setattr(comando, "FabricaSesion", semillas)
+    assert comando.principal(["--grupo", "programacion"]) == 0
+    assert _contar(semillas, CriterioPrioridad) == 5
+    assert _contar(semillas, DietaProgramada) == 5
+    assert comando.principal(["--grupo", "programacion"]) == 0
+    assert _contar(semillas, DietaProgramada) == 5
