@@ -10,14 +10,17 @@ from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.programacion import servicio
 from sgda.modulos.programacion.esquemas import (
+    ConsultaBorrador,
     CriterioEditar,
     CriterioNuevo,
     EquivalenciaEditar,
     EquivalenciaNueva,
     FiltrosEquivalencias,
+    FiltrosVersiones,
     OrdenCriterios,
     RespuestaCriterios,
     RespuestaServicios,
+    RetiroVersion,
     SeccionEditar,
 )
 
@@ -129,5 +132,79 @@ def editar_seccion(
     @caso_de_uso
     def _hacer(db: Session):
         return servicio.editar_seccion(db, usuario, seccion_id, entrada)
+
+    return _hacer(db)
+
+
+@router.get("/versiones-programacion/borrador")
+def ver_borrador(
+    consulta: Annotated[ConsultaBorrador, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.ver_borrador(db, usuario, consulta.fecha, consulta.franja_id)
+
+    return _hacer(db)
+
+
+@router.get("/versiones-programacion")
+def listar_versiones(
+    filtros: Annotated[FiltrosVersiones, Query()],
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_versiones(db, usuario, filtros)
+
+
+@router.get("/versiones-programacion/{version_id}")
+def obtener_version(
+    version_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_version(db, usuario, version_id)
+
+
+@router.post("/versiones-programacion/{version_id}/publicar")
+@con_idempotencia
+def publicar_version(
+    version_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.publicar_version(db, usuario, version_id)
+
+    return _hacer(db)
+
+
+@router.post("/versiones-programacion/{version_id}/retirar")
+@con_idempotencia
+def retirar_version(
+    version_id: int,
+    entrada: RetiroVersion,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.retirar_version(db, usuario, version_id, entrada.motivo)
+
+    return _hacer(db)
+
+
+@router.post("/versiones-programacion/{version_id}/vista")
+@con_idempotencia
+def marcar_vista(
+    version_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    @caso_de_uso
+    def _hacer(db: Session):
+        return servicio.marcar_vista(db, usuario, version_id)
 
     return _hacer(db)
