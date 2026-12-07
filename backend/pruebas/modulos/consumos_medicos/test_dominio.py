@@ -6,7 +6,7 @@ S-06, S-07, S-08, S-40 y S-41.
 
 from __future__ import annotations
 
-from datetime import date, datetime, time
+from datetime import UTC, date, datetime, time
 
 import pytest
 
@@ -341,3 +341,139 @@ def test_cl05_recalcular_estados_mes_cuando_convenio_se_termina():
     ]
     res = dominio.recalcular_estados_mes(comidas, _convenio_vigente(estado="terminado"), set())
     assert res == [(1, "sin_convenio", None), (2, "sin_convenio", None)]
+
+
+# --- Endurecimiento T0/T1: casos límite adicionales -----------------------------
+
+
+def test_evaluar_estado_convenio_mes_distinto_lanza_value_error():
+    conv_nov = _convenio_vigente()
+    conv_nov["mes"] = date(2026, 11, 1)
+    with pytest.raises(ValueError, match="no corresponde"):
+        dominio.evaluar_estado_convenio(
+            date(2026, 12, 7), 11, conv_nov, es_habil=True, usadas_habiles_mes=0
+        )
+
+
+def test_s01_fechas_especiales_no_se_suman_al_cupo(monkeypatch):
+    """Con `FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO=False`, las fechas especiales consumen del
+    mismo cupo mensual y solo incrementan `usadas` cuando quedan `dentro` (nunca en
+    `fuera_de_fecha`)."""
+    monkeypatch.setattr(dominio, "FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO", False)
+    sabado_sin_esp = date(2026, 12, 5)
+    domingo_esp = date(2026, 12, 6)
+    conv = _convenio_vigente(cupos={11: 2}, fechas_especiales=[(domingo_esp, 11)])
+    comidas = [
+        {"id": 1, "fecha": date(2026, 12, 1), "franja_id": 11},  # hábil (1/2) -> dentro
+        {"id": 2, "fecha": sabado_sin_esp, "franja_id": 11},  # fuera_de_fecha (no consume)
+        {"id": 3, "fecha": domingo_esp, "franja_id": 11},  # especial (2/2) -> dentro
+        {"id": 4, "fecha": date(2026, 12, 7), "franja_id": 11},  # hábil (3/2) -> sobre_limite
+    ]
+    res = dominio.recalcular_estados_mes(comidas, conv, festivos=set())
+    assert res == [
+        (1, "dentro", 50),
+        (2, "fuera_de_fecha", 50),
+        (3, "dentro", 50),
+        (4, "sobre_limite", 50),
+    ]
+
+    # También en evaluación directa cuando el cupo ya está agotado → sobre_limite
+    assert dominio.evaluar_estado_convenio(
+        domingo_esp, 11, conv, es_habil=False, usadas_habiles_mes=2
+    ) == ("sobre_limite", 50)
+
+
+def test_s07_festivo_con_fecha_especial_queda_dentro():
+    martes_festivo = date(2026, 12, 8)
+    conv = _convenio_vigente(cupos={11: 1}, fechas_especiales=[(martes_festivo, 11)])
+    assert dominio.evaluar_estado_convenio(
+        martes_festivo, 11, conv, es_habil=False, usadas_habiles_mes=1
+    ) == ("dentro", 50)
+
+
+def test_s40_exigir_menu_sin_convenio_false_asigna_normal_o_falla_si_ambiguo(monkeypatch):
+    monkeypatch.setattr(dominio, "EXIGIR_MENU_SIN_CONVENIO", False)
+    catalogo = [MENU_ALMUERZO_NORMAL, MENU_ALMUERZO_VEG]
+    assert dominio.resolver_menu_comida(None, FRANJA_ALMUERZO, None, catalogo) == (101, False)
+
+    # Catálogo con 2 menús normales (ambiguo) → DatosInvalidos
+    otro_normal = {"id": 109, "categoria": "menu_medico", "nombre": "Almuerzo especial médicos"}
+    with pytest.raises(DatosInvalidos) as exc_amb:
+        dominio.resolver_menu_comida(
+            None, FRANJA_ALMUERZO, None, [MENU_ALMUERZO_NORMAL, otro_normal]
+        )
+    assert "menu_dieta_id" in exc_amb.value.campos
+
+    # Catálogo vacío → DatosInvalidos
+    with pytest.raises(DatosInvalidos) as exc_vacio:
+        dominio.resolver_menu_comida(None, FRANJA_ALMUERZO, None, [])
+    assert "menu_dieta_id" in exc_vacio.value.campos
+
+
+def test_cl06_cl07_rechaza_franja_inactiva_menu_inactivo_sin_servicio_y_catalogo_ambiguo():
+    franja_inactiva = {**FRANJA_ALMUERZO, "activa": False}
+    assert dominio.es_franja_de_medicos(franja_inactiva) is False
+    with pytest.raises(DatosInvalidos):
+        dominio.resolver_menu_comida(
+            None, franja_inactiva, _convenio_vigente(), [MENU_ALMUERZO_NORMAL]
+        )
+
+    menu_inactivo = {**MENU_ALMUERZO_NORMAL, "activo": False}
+    with pytest.raises(DatosInvalidos) as exc_inact:
+        dominio.resolver_menu_comida(
+            menu_inactivo, FRANJA_ALMUERZO, _convenio_vigente(), [menu_inactivo]
+        )
+    assert "menu_dieta_id" in exc_inact.value.campos
+
+    menu_sin_srv = {**MENU_ALMUERZO_NORMAL, "sin_servicio": True}
+    with pytest.raises(DatosInvalidos) as exc_srv:
+        dominio.resolver_menu_comida(
+            menu_sin_srv, FRANJA_ALMUERZO, _convenio_vigente(), [menu_sin_srv]
+        )
+    assert "menu_dieta_id" in exc_srv.value.campos
+
+    # Catálogo vacío con convenio vigente → DatosInvalidos
+    with pytest.raises(DatosInvalidos):
+        dominio.resolver_menu_comida(None, FRANJA_ALMUERZO, _convenio_vigente(), [])
+
+    # Catálogo ambiguo (2 normales) con convenio vigente → DatosInvalidos
+    otro_normal = {"id": 109, "categoria": "menu_medico", "nombre": "Almuerzo ejecutivo médicos"}
+    with pytest.raises(DatosInvalidos):
+        dominio.resolver_menu_comida(
+            None, FRANJA_ALMUERZO, _convenio_vigente(), [MENU_ALMUERZO_NORMAL, otro_normal]
+        )
+
+
+def test_s41_franja_de_marcacion_datetime_aware_utc_y_desempate_con_tolerancia():
+    # 17:30 UTC == 12:30 America/Bogota → Almuerzo (12:00–14:30)
+    dt_utc = datetime(2026, 12, 7, 17, 30, 0, tzinfo=UTC)
+    assert dominio.franja_de_marcacion(dt_utc, FRANJAS_MEDICOS) == 11
+
+    # 01:30 UTC del día siguiente == 20:30 America/Bogota → Refrigerio (20:00–21:00)
+    dt_utc_ref = datetime(2026, 12, 8, 1, 30, 0, tzinfo=UTC)
+    assert dominio.franja_de_marcacion(dt_utc_ref, FRANJAS_MEDICOS) == 13
+
+    # Desempate con tolerancia_min > 0:
+    # Comida termina 19:30 (orden 3, id 12), Refrigerio inicia 20:00 (orden 4, id 13).
+    # 19:45 está a 15 min exactos de ambos bordes → desempate determinista por orden/id (Comida=12).
+    assert dominio.franja_de_marcacion(time(19, 45), FRANJAS_MEDICOS, tolerancia_min=15) == 12
+    # 19:50 está a 10 min de Refrigerio y 20 min de Comida → gana el más cercano (Refrigerio=13).
+    assert dominio.franja_de_marcacion(time(19, 50), FRANJAS_MEDICOS, tolerancia_min=25) == 13
+
+
+def test_cl05_recalcular_multiples_franjas_y_usadas_iniciales_de_periodo_aprobado():
+    conv = _convenio_vigente(cupos={10: 1, 11: 3})
+    comidas = [
+        {"id": 1, "fecha": date(2026, 12, 16), "franja_id": 10},  # Desayuno 1/1 -> dentro
+        {"id": 2, "fecha": date(2026, 12, 17), "franja_id": 10},  # Desayuno 2/1 -> sobre_limite
+        {"id": 3, "fecha": date(2026, 12, 16), "franja_id": 11},  # Almuerzo (2+1)/3 -> dentro
+        {"id": 4, "fecha": date(2026, 12, 17), "franja_id": 11},  # Almuerzo (2+2)/3 -> sobre_limite
+    ]
+    # Simula 2 almuerzos ya consumidos en la 1ra quincena (periodo aprobado)
+    res = dominio.recalcular_estados_mes(comidas, conv, festivos=set(), usadas_iniciales={11: 2})
+    assert res == [
+        (1, "dentro", 50),
+        (3, "dentro", 50),
+        (2, "sobre_limite", 50),
+        (4, "sobre_limite", 50),
+    ]
