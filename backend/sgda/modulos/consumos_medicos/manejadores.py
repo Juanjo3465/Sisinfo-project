@@ -11,6 +11,11 @@ from sqlalchemy.orm import Session
 
 from sgda.core import eventos
 from sgda.modulos.consumos_medicos import servicio
+from sgda.modulos.convenios import servicio as convenios_servicio
+
+# Gancho entre niveles [guía P6 D1, guía P7 T4]: permite que `GET /convenios?mes=`
+# muestre conteos reales de comidas usadas en días hábiles sin violar `import-linter`.
+convenios_servicio.registrar_proveedor_uso_comidas(servicio.uso_comidas_mes_por_medicos)
 
 
 def _mes_desde_evento(datos: dict) -> date | None:
