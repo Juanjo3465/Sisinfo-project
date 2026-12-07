@@ -1313,6 +1313,57 @@ def _sumar_min(t: time, minutos: int) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
+def obtener_franjas_por_ids(db: Session, franja_ids) -> dict[int, dict]:
+    """Resuelve `Franja` por id (sin filtrar por `HorarioFranja` ni `activa`) para
+    consumidores mensuales o históricos (p. ej. `convenios` P6)."""
+    ids_unicos = list({int(fid) for fid in franja_ids})
+    if not ids_unicos:
+        return {}
+    franjas = repositorio.franjas_normales_de(db, ids_unicos)
+    return {
+        f.id: {
+            "id": f.id,
+            "contrato_id": f.contrato_id,
+            "tipo": f.tipo,
+            "nombre": f.nombre,
+            "aplica_a": f.aplica_a,
+            "orden": f.orden,
+            "activa": f.activa,
+        }
+        for f in franjas
+    }
+
+
+def obtener_franjas_activas_en_rango(
+    db: Session,
+    desde: date,
+    hasta: date,
+    *,
+    aplica_a: str | None = None,
+) -> list[dict]:
+    """Franjas normales activas de los contratos que traslapan `[desde, hasta]` cuyo
+    primer `HorarioFranja.vigente_desde <= hasta`. Público para consumidores mensuales
+    (p. ej. `convenios` P6)."""
+    contratos = repositorio.listar_contratos_que_traslapan(db, desde, hasta)
+    if not contratos:
+        return []
+    franjas = repositorio.franjas_activas_con_horario_hasta(
+        db, [c.id for c in contratos], hasta, aplica_a=aplica_a
+    )
+    return [
+        {
+            "id": f.id,
+            "contrato_id": f.contrato_id,
+            "tipo": f.tipo,
+            "nombre": f.nombre,
+            "aplica_a": f.aplica_a,
+            "orden": f.orden,
+            "activa": f.activa,
+        }
+        for f in franjas
+    ]
+
+
 def obtener_franjas_del_dia(
     db: Session, fecha: date, incluir_inactivas: bool = False
 ) -> list[dict]:

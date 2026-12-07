@@ -50,7 +50,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | Pieza | Detalle | Fuente |
 |---|---|---|
 | Convenios por formulario y consultas (backend) | `GET /convenios?mes=`, `GET /convenios/{id}`, `POST /convenios`, `PATCH /convenios/{id}`, `POST /convenios/{id}/terminar`, `GET /convenios/cambios`, `GET /servicios-medicos` | [API 10], [MD 10] |
-| Calendario de festivos (backend) | `GET /festivos?anio=`, `POST /festivos` (líder de Docencia; al modificar un festivo publica `convenio_actualizado` para su mes) | [API 10], [MD 10], [SUP S-07] |
+| Calendario de festivos (backend) | `GET /festivos?anio=` (activos por defecto; `incluir_inactivos=true`), `POST /festivos` (crea, reactiva o corrige nombre en fecha fija) y `POST /festivos/{fecha}/deshabilitar` (marca `activo = false` sin `DELETE`; 409 si hay convenios vigentes con esa fecha especial; líder de Docencia; al modificar un festivo publica `convenio_actualizado`) | [API 10], [MD 10], [SUP S-07] |
 | Lector de los dos Excel de Docencia (`convenios/lector.py`) | Registrado en B2 (`cargas.registrar_lector`, `tipo = "convenios"`): lee «Listado del mes» y «Novedad del mes» (filas 1–3 combinadas, columnas por texto normalizado, fechas especiales con «SI»), modos `novedades` y `reemplazar`, y clasifica filas en `nuevo`, `modificado`, `sin_cambios`, `terminado` o error | [API 5], [API 10], [MD 10.1], [LT 5.4], [SUP S-01–S-05] |
 | Eventos y servicios públicos | Publicación de `convenio_actualizado` (en formulario, Excel y cambio de festivo); servicio público de consulta de convenios, médicos y días hábiles para P7 (`consumos_medicos`); resumen de `inicio` para Docencia | [API 17], [LT 5.1], [LT 5.4] |
 | Semillas de convenios y festivos | `backend/sgda/semillas/convenios.py`: festivos oficiales de Colombia (2026–2027, S-07), especialidades médicas (`servicio_medico`) y convenios sintéticos del mes del prototipo (incl. uno terminado y uno con cupo bajo para pruebas de P7) | [LT 13.6], [SUP S-07], [PLAN «Qué necesita cada paquete»] |
@@ -96,8 +96,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
    - `novedades`: una columna ausente en el archivo (como `Servicio` en el formato de novedades) conserva su valor anterior; una celda vacía en una columna presente deja el valor en 0 o vacío.
    - `reemplazar`: los convenios `vigente` del mes que no aparecen en el archivo pasan a `terminado` al aplicar la carga.
 7. **Documento del médico como texto:** nunca convertir el número de documento a entero/flotante al leer Excel (evitar notación científica o pérdida de ceros) [MD 10.1], [API 10].
-8. **Todo cambio queda registrado:** cada creación, edición, terminación (por formulario o por Excel) inserta en `cambio_convenio` (con `origen`, `antes`, `despues`, `motivo`/`fila_carga_id`), en `bitacora`, y publica el evento `convenio_actualizado` (solo identificadores: `convenio_id`, `medico_id`, `mes`, nunca nombre ni documento) [MD 10], [API 17], [LT 11.5].
-9. **Nunca `DELETE`:** terminar un convenio solo cambia `estado = 'terminado'` [LT 9.1].
+8. **Todo cambio queda registrado:** cada creación, edición, terminación (por formulario o por Excel) inserta en `cambio_convenio` (con `origen`, `antes`, `despues`, `motivo`/`fila_carga_id`), en `bitacora` (con valores `antes`/`despues` reales), y publica el evento `convenio_actualizado` (solo identificadores, `mes` y `fecha` ISO: `convenio_id`, `medico_id`, `mes`=`YYYY-MM`, `fecha`=`YYYY-MM-01` en convenios; `mes`=`YYYY-MM`, `fecha`=`YYYY-MM-DD`, `es_festivo: true` en festivos; nunca nombre ni documento) [MD 10], [API 17], [LT 11.5].
+9. **Nunca `DELETE` en entidades de negocio:** terminar un convenio solo cambia `estado = 'terminado'`, deshabilitar un festivo marca `activo = false`, y `cupo_comida` pone `cantidad = 0`. Excepción de tabla pivote (mismo criterio que `usuario_permiso` en P1): `fecha_especial` permite `DELETE` en `sgda_app` con trazabilidad completa en `cambio_convenio` y `bitacora` [LT 9.1].
 10. `POST /convenios`, `POST /convenios/{id}/terminar` y `POST /festivos` exigen `Idempotency-Key`; `PATCH /convenios/{id}` exige `version` (409 `cambio_concurrente`) [API 1.6].
 11. Supuestos S-01 a S-07 y S-12 implementados configurables en `dominio.py`/`lector.py` con su prueba numerada `test_sNN_…` [LT 13.7].
 
@@ -117,8 +117,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | # | Pregunta | Propuesta por defecto | Antes de |
 |---|---|---|---|
 | D1 | `GET /convenios?mes=` y `GET /convenios/{id}` muestran «comidas usadas por comida» [API 10], pero `comida_medico` pertenece a `consumos_medicos` (P7, nivel 4), superior a `convenios` (nivel 3) | Exponer en `convenios.servicio` un gancho `registrar_proveedor_uso_comidas(fn)` que P7 registrará al importarse; mientras P7 no exista, devolver `0` por franja sin romper `import-linter` | T1 |
-| D2 | Al cambiar un festivo (`POST /festivos`) o editar un convenio de un mes que ya pertenece a un periodo `aprobado`, ¿se bloquea con 409 `periodo_aprobado`? | Sí: validar con `parametros.servicio.validar_fecha_no_en_periodo_aprobado` que el mes (o la fecha del festivo) no esté completamente dentro de un periodo `aprobado` → **409 `periodo_aprobado`** [API 1.10] | T2 |
-| D3 | En `POST /festivos`, ¿se permite eliminar un festivo si fue ingresado por error? | Como `DELETE` está prohibido en tablas de negocio [LT 9.1], en el MVP `POST /festivos` inserta o actualiza el nombre por fecha (`upsert` idempotente); si se necesita desactivar un festivo en el futuro, se agrega una columna `activo` por migración revisada por B1 | T2 |
+| D2 | Al cambiar un festivo (`POST /festivos`, `/deshabilitar`) o editar un convenio de un mes que traslape un periodo `aprobado`, ¿se bloquea con 409 `periodo_aprobado`? | **Acordado:** validar con `parametros.servicio.validar_fecha_no_en_periodo_aprobado` el rango completo del mes (inicio, mitad y fin de mes para cubrir periodos mensuales/quincenales) en convenios y la `fecha` exacta (`AAAA-MM-DD`) en festivos → **409 `periodo_aprobado`** [API 1.10] | T2 |
+| D3 | En `POST /festivos`, ¿se permite eliminar un festivo si fue ingresado por error? | **Acordado:** columna `activo` (`BOOLEAN NOT NULL DEFAULT TRUE`, migración `e5f8c4d6a032`) con `fecha` inmutable y sin `DELETE` [LT 9.1]: `POST /festivos` crea, reactiva o corrige nombre (no-op sin duplicar bitácora/evento si no cambia); `POST /festivos/{fecha}/deshabilitar` marca `activo = false` y rechaza con **409 `operacion_no_permitida`** si existen convenios vigentes usando esa fecha especial | T2 |
 
 ---
 
@@ -145,7 +145,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
   - Validación de `fecha_especial` (debe pertenecer al `mes` del convenio y ser sábado, domingo o festivo, o advertir/validar según S-01–S-03).
   - Deducción del mes sugerido desde el nombre de archivo o de hoja («JUNIO 2026», «Marzo 2026», S-04).
 - Crear `repositorio.py`, `esquemas.py`, `servicio.py` y `api.py` con:
-  - `GET /convenios?mes=` (`docencia`, `hoteleria`; `mes` obligatorio, lista blanca de filtros `estado`, `servicio_medico_id`, `tipo_menu`, `q`, paginado; enriquece uso de comidas vía gancho D1).
+  - `GET /convenios?mes=` (`docencia`, `hoteleria`; `mes` obligatorio, lista blanca de filtros `estado`, `servicio_medico_id`, `tipo_menu`, `q`, paginado; enriquece uso de comidas vía gancho D1; resuelve `franja_nombre` por `franja_id` vía `parametros.servicio.obtener_franjas_por_ids` y franjas válidas por rango del mes vía `parametros.servicio.obtener_franjas_activas_en_rango`).
   - `GET /convenios/{id}` (`docencia`, `hoteleria`; incluye cupos, uso, fechas especiales e historial `cambio_convenio`).
   - `GET /convenios/cambios` (`docencia`; filtros `desde`, `hasta`, `mes`, `cambio`, `origen`, `q`, paginado).
   - `GET /servicios-medicos` y `GET /festivos?anio=` (`docencia`, `hoteleria`).
@@ -162,7 +162,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - `POST /convenios` (`convenios.editar`, `Idempotency-Key`, `motivo`): valida periodo no aprobado (D2), busca o crea `medico` (documento como texto) y `servicio_medico`, valida unicidad `(medico_id, mes)` → 409 `ya_existe`, inserta `convenio`, `cupo_comida` (validando franjas de médicos contra `parametros`), `fecha_especial`, `cambio_convenio` (`origen = 'formulario'`, `cambio = 'creado'`), bitácora y publica evento `convenio_actualizado`.
 - `PATCH /convenios/{id}` (`convenios.editar`, `version` → 409 `cambio_concurrente`, `motivo`): actualiza cupos, fechas especiales, `tipo_menu`, `servicio_medico_id` u `observaciones`, registra `cambio_convenio` con `antes`/`despues` y publica `convenio_actualizado`.
 - `POST /convenios/{id}/terminar` (`convenios.editar`, `Idempotency-Key`, `motivo`): bloquea con `FOR UPDATE`, pasa `estado = 'terminado'`, registra `cambio_convenio` (`terminado`), bitácora y publica `convenio_actualizado`.
-- `POST /festivos` (`festivos.editar`, `Idempotency-Key`, `motivo`): valida D2, crea o corrige nombre del festivo (D3), registra bitácora y publica `convenio_actualizado` para ese mes.
+- `POST /festivos` (`festivos.editar`, `Idempotency-Key`, `motivo`): valida D2, crea/reactiva o corrige nombre del festivo en fecha fija (D3; no-op si ya está activo con el mismo nombre), registra bitácora y publica `convenio_actualizado`.
+- `POST /festivos/{fecha}/deshabilitar` (`festivos.editar`, `Idempotency-Key`, `motivo`): valida D2 y que no haya convenios vigentes con esa `fecha_especial` (409 `operacion_no_permitida`), marca `activo = false` sin `DELETE`, registra bitácora y publica `convenio_actualizado`.
 
 **Aceptación**
 - Pruebas contra MySQL 8: usuario `docencia` general intentando crear/editar/terminar/agregar festivo → 403; líder de Docencia sí puede; duplicado médico+mes → 409 `ya_existe`; concurrencia `version` → 409 `cambio_concurrente`; evento `convenio_actualizado` en `evento_pendiente` sin datos personales.
@@ -173,11 +174,11 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Hacer** [API 5], [API 10], [MD 10.1], [LT 5.4], [SUP S-02–S-05]:
 - Crear `backend/sgda/modulos/convenios/lector.py` con `LectorConvenios` (`tipo = "convenios"`) registrado en `cargas.registrar_lector`:
-  - Leer filas 1–3 con celdas combinadas y mapear columnas por encabezado normalizado (sin tildes ni espacios sobrantes, incluyendo «Típo de Menú»); ignorar «No.»; leer documento siempre como texto.
+  - Leer filas 1–3 con celdas combinadas y mapear columnas por encabezado normalizado (sin tildes ni espacios sobrantes, incluyendo «Típo de Menú»); ignorar «No.»; leer documento siempre como texto; mapear el alias obligatorio **«Cena» (Excel) ↔ «Comida» (franja médica en P2)** para no perder cupos de cena.
   - Detectar columnas de «Fechas Sábados y Domingos Turnos Diurnos» por número de día en fila 3 (S-03); «SI» → `fecha_especial` para la franja `Almuerzo` de médicos (S-02).
-  - Validar cada fila (documento vacío, cantidad no numérica/negativa, día inexistente en el mes, tipo de menú distinto de Normal/Vegetariano) y clasificar `resultado` en `nuevo`, `modificado`, `sin_cambios` o error.
+  - Validar cada fila (documento vacío, documento duplicado en el mismo archivo, cantidad no numérica/negativa, día inexistente en el mes, tipo de menú distinto de Normal/Vegetariano) y clasificar `resultado` en `nuevo`, `modificado`, `sin_cambios` o error.
   - En `resumen(...)`, reportar conteos (`nuevos`, `modificados`, `sin_cambios`, `a_terminar` si `modo == 'reemplazar'`).
-  - En `aplicar(db, fila_carga)` (y cierre de carga en modo `reemplazar`): respetar S-05 (columna ausente conserva valor anterior; celda vacía en columna presente deja 0/vacío), terminar los convenios ausentes en modo `reemplazar`, escribir `cambio_convenio` (`origen = 'excel'`, `fila_carga_id`) y publicar `convenio_actualizado`.
+  - En `aplicar(db, fila_carga)` (y cierre de carga en modo `reemplazar`): bloquear el convenio existente con `FOR UPDATE`, respetar S-05 (columna ausente conserva valor anterior; celda vacía en columna presente limpia/deja 0 según `CELDA_VACIA_EN_COLUMNA_PRESENTE_LIMPIA_VALOR`), reconstruir los médicos vistos desde BD sin mantener estado en memoria RAM entre lotes (trabajo reanudable/multi-worker) para terminar convenios ausentes en modo `reemplazar`, escribir `cambio_convenio` (`origen = 'excel'`, `fila_carga_id`), registrar en `bitacora` y publicar `convenio_actualizado`.
 
 **Aceptación**
 - Pruebas con archivos `.xlsx` sintéticos de ambos formatos («Listado del mes» y «Novedad del mes») integrados con el flujo de B2: `test_s02_…`, `test_s03_…`, `test_s05_…`, modo `novedades` conserva `Servicio`, modo `reemplazar` termina convenios ausentes, documento leído como texto sin perder ceros.
@@ -213,7 +214,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 ### T6 · Frontend: Cargar Excel de convenios, Calendario de festivos e Historial
 
 **Hacer** siguiendo `cargar-excel-convenios.md`, `calendario-festivos.md` y `historial-convenios.md`:
-- `CargarExcelConveniosPage`: reutiliza `FormularioCarga` y `PanelRevisarCarga` de B2 con selector de `mes` (prellenado automáticamente al seleccionar el archivo con el nombre de archivo/hoja, S-04) y selector de `modo` (`novedades` por defecto / `reemplazar`, mostrando en el diálogo de confirmación cuántos convenios vigentes del mes pasarán a `terminado`).
+- `CargarExcelConveniosPage`: reutiliza `FormularioCarga` y `PanelRevisarCarga` de B2 con selector de `mes` (prellenado automáticamente al seleccionar el archivo con el nombre de archivo/hoja, S-04) y selector de `modo` (`novedades` por defecto / `reemplazar`, mostrando en el diálogo de confirmación cuántos convenios vigentes del mes pasarán a `terminado`). En el callback `alAplicada` de `PanelRevisarCarga`, debe invalidar `['convenios']` y `['servicios-medicos']` en TanStack Query antes de navegar a `/docencia/convenios`.
 - `CalendarioFestivosPage`: lista por año de `GET /festivos?anio=`; botón «Agregar festivo» / editar nombre visible solo para líder de Docencia (`festivos.editar`) con `motivo`.
 - `HistorialConveniosPage`: tabla filtrable de `GET /convenios/cambios`.
 - Registrar rutas en `src/rutas/` con `<ConPermiso>`.

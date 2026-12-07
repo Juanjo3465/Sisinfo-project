@@ -662,12 +662,23 @@ def hay_cargas_aplicando(db: Session, periodo_id: int | None = None) -> bool:
 
 
 def listar_filas_validas(
-    db: Session, carga_id: int, *, despues_de_id: int = 0, limite: int = 500
+    db: Session,
+    carga_id: int,
+    *,
+    despues_de_id: int = 0,
+    limite: int = 500,
+    incluir_incluidas: bool = False,
 ) -> list[dominio.FilaParaAplicar]:
     """Filas válidas, corregidas o de novedad de la carga, en orden, de a `limite`.
     Se pide la siguiente tanda con el `id` de la última. Trae lo corregido en
-    `correcciones`."""
-    filas = repositorio.filas_aplicables(db, carga_id, despues_de_id=despues_de_id, limite=limite)
+    `correcciones`. Con `incluir_incluidas=True` incluye las ya aplicadas."""
+    filas = repositorio.filas_aplicables(
+        db,
+        carga_id,
+        despues_de_id=despues_de_id,
+        limite=limite,
+        incluir_incluidas=incluir_incluidas,
+    )
     correcciones = repositorio.correcciones_por_fila(db, [f.id for f in filas])
     return [
         dominio.FilaParaAplicar(

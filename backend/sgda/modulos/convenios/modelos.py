@@ -10,6 +10,7 @@ from __future__ import annotations
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Computed,
     Date,
@@ -17,6 +18,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    text,
 )
 from sqlalchemy.dialects.mysql import JSON, SMALLINT
 from sqlalchemy.orm import Mapped, mapped_column
@@ -87,6 +89,9 @@ class Festivo(Base):
 
     fecha: Mapped[date] = mapped_column(Date, primary_key=True)
     nombre: Mapped[str] = mapped_column(String(80))
+    activo: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default=text("1")
+    )
     registrado_por: Mapped[int] = fk("usuario.id")
     registrado_en: Mapped[datetime] = mapped_column(InstanteUTC)
 

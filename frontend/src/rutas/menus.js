@@ -178,7 +178,6 @@ export const MENUS_POR_ROL = {
         id: 'festivos',
         texto: 'Festivos',
         a: '/docencia/festivos',
-        permiso: 'festivos.editar',
       },
       {
         id: 'usuarios',
@@ -205,7 +204,6 @@ export const MENUS_POR_ROL = {
         id: 'festivos',
         texto: 'Festivos',
         a: '/docencia/festivos',
-        permiso: 'festivos.editar',
       },
       {
         id: 'usuarios',
