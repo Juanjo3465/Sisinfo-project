@@ -20,6 +20,25 @@ from sgda.modulos.convenios.modelos import (
 )
 
 
+def _aplicar_filtro_q_medico(consulta: Select, q: str | None) -> Select:
+    """Aplica filtro `q` según [API 1.5]: ignora vacío; numérico → documento exacto;
+    texto → prefijo sobre nombre_completo (y documento si es alfanumérico)."""
+    if not q:
+        return consulta
+    termino = q.strip()
+    if not termino:
+        return consulta
+    if termino.isdigit():
+        return consulta.where(Medico.documento == termino)
+    patron = f"{termino}%"
+    return consulta.where(
+        or_(
+            Medico.nombre_completo.ilike(patron),
+            Medico.documento.ilike(patron),
+        )
+    )
+
+
 def consulta_convenios(
     mes: date,
     *,
@@ -38,14 +57,7 @@ def consulta_convenios(
         consulta = consulta.where(Convenio.servicio_medico_id == servicio_medico_id)
     if tipo_menu is not None:
         consulta = consulta.where(Convenio.tipo_menu == tipo_menu)
-    if q:
-        patron = f"%{q.strip()}%"
-        consulta = consulta.where(
-            or_(
-                Medico.nombre_completo.ilike(patron),
-                Medico.documento.ilike(patron),
-            )
-        )
+    consulta = _aplicar_filtro_q_medico(consulta, q)
     return consulta.order_by(Medico.nombre_completo.asc(), Convenio.id.asc())
 
 
@@ -112,6 +124,18 @@ def fechas_especiales_en_fecha(db: Session, fecha: date) -> list[FechaEspecial]:
     )
 
 
+def contar_convenios_vigentes_con_fecha_especial(db: Session, fecha: date) -> int:
+    """Cuenta convenios `vigente` que tienen `fecha` registrada en `fecha_especial`."""
+    from sqlalchemy import func
+
+    total = db.scalar(
+        select(func.count(func.distinct(FechaEspecial.convenio_id)))
+        .join(Convenio, Convenio.id == FechaEspecial.convenio_id)
+        .where(FechaEspecial.fecha == fecha, Convenio.estado == "vigente")
+    )
+    return int(total or 0)
+
+
 def cambios_de_convenio(db: Session, convenio_id: int) -> list[CambioConvenio]:
     """Historial de un convenio; aprovecha el índice `convenio_en` (`convenio_id`, `en`)."""
     return list(
@@ -148,14 +172,7 @@ def consulta_cambios_convenios(
         consulta = consulta.where(CambioConvenio.cambio == cambio)
     if origen is not None:
         consulta = consulta.where(CambioConvenio.origen == origen)
-    if q:
-        patron = f"%{q.strip()}%"
-        consulta = consulta.where(
-            or_(
-                Medico.nombre_completo.ilike(patron),
-                Medico.documento.ilike(patron),
-            )
-        )
+    consulta = _aplicar_filtro_q_medico(consulta, q)
     return consulta.order_by(CambioConvenio.en.desc(), CambioConvenio.id.desc())
 
 

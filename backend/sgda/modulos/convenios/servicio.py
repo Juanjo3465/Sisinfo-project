@@ -7,6 +7,7 @@ ni niveles superiores [LT 5.1], [LT 5.3].
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Callable, Sequence
 from datetime import date, timedelta
 
@@ -88,9 +89,23 @@ def _exigir_familia(usuario: UsuarioActual, familias: frozenset[str]) -> str:
     return familia
 
 
-def _nombres_franjas(db: Session, fecha_referencia: date) -> dict[int, str]:
+def _ultimo_dia_mes(mes: date) -> date:
+    """Último día calendario del mes indicado (para consultas de vigencia y D2)."""
+    return date(mes.year, mes.month, calendar.monthrange(mes.year, mes.month)[1])
+
+
+def _validar_mes_no_en_periodo_aprobado(db: Session, mes: date) -> None:
+    """Valida D2 sobre el rango completo del mes (inicio, mitad y fin de mes) para
+    cubrir periodos mensuales, quincenales o especiales [D2]."""
+    ultimo = _ultimo_dia_mes(mes)
+    mitad = date(mes.year, mes.month, 15)
+    for fecha_ref in (date(mes.year, mes.month, 1), mitad, ultimo):
+        parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha_ref)
+
+
+def _nombres_franjas(db: Session, mes: date) -> dict[int, str]:
     franjas = parametros_servicio.obtener_franjas_del_dia(
-        db, fecha_referencia, incluir_inactivas=True
+        db, _ultimo_dia_mes(mes), incluir_inactivas=True
     )
     return {int(f["id"]): str(f["nombre"]) for f in franjas}
 
@@ -357,7 +372,9 @@ def _limpiar_motivo(valor: str) -> str:
 
 
 def _franjas_medicos_activas(db: Session, mes: date) -> tuple[dict[int, str], int | None]:
-    franjas = parametros_servicio.obtener_franjas_del_dia(db, mes, incluir_inactivas=False)
+    franjas = parametros_servicio.obtener_franjas_del_dia(
+        db, _ultimo_dia_mes(mes), incluir_inactivas=False
+    )
     validas = {
         int(f["id"]): str(f["nombre"])
         for f in franjas
@@ -482,7 +499,7 @@ def crear_convenio(db: Session, usuario: UsuarioActual, entrada: ConvenioCrear) 
     exigir_permiso(usuario, PERMISO_EDITAR)
     motivo = _limpiar_motivo(entrada.motivo)
     mes = dominio.normalizar_mes(entrada.mes)
-    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, mes)
+    _validar_mes_no_en_periodo_aprobado(db, mes)
 
     documento = dominio.normalizar_documento(entrada.documento)
     nombre_completo = dominio.normalizar_nombre_completo(entrada.nombre_completo)
@@ -500,7 +517,17 @@ def crear_convenio(db: Session, usuario: UsuarioActual, entrada: ConvenioCrear) 
         db.add(medico)
         db.flush()
     elif medico.nombre_completo != nombre_completo:
+        nombre_anterior = medico.nombre_completo
         medico.nombre_completo = nombre_completo
+        bitacora.registrar(
+            db,
+            usuario,
+            "editar",
+            tabla="medico",
+            registro_id=medico.id,
+            antes={"nombre_completo": nombre_anterior},
+            despues={"nombre_completo": nombre_completo, "motivo": motivo},
+        )
 
     existente = repositorio.obtener_convenio_medico_mes(db, medico.id, mes)
     if existente is not None:
@@ -591,7 +618,7 @@ def editar_convenio(
             "No se puede editar un convenio terminado.",
             codigo=Codigos.OPERACION_NO_PERMITIDA,
         )
-    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, convenio.mes)
+    _validar_mes_no_en_periodo_aprobado(db, convenio.mes)
 
     campos = entrada.model_fields_set
     ahora = _instante_naive()
@@ -695,8 +722,11 @@ def editar_convenio(
             "editar",
             tabla="convenio",
             registro_id=convenio.id,
-            antes={"cambios": [c[0] for c in cambios_registrados]},
-            despues={"motivo": motivo},
+            antes={tipo: antes for tipo, antes, _ in cambios_registrados},
+            despues={
+                **{tipo: despues for tipo, _, despues in cambios_registrados},
+                "motivo": motivo,
+            },
         )
         _publicar_convenio_actualizado(db, convenio)
         db.flush()
@@ -713,7 +743,7 @@ def terminar_convenio(
     convenio = repositorio.bloquear_convenio(db, convenio_id)
     if convenio is None:
         raise NoEncontrado("El convenio no existe.")
-    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, convenio.mes)
+    _validar_mes_no_en_periodo_aprobado(db, convenio.mes)
     if convenio.estado == "terminado":
         raise Conflicto(
             "El convenio ya se encuentra terminado.",
@@ -761,6 +791,9 @@ def guardar_festivo(db: Session, usuario: UsuarioActual, entrada: FestivoCrear) 
 
     ahora = _instante_naive()
     existente = repositorio.bloquear_festivo(db, entrada.fecha)
+    if existente is not None and existente.activo and existente.nombre == nombre:
+        # Sin cambios efectivos: evitar duplicar bitácora o evento innecesario.
+        return _serializar_festivo(existente)
     if existente is None:
         festivo = Festivo(
             fecha=entrada.fecha,
@@ -823,6 +856,14 @@ def deshabilitar_festivo(
     if not festivo.activo:
         raise Conflicto(
             "El festivo ya está deshabilitado.",
+            codigo=Codigos.OPERACION_NO_PERMITIDA,
+        )
+
+    usos = repositorio.contar_convenios_vigentes_con_fecha_especial(db, fecha)
+    if usos > 0:
+        raise Conflicto(
+            f"No se puede deshabilitar el festivo porque {usos} convenio(s) vigente(s) "
+            "tienen registrada esa fecha especial.",
             codigo=Codigos.OPERACION_NO_PERMITIDA,
         )
 

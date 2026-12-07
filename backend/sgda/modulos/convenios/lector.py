@@ -212,7 +212,8 @@ def _mes_desde_contexto(carga: ContextoCarga) -> date:
 
 def _franjas_medicos_por_clave(db: Session, mes: date) -> dict[str, int]:
     """Mapa `clave_normalizada` ('desayuno', 'almuerzo', 'cena', 'refrigerio') -> `franja_id`."""
-    franjas = parametros_servicio.obtener_franjas_del_dia(db, mes, incluir_inactivas=False)
+    ultimo = date(mes.year, mes.month, calendar.monthrange(mes.year, mes.month)[1])
+    franjas = parametros_servicio.obtener_franjas_del_dia(db, ultimo, incluir_inactivas=False)
     mapa: dict[str, int] = {}
     for f in franjas:
         if f.get("tipo") == "normal" and f.get("aplica_a") in ("medicos", "ambos"):
@@ -574,7 +575,9 @@ class LectorConvenios:
     ) -> ResultadoAplicacion:
         mes = _mes_desde_contexto(carga)
         modo = str(carga.campos.get("modo", "novedades"))
-        parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, mes)
+        ultimo_dia = date(mes.year, mes.month, calendar.monthrange(mes.year, mes.month)[1])
+        for fecha_ref in (mes, date(mes.year, mes.month, 15), ultimo_dia):
+            parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha_ref)
 
         franjas_por_clave = _franjas_medicos_por_clave(db, mes)
         clave_alm = dominio.normalizar_texto_sin_tildes(dominio.FRANJA_FECHA_ESPECIAL_POR_DEFECTO)
