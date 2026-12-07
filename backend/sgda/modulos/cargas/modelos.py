@@ -28,6 +28,7 @@ class Carga(Base):
     franja_id: Mapped[int | None] = fk("franja.id")
     tardia: Mapped[bool] = mapped_column(Boolean)
     motivo: Mapped[str | None] = mapped_column(String(255))
+    campos: Mapped[dict | None] = mapped_column(JSON)  # `campos_requeridos` del formulario
     filas_leidas: Mapped[int] = mapped_column(IdNormal)
     filas_validas: Mapped[int] = mapped_column(IdNormal)
     filas_con_error: Mapped[int] = mapped_column(IdNormal)
@@ -52,6 +53,7 @@ class Carga(Base):
             name="estado_valido",
         ),
         Index("tipo_cargada", "tipo", "cargada_en"),
+        Index("ix_carga_cargada_en_id", "cargada_en", "id"),
         Index("fecha_franja_estado", "fecha_servicio", "franja_id", "estado"),
         Index("periodo_estado", "periodo_id", "estado"),
     )

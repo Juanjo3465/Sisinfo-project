@@ -79,6 +79,13 @@ def sesion_bd() -> Iterator[Session]:
         yield db
 
 
+def cerrar_lectura(db: Session) -> None:
+    """Cierra una transacción implícita de solo lectura (autobegin) antes de ejecutar
+    una operación externa y abrir luego la transacción de escritura."""
+    if db.in_transaction():
+        db.rollback()
+
+
 # Código de MySQL para un deadlock detectado (se reintenta una vez).
 CODIGO_DEADLOCK = 1213
 

@@ -121,10 +121,23 @@ def test_documentacion_oculta_en_produccion(monkeypatch):
 
     monkeypatch.setattr(ajustes, "entorno", "produccion")
     monkeypatch.setattr(ajustes, "bd_clave", "secreto-de-prueba")  # para pasar la validación
+    monkeypatch.setattr(ajustes, "s3_access_key", "minio-key")
+    monkeypatch.setattr(ajustes, "s3_secret_key", "minio-secret")
     app = main.crear_app()
     cli = TestClient(app)
     assert cli.get("/api/v1/docs").status_code == 404
     assert cli.get("/api/v1/openapi.json").status_code == 404
+
+
+def test_produccion_exige_credenciales_s3(monkeypatch):
+    from sgda.core.config import ajustes
+
+    monkeypatch.setattr(ajustes, "entorno", "produccion")
+    monkeypatch.setattr(ajustes, "bd_clave", "secreto-de-prueba")
+    monkeypatch.setattr(ajustes, "s3_access_key", "")
+    monkeypatch.setattr(ajustes, "s3_secret_key", "")
+    with pytest.raises(RuntimeError, match="S3"):
+        main._validar_config()
 
 
 def test_toda_ruta_post_fuera_de_auth_tiene_idempotencia():

@@ -19,6 +19,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/nutricion/historiales/peticiones` (P4)
 - `/nutricion/historiales/versiones` (P3)
 - `/nutricion/historiales/cargas` (B2)
+- `/nutricion/cargas/nueva` y `/nutricion/cargas/:id` (B2 · cargar y revisar; nueva requiere `programacion.cargar`)
 
 ## Enfermería y Urgencias (`/enfermeria/*`)
 
@@ -39,6 +40,8 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/hoteleria/medicos/comidas` (P7)
 - `/hoteleria/medicos/convenios` (P6)
 - `/hoteleria/archivos` (B2)
+- `/hoteleria/archivos/biometrico` y `/hoteleria/archivos/contingencia` (B2 · requieren `cargas.biometrico` y `cargas.contingencia_hoteleria`)
+- `/hoteleria/cargas/:id` (B2 · revisar carga)
 - `/hoteleria/periodos` (P10)
 - `/hoteleria/reportes` (P11)
 - `/hoteleria/parametros` (P2)
@@ -55,6 +58,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/docencia/festivos` (P6 · requiere permiso `festivos.editar`)
 - `/docencia/historiales/convenios` (P6)
 - `/docencia/historiales/cargas` (B2)
+- `/docencia/cargas/:id` (B2 · revisar carga)
 
 ## Administración TI (`/admin/*`)
 
@@ -62,3 +66,9 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/admin/usuarios` (P1)
 - `/admin/roles` (P1)
 - `/admin/historiales/usuarios` (P1)
+
+## Cómo reemplazar una pantalla provisional
+
+1. Agrega la ruta a `rutasPorRol.js` (con `permiso` si la ruta lo pide y `rutaMenu` si debe marcar otra opción del menú, como las rutas con `:id`).
+2. Exporta la vista desde el `index.js` de tu módulo y regístrala en `vistas.js` (`'/ruta': MiVista`).
+3. La vista recibe `propsPantalla` (sesión, menú, ruta activa, horario, salir y tema) y lo pasa a `Pantalla`.

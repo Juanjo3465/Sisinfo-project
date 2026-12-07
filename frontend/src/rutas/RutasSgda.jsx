@@ -21,6 +21,7 @@ import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
 import { NoEncontrado, SinPermiso } from './PaginasEstadoRuta.jsx';
 import { RUTAS_POR_ROL } from './rutasPorRol.js';
+import { VISTAS_POR_RUTA } from './vistas.js';
 import estilos from './Rutas.module.css';
 
 export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } = {}) {
@@ -273,30 +274,35 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
           />
           {rutasRol
             .filter((r) => r.paquete !== 'P1')
-            .map((r) => (
-            <Route
-              key={r.ruta}
-              path={r.ruta}
-              element={
-                r.permiso && !puede(r.permiso) ? (
-                  <SinPermiso rutaInicio={rutaInicio} />
-                ) : (
-                  <PaginaProvisional
-                    sesion={sesionTexto}
-                    rolBase={rolBase}
-                    menu={menu}
-                    rutaActual={r.ruta}
-                    titulo={r.titulo}
-                    paquete={r.paquete}
-                    horario={r.horario}
-                    alSalir={alSalir}
-                    tema={tema}
-                    alCambiarTema={alCambiarTema}
-                  />
-                )
-              }
-            />
-          ))}
+            .map((r) => {
+              const Vista = VISTAS_POR_RUTA[r.ruta];
+              const propsPantalla = {
+                sesion: sesionTexto,
+                rolBase,
+                menu,
+                rutaActual: r.rutaMenu ?? r.ruta,
+                titulo: r.titulo,
+                horario: r.horario,
+                alSalir,
+                tema,
+                alCambiarTema,
+              };
+              return (
+                <Route
+                  key={r.ruta}
+                  path={r.ruta}
+                  element={
+                    r.permiso && !puede(r.permiso) ? (
+                      <SinPermiso rutaInicio={rutaInicio} />
+                    ) : Vista ? (
+                      <Vista propsPantalla={propsPantalla} />
+                    ) : (
+                      <PaginaProvisional {...propsPantalla} paquete={r.paquete} />
+                    )
+                  }
+                />
+              );
+            })}
         </>
       ) : null}
 
