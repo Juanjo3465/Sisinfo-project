@@ -957,3 +957,72 @@ def buscar_medico_por_documento(db: Session, documento: str) -> dict | None:
         "documento": medico.documento,
         "nombre_completo": medico.nombre_completo,
     }
+
+
+def buscar_medicos(db: Session, q: str | None = None, *, limite: int = 50) -> list[dict]:
+    """Busca médicos por nombre o documento en el catálogo único de `convenios` [D4 P7]."""
+    medicos = repositorio.buscar_medicos(db, q, limite=limite)
+    return [
+        {
+            "id": m.id,
+            "documento": m.documento,
+            "nombre_completo": m.nombre_completo,
+        }
+        for m in medicos
+    ]
+
+
+def obtener_medicos_por_ids(db: Session, medico_ids: Sequence[int]) -> dict[int, dict]:
+    """Resuelve médicos en lote por id para listados de P7 sin importar `convenios.modelos`."""
+    medicos = repositorio.medicos_por_id(db, medico_ids)
+    return {
+        mid: {
+            "id": m.id,
+            "documento": m.documento,
+            "nombre_completo": m.nombre_completo,
+        }
+        for mid, m in medicos.items()
+    }
+
+
+def obtener_convenios_mes_por_medicos(
+    db: Session, mes: date, medico_ids: Sequence[int]
+) -> dict[int, dict]:
+    """Resuelve en lote los convenios del mes (cupos y fechas especiales) para `medico_ids`."""
+    if not medico_ids:
+        return {}
+    mes_norm = dominio.normalizar_mes(mes)
+    convenios = repositorio.convenios_mes_por_medicos(db, mes_norm, medico_ids)
+    if not convenios:
+        return {}
+    conv_ids = [c.id for c in convenios.values()]
+    cupos_map = repositorio.cupos_por_convenios(db, conv_ids)
+    fechas_map = repositorio.fechas_especiales_por_convenios(db, conv_ids)
+    servicios_ids = [c.servicio_medico_id for c in convenios.values() if c.servicio_medico_id]
+    servicios = repositorio.servicios_por_id(db, servicios_ids)
+    resultado: dict[int, dict] = {}
+    for mid, c in convenios.items():
+        srv = servicios.get(c.servicio_medico_id) if c.servicio_medico_id is not None else None
+        resultado[mid] = {
+            "id": c.id,
+            "medico_id": c.medico_id,
+            "mes": c.mes,
+            "estado": c.estado,
+            "tipo_menu": c.tipo_menu,
+            "servicio_medico_id": c.servicio_medico_id,
+            "servicio_medico_nombre": srv.nombre if srv is not None else None,
+            "cupos": {cu.franja_id: int(cu.cantidad) for cu in cupos_map.get(c.id, [])},
+            "fechas_especiales": [(fe.fecha, fe.franja_id) for fe in fechas_map.get(c.id, [])],
+        }
+    return resultado
+
+
+def obtener_festivos_mes(db: Session, mes: date) -> set[date]:
+    """Fechas de festivos activos del mes indicado (para recálculo y conteos hábiles en P7)."""
+    mes_norm = dominio.normalizar_mes(mes)
+    return repositorio.fechas_festivos_activos_en_rango(db, mes_norm, _ultimo_dia_mes(mes_norm))
+
+
+def obtener_festivos_en_rango(db: Session, desde: date, hasta: date) -> set[date]:
+    """Fechas de festivos activos dentro de `[desde, hasta]`."""
+    return repositorio.fechas_festivos_activos_en_rango(db, desde, hasta)

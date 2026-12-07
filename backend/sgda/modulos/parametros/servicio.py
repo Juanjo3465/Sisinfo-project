@@ -661,6 +661,39 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
     return item
 
 
+def obtener_items_por_ids(db: Session, item_ids) -> dict[int, dict]:
+    """Resuelve ítems del catálogo en lote por id (público para P7/P10)."""
+    ids_unicos = list({int(iid) for iid in item_ids})
+    if not ids_unicos:
+        return {}
+    return {
+        item.id: {
+            "id": item.id,
+            "categoria": item.categoria,
+            "nombre": item.nombre,
+            "codigo": item.codigo,
+            "sin_servicio": item.sin_servicio,
+        }
+        for item in repositorio.items_por_ids(db, ids_unicos)
+    }
+
+
+def obtener_menus_medicos_franja(db: Session, franja_id: int, fecha: date) -> list[dict]:
+    """Menús de médicos (`categoria == 'menu_medico'`) vigentes en `fecha` para `franja_id`
+    (público para P7 `consumos_medicos`)."""
+    items = repositorio.menus_medicos_en_franja(db, franja_id, fecha)
+    return [
+        {
+            "id": item.id,
+            "categoria": item.categoria,
+            "nombre": item.nombre,
+            "codigo": item.codigo,
+            "sin_servicio": item.sin_servicio,
+        }
+        for item in items
+    ]
+
+
 def _validar_franjas_del_contrato(
     db: Session,
     contrato_id: int,
