@@ -1,0 +1,34 @@
+# Sprint P7 — Paquete P7 (Médicos en hotelería)
+
+Estados: **Implementado** (en código/pruebas) · **Aprobado** (decidido) · **Pendiente**.
+Requisitos trazados: `RF-10`, `RF-11`, `RF-12`, `RNF-07`, `RNF-11`.
+
+## Objetivo
+
+Construir el módulo `consumos_medicos` (nivel 4) del backend (reglas puras de dominio, endpoints de médicos/comidas/marcaciones, lector del biométrico registrado en B2, manejador `convenio_actualizado`, gancho de uso de comidas para P6, servicios públicos para P8/P9/P10 y semillas) y las pantallas de Hotelería + consulta de Docencia en el frontend (`frontend/src/features/consumos_medicos/`), siguiendo `docs/guias/paquetes/p7-medicos-hoteleria.md`.
+
+## Decisiones acordadas (D1–D4)
+
+- **D1 (`S-40` · menú obligatorio sin convenio):** si hotelería registra una comida de un médico sin convenio vigente (`sin_convenio`), debe indicar explícitamente `menu_dieta_id` (`400 datos_invalidos` si se omite). Parametrizado en `dominio.EXIGIR_MENU_SIN_CONVENIO` y documentado como `S-40` en [supuestos-por-confirmar.md](../supuestos-por-confirmar.md). **Aprobado / Implementado**.
+- **D2 (`S-17` · lector del biométrico):** ubicar columnas por encabezado normalizado (`Documento`, `Fecha` / `Fecha y hora`, `Nombre` opcional) leyendo `Documento` como texto; documento inexistente en `medico` genera observación de fila para revisión sin crear médicos fantasma. **Aprobado**.
+- **D3 (`S-41` · marcaciones fuera de franja y resolución 1-a-1 en P9):** `TOLERANCIA_MARCACION_MIN = 0` en `dominio.py`; marcaciones fuera de `[desde, hasta]` se guardan con `franja_id = NULL` sin rechazarse ni enlazarse automáticamente, pasando la comida sin marcación a novedad `diferencia_biometrico` en cierre (P9). En resolución `se_paga`, el líder elige explícitamente una marcación libre del mismo `(medico_id, fecha)` (relación 1-a-1 garantizada por `aplicar_ajuste_comida`) o usa ajuste de valor si no hay marcación. Documentado como `S-41` en [supuestos-por-confirmar.md](../supuestos-por-confirmar.md) y en `CL-12` de [p9-cierre-novedades-ajustes.md](../guias/paquetes/p9-cierre-novedades-ajustes.md). **Aprobado / Implementado (dominio)**.
+- **D4 (catálogo único de médicos en P6):** `GET /medicos?q=` delega en `convenios.servicio` (añadiendo helpers públicos de solo lectura en P6) y enriquece en P7 con convenio y comidas usadas del mes. **Aprobado**.
+
+## Entregables por tarea
+
+| Tarea | Entregable | Estado |
+|---|---|---|
+| T0 | Orientación, lectura de contratos B1/B2/P2/P6, definición de D1–D4, documentación de `S-40`/`S-41` y `CL-12` en guía P9, y creación de rama `paquete/p7` | Implementado |
+| T1 | Reglas puras en `consumos_medicos/dominio.py` (`evaluar_estado_convenio`, `resolver_menu_comida`, `franja_de_marcacion`, `recalcular_estados_mes`) y pruebas unitarias `test_dominio.py` (`test_s01`, `test_s02`, `test_s06`, `test_s07`, `test_s08`, `test_s40`, `test_s41`, `CL-01`, `CL-04`, `CL-05`, `CL-06`, `CL-07`) | Implementado |
+| T2 | Endpoints y servicio de comidas, médicos y marcaciones (`POST/GET/PATCH /comidas-medicos`, `GET /medicos?q=`, `GET /medicos/{id}/comidas`, `GET /marcaciones`), helpers de lectura en P2/P6, pruebas MySQL 8 y `EXPLAIN` | Pendiente |
+| T3 | Lector del biométrico (`consumos_medicos/lector.py`, `test_s17`) registrado en B2 y manejador idempotente `CONVENIO_ACTUALIZADO` (`consumos_medicos/manejadores.py`) | Pendiente |
+| T4 | Gancho `registrar_proveedor_uso_comidas` en P6, contrato público para P8/P9/P10 (`crear_comida_contingencia`, `comidas_del_periodo_para_cruce`, `aplicar_ajuste_comida`, `obtener_comida_para_liquidacion`), semillas y pruebas de concurrencia | Pendiente |
+| T5 | Frontend en `frontend/src/features/consumos_medicos/` (`ConsultaComidasMedicos`, `RegistrarComidaMedicoPage`, `DetalleEditarComidaMedicoPage`, `ComidasDelMedicoPage`, `ConsultaMarcaciones`), rutas Hotelería/Docencia y pruebas Vitest + MSW + `axe` | Pendiente |
+
+## Verificación acumulada
+
+- **T1:** 14 pruebas unitarias puras en verde (`test_dominio.py`, 0.60 s), `ruff check`, `ruff format --check` y `lint-imports` (14 contratos KEPT, 0 rotos) en verde.
+
+## Siguiente acción recomendada
+
+Iniciar **T2 · Registro, edición y consultas de comidas** en rama `p7/t2-comidas-consultas` desde `paquete/p7`.
