@@ -1773,3 +1773,222 @@ def consumos_paciente(db: Session, usuario: UsuarioActual, paciente_id: int, fil
         "pagina": pagina.pagina,
         "tamano": pagina.tamano,
     }
+
+
+ESTADOS_MARCA = ("no_elaborada", "no_entregada")
+
+
+def obtener_version_definitiva(db: Session, fecha: date, franja_id: int) -> dict | None:
+    version = repositorio.version_activa(db, fecha, franja_id)
+    if version is None:
+        return None
+    return {
+        "id": version.id,
+        "numero": version.numero,
+        "estado": version.estado,
+        "definitiva": version.estado == "definitiva",
+        "tardia": version.tardia,
+    }
+
+
+def _resumen_dieta(dieta: DietaProgramada, adicionales: list[ObservacionDieta]) -> dict:
+    return {
+        "id": dieta.id,
+        "registro": dieta.registro,
+        "menu_dieta_id": dieta.menu_dieta_id,
+        "estado": dieta.estado,
+        "envio_id": dieta.envio_id,
+        "observaciones": [
+            {
+                "id": o.id,
+                "menu_dieta_id": o.menu_dieta_id,
+                "cantidad": o.cantidad,
+                "estado": o.estado,
+            }
+            for o in adicionales
+        ],
+    }
+
+
+def obtener_dieta_para_peticion(
+    db: Session, paciente_id: int, fecha: date, franja_id: int
+) -> list[dict]:
+    version = repositorio.version_activa(db, fecha, franja_id)
+    if version is None:
+        return []
+    repositorio.bloquear_version(db, version.id)
+    dietas = repositorio.dietas_de_paciente_en_version(db, version.id, paciente_id, bloquear=True)
+    adicionales: dict[int, list[ObservacionDieta]] = defaultdict(list)
+    for obs in repositorio.observaciones_de_dietas(db, [d.id for d in dietas]):
+        adicionales[obs.dieta_programada_id].append(obs)
+    return [_resumen_dieta(d, adicionales[d.id]) for d in dietas]
+
+
+def reemplazar_dieta_por_peticion(
+    db: Session, paciente_id: int, fecha: date, franja_id: int, peticion_id: int
+) -> dict:
+    version = repositorio.version_activa(db, fecha, franja_id)
+    efectos: dict[str, Any] = {
+        "dietas_reemplazadas": [],
+        "observaciones_canceladas": [],
+        "dieta_ya_enviada": False,
+    }
+    if version is None:
+        return efectos
+    dietas = repositorio.dietas_de_paciente_en_version(db, version.id, paciente_id, bloquear=True)
+    activas = [d for d in dietas if d.estado not in ("cancelada", "reemplazada")]
+    for dieta in activas:
+        efectos["dieta_ya_enviada"] = efectos["dieta_ya_enviada"] or dieta.estado != "programada"
+        dieta.estado = "reemplazada"
+        dieta.reemplazada_por_peticion_id = peticion_id
+        efectos["dietas_reemplazadas"].append(
+            {"id": dieta.id, "menu_dieta_id": dieta.menu_dieta_id, "registro": dieta.registro}
+        )
+    for obs in repositorio.observaciones_de_dietas(db, [d.id for d in activas]):
+        if obs.estado == "programada":
+            obs.estado = "cancelada"
+            obs.cancelada_por_peticion_id = peticion_id
+            efectos["observaciones_canceladas"].append(obs.id)
+    db.flush()
+    return efectos
+
+
+def marcar_enviadas(
+    db: Session, envio_id: int, dieta_ids: list[int], observacion_ids: list[int]
+) -> dict:
+    dietas = repositorio.bloquear_dietas(db, sorted(set(dieta_ids)))
+    observaciones = repositorio.bloquear_observaciones(db, sorted(set(observacion_ids)))
+    if len(dietas) != len(set(dieta_ids)) or len(observaciones) != len(set(observacion_ids)):
+        raise NoEncontrado("Alguna dieta u observación no existe.")
+    for elemento in (*dietas, *observaciones):
+        if elemento.estado != "programada":
+            raise Conflicto(
+                "Alguna dieta u observación ya no está pendiente de envío.", Codigos.YA_ENVIADO
+            )
+    for elemento in (*dietas, *observaciones):
+        elemento.estado = "enviada"
+        elemento.envio_id = envio_id
+    db.flush()
+    return {"dietas": len(dietas), "observaciones": len(observaciones)}
+
+
+def marcar_entrega(
+    db: Session,
+    estado: str,
+    dieta_ids: list[int],
+    observacion_ids: list[int],
+    usuario_id: int,
+    justificacion: str,
+    ahora: datetime | None = None,
+) -> dict:
+    if estado not in ESTADOS_MARCA:
+        raise DatosInvalidos({"estado": "Debe ser no_elaborada o no_entregada."})
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    dietas = repositorio.bloquear_dietas(db, sorted(set(dieta_ids)))
+    observaciones = repositorio.bloquear_observaciones(db, sorted(set(observacion_ids)))
+    if len(dietas) != len(set(dieta_ids)) or len(observaciones) != len(set(observacion_ids)):
+        raise NoEncontrado("Alguna dieta u observación no existe.")
+    requerido = "programada" if estado == "no_elaborada" else "enviada"
+    for elemento in (*dietas, *observaciones):
+        if elemento.estado != requerido:
+            raise Conflicto(
+                f"Solo se marca {estado.replace('_', ' ')} lo que está {requerido}.",
+                Codigos.OPERACION_NO_PERMITIDA,
+            )
+    for elemento in (*dietas, *observaciones):
+        elemento.estado = estado
+        elemento.marcada_por = usuario_id
+        elemento.marcada_en = momento
+        elemento.justificacion = justificacion
+    db.flush()
+    return {"dietas": len(dietas), "observaciones": len(observaciones)}
+
+
+def crear_dieta_contingencia(
+    db: Session,
+    *,
+    fecha: date,
+    franja_id: int,
+    paciente_id: int,
+    menu_dieta_id: int | None,
+    usuario_id: int,
+    observaciones: str | None = None,
+    ahora: datetime | None = None,
+) -> int:
+    momento = _utc_sin_zona(ahora or ahora_utc())
+    ubicacion = ubicacion_actual(db, paciente_id)
+    version = repositorio.version_activa(db, fecha, franja_id)
+    if version is None:
+        version = VersionProgramacion(
+            fecha=fecha,
+            franja_id=franja_id,
+            numero=repositorio.siguiente_numero(db, fecha, franja_id),
+            estado="definitiva",
+            tardia=True,
+            publicada_por=usuario_id,
+            publicada_en=momento,
+            definitiva_en=momento,
+        )
+        repositorio.guardar(db, version)
+    else:
+        repositorio.bloquear_version(db, version.id)
+    existentes = repositorio.dietas_de_paciente_en_version(db, version.id, paciente_id)
+    prioridad = prioridad_para(db, ubicacion.edad, ubicacion.seccion_id)
+    dieta = DietaProgramada(
+        version_id=version.id,
+        fecha=fecha,
+        franja_id=franja_id,
+        paciente_id=paciente_id,
+        registro=max((d.registro for d in existentes), default=0) + 1,
+        servicio_id=ubicacion.servicio_id,
+        seccion_id=ubicacion.seccion_id,
+        cama_id=ubicacion.cama_id,
+        menu_dieta_id=menu_dieta_id,
+        sin_dieta=menu_dieta_id is None,
+        observaciones=observaciones,
+        prioridad_orden=prioridad[0] if prioridad else None,
+        criterio_prioridad_id=prioridad[1] if prioridad else None,
+        cambio="ingreso",
+        estado="programada",
+    )
+    db.add(dieta)
+    db.flush()
+    return dieta.id
+
+
+def resumen_nutricion(db: Session, usuario: Any, hoy: date | None = None) -> list[dict]:
+    dia = hoy or parametros.fecha_hoy()
+    franjas = [
+        f
+        for f in parametros.obtener_franjas_del_dia(db, dia)
+        if f["tipo"] == "normal" and f.get("aplica_a") in ("pacientes", "ambos") and "corte" in f
+    ]
+    publicadas = [f for f in franjas if repositorio.version_activa(db, dia, f["id"])]
+    pendientes = [f for f in franjas if f not in publicadas]
+    pacientes = repositorio.contar_pacientes_en_censo(db, repositorio.ultimos_censos(db))
+    return [
+        {
+            "id": "franjas_publicadas",
+            "titulo": "Franjas publicadas hoy",
+            "valor": f"{len(publicadas)} de {len(franjas)}",
+            "detalle": "Falta: " + ", ".join(f["nombre"] for f in pendientes)
+            if pendientes
+            else "Todas las franjas tienen versión publicada",
+            "tono": "atencion" if pendientes else "exito",
+            "accion": {"texto": "Programación de hoy", "ruta": "/nutricion/programacion"},
+        },
+        {
+            "id": "proximo_corte",
+            "titulo": "Próximo corte",
+            "valor": pendientes[0]["corte"] if pendientes else "—",
+            "detalle": pendientes[0]["nombre"] if pendientes else "Sin cortes pendientes",
+            "tono": "neutro",
+        },
+        {
+            "id": "pacientes_censo",
+            "titulo": "Pacientes en el censo",
+            "valor": str(pacientes),
+            "detalle": "Según el último censo de cada área",
+            "tono": "neutro",
+        },
+    ]

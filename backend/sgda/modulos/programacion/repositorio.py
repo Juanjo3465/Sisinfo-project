@@ -597,3 +597,66 @@ def por_ids(db: Session, modelo: type, ids: set[int]) -> dict[int, Any]:
     if not ids:
         return {}
     return {fila.id: fila for fila in db.scalars(select(modelo).where(modelo.id.in_(ids)))}
+
+
+def dietas_de_paciente_en_version(
+    db: Session, version_id: int, paciente_id: int, bloquear: bool = False
+) -> list[DietaProgramada]:
+    consulta = (
+        select(DietaProgramada)
+        .where(
+            DietaProgramada.version_id == version_id,
+            DietaProgramada.paciente_id == paciente_id,
+        )
+        .order_by(DietaProgramada.registro, DietaProgramada.id)
+    )
+    if bloquear:
+        consulta = consulta.with_for_update()
+    return list(db.scalars(consulta))
+
+
+def bloquear_dietas(db: Session, ids: list[int]) -> list[DietaProgramada]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.id.in_(ids))
+            .order_by(DietaProgramada.id)
+            .with_for_update()
+        )
+    )
+
+
+def bloquear_observaciones(db: Session, ids: list[int]) -> list[ObservacionDieta]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.id.in_(ids))
+            .order_by(ObservacionDieta.id)
+            .with_for_update()
+        )
+    )
+
+
+def contar_pacientes_en_censo(db: Session, ultimos: dict[int, datetime]) -> int:
+    if not ultimos:
+        return 0
+    return (
+        db.scalar(
+            select(func.count(func.distinct(RegistroCenso.paciente_id)))
+            .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+            .join(Servicio, Servicio.id == Seccion.servicio_id)
+            .where(
+                or_(
+                    *(
+                        and_(Servicio.area_id == area_id, RegistroCenso.generado_en == generado)
+                        for area_id, generado in ultimos.items()
+                    )
+                )
+            )
+        )
+        or 0
+    )
