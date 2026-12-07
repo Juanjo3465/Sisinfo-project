@@ -110,7 +110,7 @@ def corregir_catalogo(
 
 # --- Aplicación -----------------------------------------------------------------
 
-_TODOS = ("core", "acceso", "parametros")
+_TODOS = ("core", "acceso", "parametros", "programacion")
 
 
 def _ordenar(grupos: list[str]) -> list[str]:
@@ -161,3 +161,4 @@ from sgda.semillas import core as _core  # noqa: E402,F401
 
 # Grupo del contrato (P2): se registra al importar el paquete de semillas.
 from sgda.semillas import parametros as _parametros  # noqa: E402,F401
+from sgda.semillas import programacion as _programacion  # noqa: E402,F401
