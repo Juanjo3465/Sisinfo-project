@@ -334,6 +334,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     expect(inputNombre.value).toBe('Normal');
     await user.type(screen.getByLabelText('Motivo'), 'Ajuste');
     await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await screen.findByRole('heading', { name: 'Parámetros del contrato' });
   });
 
   it('gestiona pestañas Franjas (editar franja), Impuestos y Contrato (editar y nuevo)', async () => {
@@ -392,6 +393,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     await user.type(within(dlgContrato).getByLabelText('Motivo'), 'Otrosí 1');
     await user.click(within(dlgContrato).getByRole('button', { name: 'Guardar cambios' }));
     await waitFor(() => expect(contratoEditado?.motivo).toBe('Otrosí 1'));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   });
 
   it('renderiza NuevoContratoPage y NuevoPeriodoDialogo', async () => {
