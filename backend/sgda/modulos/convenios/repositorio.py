@@ -280,3 +280,37 @@ def listar_convenios_vigentes_mes(
     if bloquear:
         consulta = consulta.with_for_update()
     return list(db.scalars(consulta.order_by(Convenio.id.asc())).all())
+
+
+def contar_convenios_mes_por_estado(db: Session, mes: date) -> dict[str, int]:
+    from sqlalchemy import func
+
+    filas = db.execute(
+        select(Convenio.estado, func.count(Convenio.id))
+        .where(Convenio.mes == mes)
+        .group_by(Convenio.estado)
+    ).all()
+    return {str(estado): int(total) for estado, total in filas}
+
+
+def contar_festivos_activos_anio(db: Session, anio: int) -> int:
+    from sqlalchemy import func
+
+    total = db.scalar(
+        select(func.count(Festivo.fecha)).where(
+            Festivo.fecha >= date(anio, 1, 1),
+            Festivo.fecha <= date(anio, 12, 31),
+            Festivo.activo.is_(True),
+        )
+    )
+    return int(total or 0)
+
+
+def ultimos_cambios_convenio(db: Session, limite: int = 5) -> list[CambioConvenio]:
+    return list(
+        db.scalars(
+            select(CambioConvenio)
+            .order_by(CambioConvenio.en.desc(), CambioConvenio.id.desc())
+            .limit(limite)
+        ).all()
+    )

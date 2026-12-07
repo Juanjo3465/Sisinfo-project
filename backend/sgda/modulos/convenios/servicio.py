@@ -852,3 +852,56 @@ def deshabilitar_festivo(
     )
     db.flush()
     return _serializar_festivo(festivo)
+
+
+# --- Contrato interno público para P7 (`consumos_medicos`) [guía P6 §6] ---------
+
+
+def obtener_convenio_mes(db: Session, medico_id: int, mes: date) -> dict | None:
+    """Devuelve el convenio del médico para `mes` (con cupos y fechas especiales) para
+    que P7 evalúe el estado frente al convenio sin importar `convenios.modelos`."""
+    mes_norm = dominio.normalizar_mes(mes)
+    convenio = repositorio.obtener_convenio_medico_mes(db, medico_id, mes_norm)
+    if convenio is None:
+        return None
+    cupos = {
+        c.franja_id: int(c.cantidad)
+        for c in repositorio.cupos_por_convenios(db, [convenio.id]).get(convenio.id, [])
+    }
+    fechas_especiales = [
+        (fe.fecha, fe.franja_id)
+        for fe in repositorio.fechas_especiales_por_convenios(db, [convenio.id]).get(
+            convenio.id, []
+        )
+    ]
+    return {
+        "id": convenio.id,
+        "medico_id": convenio.medico_id,
+        "mes": convenio.mes,
+        "estado": convenio.estado,
+        "tipo_menu": convenio.tipo_menu,
+        "servicio_medico_id": convenio.servicio_medico_id,
+        "cupos": cupos,
+        "fechas_especiales": fechas_especiales,
+    }
+
+
+def es_dia_habil(db: Session, fecha: date) -> bool:
+    """Verdadero si `fecha` es lunes a viernes y no es un festivo activo en BD [MD 10]."""
+    festivos_activos = repositorio.fechas_festivos_activos_anio(db, fecha.year)
+    return dominio.es_dia_habil(fecha, festivos_activos)
+
+
+def buscar_medico_por_documento(db: Session, documento: str) -> dict | None:
+    """Busca un médico por su número de documento exacto como texto [MD 10]."""
+    doc = documento.strip() if isinstance(documento, str) else ""
+    if not doc:
+        return None
+    medico = repositorio.obtener_medico_por_documento(db, doc)
+    if medico is None:
+        return None
+    return {
+        "id": medico.id,
+        "documento": medico.documento,
+        "nombre_completo": medico.nombre_completo,
+    }
