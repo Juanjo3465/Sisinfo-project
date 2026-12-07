@@ -222,12 +222,14 @@ def sembrar(ctx: Contexto) -> None:
             fid = franjas.get(clave_franja)
             if fid is not None:
                 ctx.db.add(CupoComida(convenio_id=convenio.id, franja_id=fid, cantidad=cantidad))
+                ctx.creados += 1
 
         if franja_almuerzo is not None:
             for fe in item["fechas_especiales"]:
                 ctx.db.add(
                     FechaEspecial(convenio_id=convenio.id, fecha=fe, franja_id=franja_almuerzo)
                 )
+                ctx.creados += 1
 
         ctx.db.add(
             CambioConvenio(
@@ -242,6 +244,7 @@ def sembrar(ctx: Contexto) -> None:
                 motivo="Semilla del prototipo P6",
             )
         )
+        ctx.creados += 1
         ctx.db.flush()
 
 
