@@ -5,3 +5,12 @@ export { IncrementoPreciosPage } from './IncrementoPreciosPage.jsx';
 export { NuevoContratoPage } from './NuevoContratoPage.jsx';
 export { ReglasFranjasPage } from './ReglasFranjasPage.jsx';
 export { NuevoPeriodoDialogo } from './NuevoPeriodoDialogo.jsx';
+export {
+  useAbrirPeriodo,
+  useContrato,
+  useFranjas,
+  useImpuestos,
+  useMenuDieta,
+  useMenusDietas,
+  usePeriodos,
+} from './api.js';

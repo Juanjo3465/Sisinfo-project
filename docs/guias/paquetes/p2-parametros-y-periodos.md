@@ -86,7 +86,7 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 
 **Reglas de negocio y base de datos**
 
-3. **Nada se borra (`DELETE` prohibido):** «eliminar» un ítem del catálogo es `PATCH /menus-dietas/{id}` asignando `disponible_hasta` y `motivo`; lo ya servido sigue liquidándose con el costo vigente en su fecha [API 6], [LT 9.1].
+3. **Nada se borra (`DELETE` prohibido):** «eliminar» un ítem del catálogo es `PATCH /menus-dietas/{id}` asignando `disponible_hasta` y `motivo`; lo ya servido sigue liquidándose con el costo vigente en su fecha [API 6], [LT 9.1]. *(Excepción documentada: las tablas de configuración/relación sin historial como `vigencia_presupuestal`, `menu_franja` y las franjas `intermedia` generadas por el sistema sí se actualizan/reemplazan cuando el formulario cambia su conjunto.)*
 4. **Dinero y precisión:** `costo.valor` usa `DECIMAL(14,5)` (hasta 5 decimales), `contrato.valor_total` y `vigencia_presupuestal.valor` `DECIMAL(16,2)`, `incremento_precio.porcentaje` `DECIMAL(7,4)`, `impuesto.porcentaje` `DECIMAL(5,2)`. **Nunca `float`** en Python ni en BD: usar siempre `Decimal` y redondear solo al presentar totales [MD 1], [MD 6], [API 6].
 5. **Inmutabilidad de periodos aprobados:** ningún cambio de costo (`vigente_desde`), incremento (`desde`), impuesto (`vigente_desde`), horario (`vigente_desde`) o regla de franja (`vigente_desde`) puede caer dentro de un periodo `aprobado` → **409 `periodo_aprobado`** [API 6], [API 1.10].
 6. **Sin traslapes:**
@@ -120,7 +120,7 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 
 | # | Pregunta | Propuesta por defecto | Antes de |
 |---|---|---|---|
-| D1 | Al crear un contrato nuevo con `copiar_de` (`POST /contratos`), ¿copia los costos vigentes al cierre del contrato anterior o a la fecha de inicio del nuevo? | Copiar los ítems vigentes (`disponible_hasta IS NULL` o `>= inicio_nuevo`), los costos vigentes a la fecha de fin del contrato origen (iniciando en `vigente_desde = nuevo.vigente_desde`), las franjas activas con sus horarios y reglas vigentes, y los impuestos vigentes | T2 |
+| D1 | Al crear un contrato nuevo con `copiar_de` (`POST /contratos`), ¿copia los costos vigentes al cierre del contrato anterior o a la fecha de inicio del nuevo? | Copiar los ítems vigentes (`disponible_hasta IS NULL` o `>= inicio_nuevo`), los costos vigentes a la fecha de fin del contrato origen (iniciando en `vigente_desde = nuevo.vigente_desde`), las franjas normales activas con sus horarios y reglas vigentes (`aplica_a` en `pacientes`/`ambos`) regenerando las intermedias, y los impuestos vigentes cerrando `vigente_hasta = nuevo.vigente_desde - 1 día` en el impuesto anterior (la tabla `impuesto` es global, sin `contrato_id`, por lo que cerrar el anterior evita traslapes) | T2 |
 | D2 | En `POST /incrementos-precio` (y `/previsualizar`), ¿a cuántos decimales se redondea cada costo nuevo (`DECIMAL(14,5)`)? | Redondear cada costo unitario a 5 decimales (`ROUND_HALF_UP`) según `costo.valor DECIMAL(14,5)` [MD 6] | T4 |
 | D3 | ¿Cómo se valida si `POST /franjas/{id}/horarios` traslapa con otra franja cuando cambia el horario a futuro (`vigente_desde`)? | Verificar traslape contra el horario vigente de las demás franjas normales activas del mismo `aplica_a` en la fecha `vigente_desde` (y en cualquier `vigente_desde` futuro ya programado) | T5 |
 | D4 | En las semillas del catálogo (`sgda/semillas/parametros.py`), ¿usamos los precios de prueba del Excel de octubre (contrato 305/2025) hasta que llegue la oferta económica 2026-2030 (S-22)? | Sí: sembrar un conjunto representativo sintético/del anexo técnico con `Nada vía oral` (`sin_servicio = True`), dietas principales, menús de médicos (incl. vegetariano S-06) y adicionales, claramente documentado como datos semilla reemplazables al cargar la oferta 2026-2030 [SUP S-22] | T6 |
@@ -148,9 +148,9 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
   - Validación de precisión decimal (`Decimal`, nunca `float`) y regla de `periodo_aprobado`.
   - Cálculo de franjas intermedias a partir de franjas normales activas de pacientes (ordenadas por `orden`: `Madrugada` antes de la primera, `Entre A y B` entre consecutivas, `Noche` después de la última).
 - Crear `backend/sgda/modulos/parametros/repositorio.py`, `esquemas.py`, `servicio.py` y `api.py` con:
-  - `GET /periodos` (filtros `estado`, `desde`, `hasta`; `hoteleria` ve todos los campos; `nutricion` y `docencia` reciben `id`, `nombre`, `tipo`, `desde`, `hasta`, `estado`).
-  - `POST /periodos` (`parametros.editar`, `Idempotency-Key`): valida que no traslape otro periodo (409 `ya_existe`), busca el contrato vigente para el rango, crea `periodo` en `abierto`, registra `cambio_periodo` y `bitacora`.
-  - Funciones públicas en `servicio.py`: `periodo_de_fecha(db, fecha)`, `validar_fecha_no_en_periodo_aprobado(db, fecha)`, `cambiar_estado_periodo(db, periodo_id, de_estado, a_estado, usuario_id, justificacion=None)`.
+  - `GET /periodos` (filtros `estado`, `desde`, `hasta`, `q`; solo `hoteleria`, `nutricion`, `docencia` — 403 a otros roles; `hoteleria` ve todos los campos de gestión; `nutricion` y `docencia` reciben `id`, `nombre`, `tipo`, `desde`, `hasta`, `estado`).
+  - `POST /periodos` (`parametros.editar`, `Idempotency-Key`): exige un contrato cuya vigencia cubra el rango completo (`400 datos_invalidos` si no existe), serializa sobre la fila del contrato (`FOR UPDATE`), valida que no traslape otro periodo (`409 ya_existe`), crea `periodo` en `abierto`, registra `cambio_periodo` y `bitacora`.
+  - Funciones públicas en `servicio.py`: `periodo_de_fecha(db, fecha)`, `validar_fecha_no_en_periodo_aprobado(db, fecha)` (con `FOR SHARE`), `exigir_periodo_abierto(db, fecha)` (con `FOR SHARE`: 409 `tarea_en_curso` si `cerrando`, `periodo_en_revision` si `en_revision`, `periodo_aprobado` si `aprobado`), `cambiar_estado_periodo(db, periodo_id, de_estado, a_estado, usuario_id=None, justificacion=None)` (grafo válido: `abierto→cerrando`, `cerrando→en_revision`, `cerrando→abierto`, `en_revision→aprobado`; nunca salir de `aprobado`).
 
 **Aceptación**
 - Pruebas unitarias de `dominio.py` y pruebas contra MySQL 8: abrir periodo, traslape → 409 `ya_existe`, alcance de lectura para `nutricion`/`docencia`, y `validar_fecha_no_en_periodo_aprobado` → 409 `periodo_aprobado`.
@@ -162,21 +162,22 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 **Hacer** [API 6], [MD 6 `contrato`, `vigencia_presupuestal`]:
 - `GET /contrato` (`hoteleria`): contrato vigente a hoy (o el más reciente si no hay vigente) con sus `vigencia_presupuestal`.
 - `GET /contratos` (`hoteleria`): lista ordenada de contratos (anteriores, vigente, siguiente).
-- `POST /contratos` (`parametros.editar`, `Idempotency-Key`): valida no traslape de vigencias (409 `ya_existe`), crea contrato y sus `vigencia_presupuestal`; si viene `copiar_de`, copia del contrato origen según D1 en la misma transacción; registra en bitácora.
-- `PATCH /contrato` (`parametros.editar`): exige `version` (409 `cambio_concurrente`) y `motivo`, edita datos del contrato y vigencias presupuestales, registra en bitácora.
+- `POST /contratos` (`parametros.editar`, `Idempotency-Key`): valida no traslape de vigencias (409 `ya_existe`), crea contrato y sus `vigencia_presupuestal` (sin años duplicados); si viene `copiar_de`, copia del contrato origen según D1 en la misma transacción; registra en bitácora.
+- `PATCH /contrato` (`parametros.editar`): exige `version` (409 `cambio_concurrente`) y `motivo`, edita datos del contrato vigente/reciente (validando que ningún periodo quede fuera si cambia la vigencia) y reemplaza sus `vigencia_presupuestal` (excepción documentada en §2.3; los años corresponden a la vigencia del contrato y orientan `valor_total`), registra en bitácora. *(Nota: en el MVP solo existe `PATCH /contrato`; `PATCH /contratos/{id}` para editar un contrato `siguiente` específico mientras hay otro vigente queda como extensión futura si se requiere.)*
 
 **Aceptación**
 - Pruebas: traslape de contratos → 409; `PATCH` con `version` vieja → 409; `POST /contratos` con `copiar_de` duplica catálogo, costos, franjas, horarios, reglas e impuestos con `vigente_desde = nuevo.vigente_desde`.
 
 ---
 
-### T3 · Catálogo de dietas/menús y costos (`GET/POST/PATCH /menus-dietas`, `GET/POST /menus-dietas/{id}/costos`)
+### T3 · Catálogo de dietas/menús y costos (`GET/POST/PATCH /menus-dietas`, `GET /menus-dietas/{id}`, `GET/POST /menus-dietas/{id}/costos`)
 
 **Hacer** [API 6], [MD 6 `menu_dieta`, `costo`, `menu_franja`]:
-- `GET /menus-dietas` (lectura todos los usuarios autenticados): devuelve ítems del contrato vigente con `codigo`, franjas asociadas y costo vigente por franja (o costo único si `categoria == 'adicional'`). Filtros con lista blanca: `categoria`, `franja_id`, `vigente`, `q`, paginación estándar.
-- `POST /menus-dietas` (`parametros.editar`, `Idempotency-Key`): valida unicidad de `(contrato_id, categoria, nombre)` y `(contrato_id, codigo)` (409 `ya_existe`), `sin_servicio` (Nada vía oral), `cantidad_maxima` en adicionales, crea `menu_franja` y `costo` iniciales (validando `disponible_desde` no en periodo aprobado).
-- `PATCH /menus-dietas/{id}` (`parametros.editar`): exige `version` (409 `cambio_concurrente`) y `motivo`; soporta editar metadatos, franjas y fijar `disponible_hasta` («Eliminar»).
-- `GET /menus-dietas/{id}/costos` (`hoteleria`) y `POST /menus-dietas/{id}/costos` (`parametros.editar`, `Idempotency-Key`): valida `vigente_desde` no en periodo aprobado (409 `periodo_aprobado`), cierra `vigente_hasta` del costo inmediatamente anterior sin traslapes, usa `Decimal` con hasta 5 decimales y registra `motivo` + bitácora.
+- `GET /menus-dietas` (lectura todos los usuarios autenticados): devuelve ítems del contrato vigente con `codigo`, franjas asociadas y costo vigente por franja (o costo único si `categoria == 'adicional'`). Filtros con lista blanca: `categoria`, `franja_id`, `vigente`, `q` (prefijo insensible a mayúsculas sobre `nombre` o `codigo`), paginación estándar.
+- `GET /menus-dietas/{id}` (lectura todos los usuarios autenticados): detalle de un ítem del catálogo con sus franjas y costo vigente (evita depender de la página 1 al editar).
+- `POST /menus-dietas` (`parametros.editar`, `Idempotency-Key`): valida unicidad de `(contrato_id, categoria, nombre)` y `(contrato_id, codigo)` (409 `ya_existe`), franjas normales del contrato sin duplicados, `sin_servicio` (Nada vía oral), `cantidad_maxima` en adicionales, crea `menu_franja` y `costo` iniciales (validando `disponible_desde` no en periodo aprobado).
+- `PATCH /menus-dietas/{id}` (`parametros.editar`): exige `version` (409 `cambio_concurrente`) y `motivo`; soporta editar metadatos, reemplazar franjas (solo ítems con servicio y no adicionales; al agregar una franja nueva, su costo queda `None` hasta registrarlo con `POST /menus-dietas/{id}/costos`) y fijar `disponible_hasta` («Eliminar», validando `disponible_hasta >= disponible_desde` → 400 y no en periodo aprobado → 409).
+- `GET /menus-dietas/{id}/costos` (`hoteleria`) y `POST /menus-dietas/{id}/costos` (`parametros.editar`, `Idempotency-Key`): valida `vigente_desde` no en periodo aprobado (409 `periodo_aprobado`), coherencia `adicional` ↔ `franja_id`, cierra `vigente_hasta` del costo inmediatamente anterior sin traslapes, usa `Decimal` con hasta 5 decimales y registra `motivo` + bitácora.
 - Exponer `obtener_costo_vigente(db, menu_dieta_id, franja_id, fecha)` en `servicio.py`.
 
 **Aceptación**
@@ -187,9 +188,9 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 ### T4 · Incrementos de precio e impuestos (`POST /incrementos-precio*`, `GET/POST /impuestos`)
 
 **Hacer** [API 6], [MD 6 `incremento_precio`, `impuesto`], [SUP S-23]:
-- `POST /incrementos-precio/previsualizar` (`parametros.editar`): calcula en memoria (sin escribir) la lista de ítems y franjas afectados con costo actual y costo nuevo (`valor * (1 + porcentaje / 100)`, D2).
-- `POST /incrementos-precio` (`parametros.editar`, `Idempotency-Key`): valida `desde` no en periodo aprobado (409 `periodo_aprobado`), exige `motivo`, crea `incremento_precio` y los nuevos registros en `costo` (cerrando los anteriores en `desde - 1 día`), todo en la misma transacción, y registra en bitácora.
-- `GET /impuestos` (`hoteleria`) y `POST /impuestos` (`parametros.editar`, `Idempotency-Key`): por `concepto` (`dieta`, `adicional`, `menu_medico`), valida `vigente_desde` no en periodo aprobado y sin traslapes, cierra el anterior y registra `motivo` + bitácora.
+- `POST /incrementos-precio/previsualizar` (`parametros.editar`): calcula en memoria (sin escribir) la lista de ítems vigentes a `desde` y franjas con `costo.vigente_desde < desde` afectados, con costo actual y costo nuevo (`valor * (1 + porcentaje / 100)`, D2; `porcentaje > -100` para admitir aumentos y descuentos sin costos negativos); valida `desde` no en periodo aprobado (409).
+- `POST /incrementos-precio` (`parametros.editar`, `Idempotency-Key`): valida `desde` no en periodo aprobado (409 `periodo_aprobado`), exige `motivo`, toma los mismos costos vigentes con `vigente_desde < desde` (los costos que ya inician en o después de `desde` no se tocan), crea `incremento_precio` y los nuevos registros en `costo` (cerrando los anteriores en `desde - 1 día`), todo en la misma transacción, y registra en bitácora.
+- `GET /impuestos` (`hoteleria`: vigentes actuales y programados a futuro) y `POST /impuestos` (`parametros.editar`, `Idempotency-Key`): por `concepto` (`dieta`, `adicional`, `menu_medico`), valida `vigente_desde` no en periodo aprobado y sin traslapes, cierra el anterior con `FOR UPDATE` y registra `motivo` + bitácora.
 - Exponer `obtener_impuesto_vigente(db, concepto, fecha)` en `servicio.py`.
 
 **Aceptación**
@@ -200,11 +201,11 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 ### T5 · Franjas, horarios y reglas de franjas (`GET/POST/PATCH /franjas`, `/horarios`, `/reglas`)
 
 **Hacer** [API 6], [MD 6 `franja`, `horario_franja`, `regla_franja`], [SUP S-08, S-24, S-27]:
-- `GET /franjas?fecha=YYYY-MM-DD` (todos los autenticados; por defecto `fecha_local()`): devuelve las franjas en orden con el horario vigente a esa fecha, `corte` (`desde - antelacion_corte_min`), `ventana_dietas_hasta` (`hasta + ventana_dietas_min`) y las franjas intermedias con su `desde`/`hasta` calculados de sus vecinas [API 6 ejemplo].
-- `POST /franjas` (`parametros.editar`, `Idempotency-Key`): crea franja `tipo = 'normal'` + horario inicial (valida no traslape → 400); si `aplica_a` incluye pacientes, regenera las franjas intermedias manteniendo orden y referencias `anterior_id`/`siguiente_id`.
-- `PATCH /franjas/{id}` (`parametros.editar`): solo franjas normales (400 si intentan editar una intermedia), exige `version` (409); si cambia `activa` o `orden`, regenera intermedias.
-- `POST /franjas/{id}/horarios` (`parametros.editar`, `Idempotency-Key`): solo normales, valida no traslape (D3 → 400) y `vigente_desde` no en periodo aprobado (409), exige `motivo` + bitácora.
-- `GET /franjas/{id}/reglas` (`nutricion`, `hoteleria`) y `POST /franjas/{id}/reglas` (**`franjas.reglas_editar`**, líder de Nutrición, S-27): solo franjas normales de pacientes (400 si es de médicos o intermedia), valida `vigente_desde` no en periodo aprobado (409), unicidad `(franja_id, vigente_desde)`, exige `motivo` + bitácora.
+- `GET /franjas?fecha=YYYY-MM-DD` (todos los autenticados; por defecto `fecha_local()`; parámetro opcional `incluir_inactivas=true` solo para `hoteleria`): devuelve las franjas en orden con el horario vigente a esa fecha, `orden`, `activa`, `version`, `corte` (`desde - antelacion_corte_min`), `ventana_dietas_hasta` (`hasta + ventana_dietas_min`) y las franjas intermedias activas con su `desde`/`hasta` calculados de sus vecinas (`anterior`/`siguiente` con `id` y `nombre`) [API 6 ejemplo].
+- `POST /franjas` (`parametros.editar`, `Idempotency-Key`): crea franja `tipo = 'normal'` + horario inicial (valida periodo aprobado → 409 y no traslape → 400, con `orden` cronológico); si `aplica_a` incluye pacientes, actualiza las franjas intermedias por upsert (`_regenerar_intermedias`, sin `DELETE`: desactiva con `activa=False` las sobrantes para preservar FKs de P4/P5).
+- `PATCH /franjas/{id}` (`parametros.editar`): solo franjas normales (400 si intentan editar una intermedia), exige `version` (409); valida traslape al reactivar o cambiar `aplica_a`; si cambia `activa`, `aplica_a`, `orden` o `nombre` (de pacientes), regenera intermedias.
+- `POST /franjas/{id}/horarios` (`parametros.editar`, `Idempotency-Key`): solo normales, valida no traslape (D3 → 400), unicidad `(franja_id, vigente_desde)` (409 `ya_existe`) y `vigente_desde` no en periodo aprobado (409), exige `motivo` + bitácora.
+- `GET /franjas/{id}/reglas` (`nutricion`, `hoteleria` — 403 a otros roles) y `POST /franjas/{id}/reglas` (**`franjas.reglas_editar`**, líder de Nutrición, S-27): solo franjas normales de pacientes (400 si es de médicos o intermedia), valida `vigente_desde` no en periodo aprobado (409), unicidad `(franja_id, vigente_desde)`, exige `motivo` + bitácora.
 - Exponer `obtener_franjas_del_dia(db, fecha)` y `obtener_corte_franja(db, franja_id, fecha)` en `servicio.py`.
 
 **Aceptación**
@@ -221,7 +222,7 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
   - 4 franjas normales de médicos (Desayuno 06:00–08:30, Almuerzo 12:00–14:30, Comida 17:30–19:30, Refrigerio 20:00–21:00).
   - Impuesto al consumo 8 % para `menu_medico` (S-23).
   - Catálogo base del contrato (dietas incl. `Nada vía oral` con `sin_servicio = True`, menús de médicos incl. vegetariano, adicionales) con `menu_franja` (S-25) y costos iniciales (D4).
-  - Un periodo inicial abierto para el mes en curso.
+  - Un periodo inicial abierto (solo si el contrato aún no tiene periodos previos): usa el mes en curso si cae dentro de `[INICIO, FIN]` o el mes de inicio del contrato como fallback, junto con su registro inicial en `cambio_periodo`.
 - Pruebas de concurrencia: dos `PATCH /menus-dietas/{id}` con misma `version` (uno gana, otro 409) y dos `POST /periodos` simultáneos con fechas traslapadas.
 
 **Aceptación**
@@ -248,7 +249,7 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 **Hacer** siguiendo `parametros-franjas.md`, `parametros-impuestos-contrato.md`, `configuracion-reglas-franjas.md` y sus nodos de Figma:
 - `FranjasPage`: lista de franjas normales con horarios vigentes (mostrando intermedias solo como referencia no editable), crear/editar franja y registrar nuevo horario con `motivo`.
 - `ImpuestosContratoPage`: sección de impuestos por concepto (registrar nueva vigencia con motivo) y sección de contrato vigente + tabla de vigencias presupuestales + modal/pantalla «Nuevo contrato» con opción `copiar_de`.
-- `ReglasFranjasPage` (`/nutricion/configuracion/reglas-franjas`): exclusiva para líder de Nutrición (`franjas.reglas_editar` y `configuracion.editar_nutricion`); edita `antelacion_corte_min` y `ventana_dietas_min` de franjas normales de pacientes (`POST /franjas/{id}/reglas`) y los parámetros de peticiones extra (`PATCH /configuracion/{clave}` de B1, S-16 y S-27).
+- `ReglasFranjasPage` (`/nutricion/configuracion` como ruta canónica, con alias `/nutricion/configuracion/reglas-franjas`): exclusiva para líder de Nutrición (`franjas.reglas_editar` o `configuracion.editar_nutricion`); edita `antelacion_corte_min` y `ventana_dietas_min` de franjas normales de pacientes (`POST /franjas/{id}/reglas`) y los parámetros de peticiones extra (`PATCH /configuracion/{clave}` de B1, S-16 y S-27).
 - Exportar hook/diálogo reutilizable `NuevoPeriodoDialogo` (`POST /periodos`) para que P10/P9 lo integren en `periodos-liquidacion`.
 - Registrar rutas en `src/rutas/` con `<ConPermiso>`.
 

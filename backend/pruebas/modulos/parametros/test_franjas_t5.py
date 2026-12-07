@@ -315,3 +315,242 @@ def test_regla_en_periodo_aprobado_responde_409(cliente, fabrica_sesion_pruebas)
     )
     assert r.status_code == 409
     assert r.json()["error"]["codigo"] == "periodo_aprobado"
+
+
+def test_historial_reglas_403_y_get_franjas_campos_completos(cliente, fabrica_sesion_pruebas):
+    uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
+    _sembrar_franjas(fabrica_sesion_pruebas, uid)
+    with fabrica_sesion_pruebas() as db:
+        franja_id = (
+            db.execute(select(Franja).filter_by(nombre="Desayuno", aplica_a="pacientes"))
+            .scalars()
+            .first()
+            .id
+        )
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "contratista")
+    assert cliente.get(f"/franjas/{franja_id}/reglas").status_code == 403
+    assert cliente.get("/franjas?incluir_inactivas=true").status_code == 403
+
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria")
+    r = cliente.get("/franjas?fecha=2026-12-15")
+    assert r.status_code == 200
+    elementos = r.json()["elementos"]
+    normales = [e for e in elementos if e["tipo"] == "normal"]
+    intermedias = [e for e in elementos if e["tipo"] == "intermedia"]
+    assert all("version" in n and "orden" in n and "activa" in n for n in normales)
+    con_anterior = [i for i in intermedias if i["anterior"] is not None]
+    assert con_anterior and "nombre" in con_anterior[0]["anterior"]
+    con_siguiente = [i for i in intermedias if i["siguiente"] is not None]
+    assert con_siguiente and "nombre" in con_siguiente[0]["siguiente"]
+
+
+def test_traslape_ambos_y_horario_futuro_d3(cliente, fabrica_sesion_pruebas):
+    uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
+    _sembrar_franjas(fabrica_sesion_pruebas, uid)
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+
+    # Franja aplica_a="ambos" chocando con horario de médicos (06:00-08:30) -> 400.
+    r_ambos = cliente.post(
+        "/franjas",
+        json={
+            "nombre": "Temprana",
+            "aplica_a": "ambos",
+            "desde": "06:15",
+            "hasta": "06:45",
+            "vigente_desde": "2026-12-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_ambos.status_code == 400
+
+    # Programar horario futuro en Desayuno (2027-06-01: 06:30-08:00).
+    with fabrica_sesion_pruebas() as db:
+        desayuno_id = (
+            db.execute(select(Franja).filter_by(nombre="Desayuno", aplica_a="pacientes"))
+            .scalars()
+            .first()
+            .id
+        )
+    r_fut = cliente.post(
+        f"/franjas/{desayuno_id}/horarios",
+        json={
+            "desde": "06:30",
+            "hasta": "08:00",
+            "vigente_desde": "2027-06-01",
+            "motivo": "Futuro",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_fut.status_code == 201
+
+    # Nueva franja desde 2027-01-01 (06:00-06:45) no choca hoy, pero choca con el futuro (D3).
+    r_d3 = cliente.post(
+        "/franjas",
+        json={
+            "nombre": "Pre-desayuno",
+            "aplica_a": "pacientes",
+            "desde": "06:00",
+            "hasta": "06:45",
+            "vigente_desde": "2027-01-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_d3.status_code == 400
+
+
+def test_patch_franja_y_duplicados_horarios_reglas(cliente, fabrica_sesion_pruebas):
+    uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
+    contrato_id = _sembrar_franjas(fabrica_sesion_pruebas, uid)
+    with fabrica_sesion_pruebas() as db:
+        db.add(
+            Periodo(
+                contrato_id=contrato_id,
+                nombre="Marzo 2027",
+                tipo="mensual",
+                desde=date(2027, 3, 1),
+                hasta=date(2027, 3, 31),
+                estado="aprobado",
+                version=1,
+            )
+        )
+        db.commit()
+
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    # Generar intermedias creando una franja nueva.
+    r_mer = cliente.post(
+        "/franjas",
+        json={
+            "nombre": "Merienda",
+            "aplica_a": "pacientes",
+            "desde": "21:00",
+            "hasta": "21:30",
+            "vigente_desde": "2026-12-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_mer.status_code == 201
+    mer_id = r_mer.json()["id"]
+
+    with fabrica_sesion_pruebas() as db:
+        inter_id = (
+            db.execute(select(Franja).filter_by(contrato_id=contrato_id, tipo="intermedia"))
+            .scalars()
+            .first()
+            .id
+        )
+
+    # PATCH sobre intermedia -> 400.
+    assert (
+        cliente.patch(
+            f"/franjas/{inter_id}",
+            json={"nombre": "X", "version": 1, "motivo": "x"},
+            headers={"X-CSRF-Token": csrf},
+        ).status_code
+        == 400
+    )
+
+    # PATCH con version vieja -> 409 cambio_concurrente.
+    r_conc = cliente.patch(
+        f"/franjas/{mer_id}",
+        json={"nombre": "Merienda 2", "version": 99, "motivo": "x"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_conc.status_code == 409
+    assert r_conc.json()["error"]["codigo"] == "cambio_concurrente"
+
+    # PATCH cambiando nombre regenera la intermedia vecina ("Entre comida y merienda nocturna").
+    r_nom = cliente.patch(
+        f"/franjas/{mer_id}",
+        json={"nombre": "Merienda nocturna", "version": 1, "motivo": "Renombre"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_nom.status_code == 200
+    inter_nombres = {
+        e["nombre"]
+        for e in cliente.get("/franjas?fecha=2026-12-15").json()["elementos"]
+        if e["tipo"] == "intermedia"
+    }
+    assert any("merienda nocturna" in n for n in inter_nombres)
+
+    # Desactivar Merienda y crear otra en su mismo horario; reactivar Merienda -> 400 traslape.
+    assert (
+        cliente.patch(
+            f"/franjas/{mer_id}",
+            json={"activa": False, "version": 2, "motivo": "Desactivar"},
+            headers={"X-CSRF-Token": csrf},
+        ).status_code
+        == 200
+    )
+    assert (
+        cliente.post(
+            "/franjas",
+            json={
+                "nombre": "Reemplazo",
+                "aplica_a": "pacientes",
+                "desde": "21:00",
+                "hasta": "21:30",
+                "vigente_desde": "2026-12-01",
+                "motivo": "x",
+            },
+            headers={"X-CSRF-Token": csrf, **_idem()},
+        ).status_code
+        == 201
+    )
+    r_react = cliente.patch(
+        f"/franjas/{mer_id}",
+        json={"activa": True, "version": 3, "motivo": "Reactivar"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_react.status_code == 400
+
+    # POST horario en periodo aprobado (409) y misma fecha (409 ya_existe).
+    assert (
+        cliente.post(
+            f"/franjas/{mer_id}/horarios",
+            json={
+                "desde": "22:00",
+                "hasta": "22:30",
+                "vigente_desde": "2027-03-10",
+                "motivo": "x",
+            },
+            headers={"X-CSRF-Token": csrf, **_idem()},
+        ).status_code
+        == 409
+    )
+    r_dup_h = cliente.post(
+        f"/franjas/{mer_id}/horarios",
+        json={
+            "desde": "22:00",
+            "hasta": "22:30",
+            "vigente_desde": "2026-12-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_dup_h.status_code == 409
+    assert r_dup_h.json()["error"]["codigo"] == "ya_existe"
+
+    # POST regla con fecha duplicada -> 409 ya_existe.
+    csrf_nut = iniciar_sesion(cliente, fabrica_sesion_pruebas, "nutricion_lider")
+    with fabrica_sesion_pruebas() as db:
+        desayuno_id = (
+            db.execute(select(Franja).filter_by(nombre="Desayuno", aplica_a="pacientes"))
+            .scalars()
+            .first()
+            .id
+        )
+    r_dup_r = cliente.post(
+        f"/franjas/{desayuno_id}/reglas",
+        json={
+            "antelacion_corte_min": 40,
+            "ventana_dietas_min": 20,
+            "vigente_desde": "2026-12-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf_nut, **_idem()},
+    )
+    assert r_dup_r.status_code == 409
+    assert r_dup_r.json()["error"]["codigo"] == "ya_existe"

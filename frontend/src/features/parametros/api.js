@@ -3,9 +3,17 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/cliente.js';
 
-function claveIdempotencia() {
+export function generarClaveIdempotencia() {
   if (typeof crypto !== 'undefined' && crypto.randomUUID) return crypto.randomUUID();
   return `sgda-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function separarClave(variables) {
+  if (variables && typeof variables === 'object' && 'claveIdempotencia' in variables) {
+    const { claveIdempotencia, ...cuerpo } = variables;
+    return { cuerpo, clave: claveIdempotencia || generarClaveIdempotencia() };
+  }
+  return { cuerpo: variables, clave: generarClaveIdempotencia() };
 }
 
 // --- Catálogo: dietas, menús y adicionales --------------------------------------
@@ -13,10 +21,13 @@ function claveIdempotencia() {
 export function useMenusDietas(filtros = {}) {
   const params = new URLSearchParams();
   if (filtros.categoria) params.set('categoria', filtros.categoria);
+  if (filtros.franja_id) params.set('franja_id', String(filtros.franja_id));
   if (filtros.q) params.set('q', filtros.q);
   if (filtros.vigente !== undefined && filtros.vigente !== null) {
     params.set('vigente', String(filtros.vigente));
   }
+  if (filtros.pagina) params.set('pagina', String(filtros.pagina));
+  if (filtros.tamano) params.set('tamano', String(filtros.tamano));
   const cadena = params.toString();
   return useQuery({
     queryKey: ['parametros', 'menus-dietas', filtros],
@@ -24,11 +35,21 @@ export function useMenusDietas(filtros = {}) {
   });
 }
 
+export function useMenuDieta(id, habilitado = true) {
+  return useQuery({
+    queryKey: ['parametros', 'menu-dieta', id],
+    queryFn: () => api(`/menus-dietas/${id}`),
+    enabled: Boolean(id) && habilitado,
+  });
+}
+
 export function useCrearMenuDieta() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/menus-dietas', { metodo: 'POST', cuerpo, claveIdempotencia: claveIdempotencia() }),
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/menus-dietas', { metodo: 'POST', cuerpo, claveIdempotencia: clave });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] }),
   });
 }
@@ -37,7 +58,18 @@ export function useEditarMenuDieta(id) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (cuerpo) => api(`/menus-dietas/${id}`, { metodo: 'PATCH', cuerpo }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] });
+      qc.invalidateQueries({ queryKey: ['parametros', 'menu-dieta', String(id)] });
+      qc.invalidateQueries({ queryKey: ['parametros', 'menu-dieta', Number(id)] });
+    },
+    onError: (err) => {
+      if (err?.codigo === 'cambio_concurrente') {
+        qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] });
+        qc.invalidateQueries({ queryKey: ['parametros', 'menu-dieta', String(id)] });
+        qc.invalidateQueries({ queryKey: ['parametros', 'menu-dieta', Number(id)] });
+      }
+    },
   });
 }
 
@@ -52,12 +84,14 @@ export function useHistorialCostos(id, habilitado = true) {
 export function useRegistrarCosto(id) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api(`/menus-dietas/${id}/costos`, {
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api(`/menus-dietas/${id}/costos`, {
         metodo: 'POST',
         cuerpo,
-        claveIdempotencia: claveIdempotencia(),
-      }),
+        claveIdempotencia: clave,
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametros', 'costos', id] });
       qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] });
@@ -77,12 +111,14 @@ export function usePrevisualizarIncremento() {
 export function useAplicarIncremento() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/incrementos-precio', {
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/incrementos-precio', {
         metodo: 'POST',
         cuerpo,
-        claveIdempotencia: claveIdempotencia(),
-      }),
+        claveIdempotencia: clave,
+      });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'menus-dietas'] }),
   });
 }
@@ -99,8 +135,10 @@ export function useImpuestos() {
 export function useRegistrarImpuesto() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/impuestos', { metodo: 'POST', cuerpo, claveIdempotencia: claveIdempotencia() }),
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/impuestos', { metodo: 'POST', cuerpo, claveIdempotencia: clave });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'impuestos'] }),
   });
 }
@@ -124,8 +162,10 @@ export function useContratos() {
 export function useCrearContrato() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/contratos', { metodo: 'POST', cuerpo, claveIdempotencia: claveIdempotencia() }),
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/contratos', { metodo: 'POST', cuerpo, claveIdempotencia: clave });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametros', 'contratos'] });
       qc.invalidateQueries({ queryKey: ['parametros', 'contrato'] });
@@ -141,24 +181,35 @@ export function useEditarContrato() {
       qc.invalidateQueries({ queryKey: ['parametros', 'contrato'] });
       qc.invalidateQueries({ queryKey: ['parametros', 'contratos'] });
     },
+    onError: (err) => {
+      if (err?.codigo === 'cambio_concurrente') {
+        qc.invalidateQueries({ queryKey: ['parametros', 'contrato'] });
+        qc.invalidateQueries({ queryKey: ['parametros', 'contratos'] });
+      }
+    },
   });
 }
 
 // --- Franjas, horarios y reglas -------------------------------------------------
 
-export function useFranjas(fecha) {
-  const cadena = fecha ? `?fecha=${fecha}` : '';
+export function useFranjas(fecha, incluirInactivas = false) {
+  const params = new URLSearchParams();
+  if (fecha) params.set('fecha', fecha);
+  if (incluirInactivas) params.set('incluir_inactivas', 'true');
+  const cadena = params.toString();
   return useQuery({
-    queryKey: ['parametros', 'franjas', fecha ?? 'hoy'],
-    queryFn: () => api(`/franjas${cadena}`),
+    queryKey: ['parametros', 'franjas', fecha ?? 'hoy', Boolean(incluirInactivas)],
+    queryFn: () => api(`/franjas${cadena ? `?${cadena}` : ''}`),
   });
 }
 
 export function useCrearFranja() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/franjas', { metodo: 'POST', cuerpo, claveIdempotencia: claveIdempotencia() }),
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/franjas', { metodo: 'POST', cuerpo, claveIdempotencia: clave });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'franjas'] }),
   });
 }
@@ -168,18 +219,25 @@ export function useEditarFranja(id) {
   return useMutation({
     mutationFn: (cuerpo) => api(`/franjas/${id}`, { metodo: 'PATCH', cuerpo }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'franjas'] }),
+    onError: (err) => {
+      if (err?.codigo === 'cambio_concurrente') {
+        qc.invalidateQueries({ queryKey: ['parametros', 'franjas'] });
+      }
+    },
   });
 }
 
 export function useRegistrarHorario(id) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api(`/franjas/${id}/horarios`, {
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api(`/franjas/${id}/horarios`, {
         metodo: 'POST',
         cuerpo,
-        claveIdempotencia: claveIdempotencia(),
-      }),
+        claveIdempotencia: clave,
+      });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'franjas'] }),
   });
 }
@@ -195,12 +253,14 @@ export function useReglasFranja(id, habilitado = true) {
 export function useRegistrarRegla(id) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api(`/franjas/${id}/reglas`, {
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api(`/franjas/${id}/reglas`, {
         metodo: 'POST',
         cuerpo,
-        claveIdempotencia: claveIdempotencia(),
-      }),
+        claveIdempotencia: clave,
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['parametros', 'reglas', id] });
       qc.invalidateQueries({ queryKey: ['parametros', 'franjas'] });
@@ -213,6 +273,11 @@ export function useRegistrarRegla(id) {
 export function usePeriodos(filtros = {}) {
   const params = new URLSearchParams();
   if (filtros.estado) params.set('estado', filtros.estado);
+  if (filtros.desde) params.set('desde', filtros.desde);
+  if (filtros.hasta) params.set('hasta', filtros.hasta);
+  if (filtros.q) params.set('q', filtros.q);
+  if (filtros.pagina) params.set('pagina', String(filtros.pagina));
+  if (filtros.tamano) params.set('tamano', String(filtros.tamano));
   const cadena = params.toString();
   return useQuery({
     queryKey: ['parametros', 'periodos', filtros],
@@ -223,8 +288,10 @@ export function usePeriodos(filtros = {}) {
 export function useAbrirPeriodo() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (cuerpo) =>
-      api('/periodos', { metodo: 'POST', cuerpo, claveIdempotencia: claveIdempotencia() }),
+    mutationFn: (variables) => {
+      const { cuerpo, clave } = separarClave(variables);
+      return api('/periodos', { metodo: 'POST', cuerpo, claveIdempotencia: clave });
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: ['parametros', 'periodos'] }),
   });
 }

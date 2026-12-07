@@ -2,7 +2,7 @@
 // Exclusiva del líder de Nutrición: corte y ventana de dietas de las franjas de
 // pacientes (POST /franjas/{id}/reglas) y parámetros de peticiones extra
 // (PATCH /configuracion/{clave} de B1).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/cliente.js';
 import { useSesion } from '../../api/sesion.jsx';
@@ -11,13 +11,18 @@ import {
   Aviso,
   Boton,
   CampoTexto,
-  Chip,
   DialogoConfirmacion,
-  GrupoChipsFiltro,
   Tabla,
   useEstadoDeConsulta,
+  useNotificaciones,
 } from '../../components/ui/index.js';
-import { useFranjas, useRegistrarRegla } from './api.js';
+import { formatearFechaLarga } from '../../formato.js';
+import {
+  generarClaveIdempotencia,
+  useFranjas,
+  useRegistrarRegla,
+  useReglasFranja,
+} from './api.js';
 import estilos from './Parametros.module.css';
 
 function hoyBogota() {
@@ -27,7 +32,7 @@ function hoyBogota() {
 export function ReglasFranjasPage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
   const { puede } = useSesion();
   const puedeEditarReglas = puede('franjas.reglas_editar');
-  const [pestana, setPestana] = useState('reglas');
+  const puedeEditarConfig = puede('configuracion.editar_nutricion');
 
   return (
     <Pantalla
@@ -42,17 +47,8 @@ export function ReglasFranjasPage({ sesion, rolBase, menu, alSalir, tema, alCamb
       tema={tema}
       alCambiarTema={alCambiarTema}
     >
-      <GrupoChipsFiltro etiqueta="Secciones de configuración" className={estilos.pestanas}>
-        <Chip
-          texto="Reglas"
-          esRadio
-          seleccionado={pestana === 'reglas'}
-          alHacerClic={() => setPestana('reglas')}
-        />
-      </GrupoChipsFiltro>
-
       <ReglasFranjas puedeEditar={puedeEditarReglas} />
-      <PeticionesExtraConfig puedeEditar={puedeEditarReglas} />
+      <PeticionesExtraConfig puedeEditar={puedeEditarConfig} />
     </Pantalla>
   );
 }
@@ -117,29 +113,41 @@ function ReglasFranjas({ puedeEditar }) {
 }
 
 function DialogoNuevaRegla({ franja, alCerrar }) {
+  const { notificar } = useNotificaciones();
+  const historial = useReglasFranja(franja.id);
   const mut = useRegistrarRegla(franja.id);
-  const [form, setForm] = useState({
-    antelacion_corte_min: '30',
-    ventana_dietas_min: '0',
+  const claveRef = useRef(generarClaveIdempotencia());
+  const [form, setForm] = useState(null);
+  const [error, setError] = useState('');
+  const [campos, setCampos] = useState({});
+
+  const primera = historial.data?.elementos?.[0];
+  const base = () => ({
+    antelacion_corte_min: String(primera?.antelacion_corte_min ?? 30),
+    ventana_dietas_min: String(primera?.ventana_dietas_min ?? 0),
     vigente_desde: hoyBogota(),
     motivo: '',
   });
-  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
-  const [error, setError] = useState('');
-  const [campos, setCampos] = useState({});
+  const f = form ?? base();
+  const set = (k, v) => setForm((p) => ({ ...(p ?? base()), [k]: v }));
 
   const guardar = () => {
     setError('');
     setCampos({});
     mut.mutate(
       {
-        antelacion_corte_min: Number(form.antelacion_corte_min),
-        ventana_dietas_min: Number(form.ventana_dietas_min),
-        vigente_desde: form.vigente_desde,
-        motivo: form.motivo.trim(),
+        antelacion_corte_min: Number(f.antelacion_corte_min),
+        ventana_dietas_min: Number(f.ventana_dietas_min),
+        vigente_desde: f.vigente_desde,
+        motivo: f.motivo.trim(),
+        claveIdempotencia: claveRef.current,
       },
       {
-        onSuccess: alCerrar,
+        onSuccess: () => {
+          claveRef.current = generarClaveIdempotencia();
+          notificar({ mensaje: 'Regla guardada.' });
+          alCerrar();
+        },
         onError: (err) => {
           setError(err?.message ?? 'No se pudo guardar la regla.');
           setCampos(err?.campos ?? {});
@@ -162,14 +170,14 @@ function DialogoNuevaRegla({ franja, alCerrar }) {
           <CampoTexto
             etiqueta="Corte (minutos antes)"
             nombre="corte"
-            valor={form.antelacion_corte_min}
+            valor={f.antelacion_corte_min}
             alCambiar={(v) => set('antelacion_corte_min', v)}
             mensajeError={campos.antelacion_corte_min}
           />
           <CampoTexto
             etiqueta="Ventana de dietas (minutos después)"
             nombre="ventana"
-            valor={form.ventana_dietas_min}
+            valor={f.ventana_dietas_min}
             alCambiar={(v) => set('ventana_dietas_min', v)}
             mensajeError={campos.ventana_dietas_min}
           />
@@ -178,17 +186,42 @@ function DialogoNuevaRegla({ franja, alCerrar }) {
           etiqueta="Vigente desde"
           nombre="vigente_desde"
           fecha
-          valor={form.vigente_desde}
+          valor={f.vigente_desde}
           alCambiar={(v) => set('vigente_desde', v)}
           mensajeError={campos.vigente_desde}
         />
         <CampoTexto
           etiqueta="Motivo"
           nombre="motivo"
-          valor={form.motivo}
+          valor={f.motivo}
           alCambiar={(v) => set('motivo', v)}
           mensajeError={campos.motivo}
         />
+        {historial.data?.elementos?.length ? (
+          <div>
+            <strong className="texto-etiqueta">Historial de reglas</strong>
+            <table className={estilos.tablaComparativa}>
+              <thead>
+                <tr>
+                  <th>Corte</th>
+                  <th>Ventana</th>
+                  <th>Desde</th>
+                  <th>Motivo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historial.data.elementos.map((r) => (
+                  <tr key={r.id}>
+                    <td>{r.antelacion_corte_min} min</td>
+                    <td>{r.ventana_dietas_min} min</td>
+                    <td>{formatearFechaLarga(r.vigente_desde)}</td>
+                    <td>{r.motivo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : null}
       </div>
     </DialogoConfirmacion>
   );
@@ -219,6 +252,11 @@ function PeticionesExtraConfig({ puedeEditar }) {
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['configuracion'] });
       setEdita(null);
+    },
+    onError: (err) => {
+      if (err?.codigo === 'cambio_concurrente') {
+        qc.invalidateQueries({ queryKey: ['configuracion'] });
+      }
     },
   });
 
@@ -256,15 +294,24 @@ function PeticionesExtraConfig({ puedeEditar }) {
 }
 
 function DialogoEditarParam({ param, etiqueta, mut, alCerrar }) {
+  const { notificar } = useNotificaciones();
   const [valor, setValor] = useState(String(param?.valor ?? ''));
   const [motivo, setMotivo] = useState('');
   const [error, setError] = useState('');
+  const [campos, setCampos] = useState({});
 
   const guardar = () => {
     setError('');
+    setCampos({});
     mut.mutate(
       { clave: param.clave, valor, motivo: motivo.trim(), version: param.version },
-      { onError: (err) => setError(err?.message ?? 'No se pudo guardar.') }
+      {
+        onSuccess: () => notificar({ mensaje: 'Parámetro actualizado.' }),
+        onError: (err) => {
+          setError(err?.message ?? 'No se pudo guardar.');
+          setCampos(err?.campos ?? {});
+        },
+      }
     );
   };
 
@@ -278,8 +325,20 @@ function DialogoEditarParam({ param, etiqueta, mut, alCerrar }) {
     >
       <div className={estilos.formulario}>
         {error ? <Aviso tipo="Error" titulo={error} /> : null}
-        <CampoTexto etiqueta="Valor" nombre="valor" valor={valor} alCambiar={setValor} />
-        <CampoTexto etiqueta="Motivo" nombre="motivo" valor={motivo} alCambiar={setMotivo} />
+        <CampoTexto
+          etiqueta="Valor"
+          nombre="valor"
+          valor={valor}
+          alCambiar={setValor}
+          mensajeError={campos.valor}
+        />
+        <CampoTexto
+          etiqueta="Motivo"
+          nombre="motivo"
+          valor={motivo}
+          alCambiar={setMotivo}
+          mensajeError={campos.motivo}
+        />
       </div>
     </DialogoConfirmacion>
   );

@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from sgda.core.paginacion import FiltrosBase
 
@@ -39,6 +39,14 @@ class ContratoNuevo(BaseModel):
     # Si viene, copia catálogo, costos, franjas, horarios, reglas e impuestos (D1).
     copiar_de: int | None = None
 
+    @field_validator("vigencias")
+    @classmethod
+    def _sin_anios_duplicados(cls, v: list[VigenciaEntrada]) -> list[VigenciaEntrada]:
+        anios = [item.anio for item in v]
+        if len(anios) != len(set(anios)):
+            raise ValueError("No puede haber años duplicados en las vigencias presupuestales.")
+        return v
+
     @model_validator(mode="after")
     def _rango_valido(self) -> ContratoNuevo:
         if self.vigente_hasta < self.vigente_desde:
@@ -66,6 +74,25 @@ class ContratoEditar(BaseModel):
     vigencias: list[VigenciaEditar] | None = None
     motivo: str = Field(min_length=1, max_length=255)
     version: int = Field(ge=1)
+
+    @field_validator("vigencias")
+    @classmethod
+    def _sin_anios_duplicados(cls, v: list[VigenciaEditar] | None) -> list[VigenciaEditar] | None:
+        if v is not None:
+            anios = [item.anio for item in v]
+            if len(anios) != len(set(anios)):
+                raise ValueError("No puede haber años duplicados en las vigencias presupuestales.")
+        return v
+
+    @model_validator(mode="after")
+    def _rango_valido(self) -> ContratoEditar:
+        if (
+            self.vigente_desde is not None
+            and self.vigente_hasta is not None
+            and self.vigente_hasta < self.vigente_desde
+        ):
+            raise ValueError("La vigencia de fin no puede ser anterior a la de inicio.")
+        return self
 
 
 # --- Catálogo: dietas, menús y adicionales [API 6], [MD 6 `menu_dieta`, `costo`] -
@@ -107,9 +134,19 @@ class MenuDietaNuevo(BaseModel):
     # Adicionales: un único costo sin franja.
     costo: Decimal | None = Field(default=None, ge=0, max_digits=14, decimal_places=5)
 
+    @field_validator("franjas")
+    @classmethod
+    def _sin_franjas_duplicadas(cls, v: list[FranjaCostoEntrada]) -> list[FranjaCostoEntrada]:
+        ids = [fc.franja_id for fc in v]
+        if len(ids) != len(set(ids)):
+            raise ValueError("No puede haber franjas duplicadas en el catálogo.")
+        return v
+
     @model_validator(mode="after")
     def _coherencia(self) -> MenuDietaNuevo:
         if self.sin_servicio:
+            if self.categoria != "dieta":
+                raise ValueError("La opción sin servicio (Nada vía oral) solo aplica a dietas.")
             return self  # Nada vía oral: sin costo ni franjas
         if self.categoria == "adicional":
             if self.costo is None:
@@ -138,6 +175,13 @@ class MenuDietaEditar(BaseModel):
     motivo: str = Field(min_length=1, max_length=255)
     version: int = Field(ge=1)
 
+    @field_validator("franjas")
+    @classmethod
+    def _sin_franjas_duplicadas(cls, v: list[int] | None) -> list[int] | None:
+        if v is not None and len(v) != len(set(v)):
+            raise ValueError("No puede haber franjas duplicadas.")
+        return v
+
 
 class CostoNuevo(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -157,7 +201,7 @@ class IncrementoPrevisualizar(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    porcentaje: Decimal = Field(max_digits=7, decimal_places=4)
+    porcentaje: Decimal = Field(gt=Decimal("-100"), max_digits=7, decimal_places=4)
     categoria: Categoria | None = None  # None = todo el catálogo
     desde: date
 
@@ -174,11 +218,12 @@ AplicaA = Literal["pacientes", "medicos", "ambos"]
 
 
 class FiltroFranjas(BaseModel):
-    """Filtro de `GET /franjas` (solo `fecha`)."""
+    """Filtro de `GET /franjas` (`fecha` e `incluir_inactivas` para hotelería)."""
 
     model_config = ConfigDict(extra="forbid")
 
     fecha: date | None = None
+    incluir_inactivas: bool = False
 
 
 class FranjaNueva(BaseModel):
@@ -204,6 +249,7 @@ class FranjaEditar(BaseModel):
 
     nombre: str | None = Field(default=None, min_length=1, max_length=40)
     aplica_a: AplicaA | None = None
+    orden: int | None = Field(default=None, ge=1)
     activa: bool | None = None
     version: int = Field(ge=1)
     motivo: str = Field(min_length=1, max_length=255)
@@ -261,6 +307,12 @@ class FiltrosPeriodos(FiltrosBase):
     desde: date | None = None
     hasta: date | None = None
 
+    @model_validator(mode="after")
+    def _rango_valido(self) -> FiltrosPeriodos:
+        if self.desde is not None and self.hasta is not None and self.desde > self.hasta:
+            raise ValueError("La fecha 'desde' no puede ser posterior a 'hasta'.")
+        return self
+
 
 class PeriodoNuevo(BaseModel):
     """Cuerpo de `POST /periodos` (abrir un periodo)."""
@@ -273,6 +325,14 @@ class PeriodoNuevo(BaseModel):
     hasta: date
     observacion: str | None = Field(default=None, max_length=255)
     nombre: str | None = Field(default=None, max_length=40)
+
+    @field_validator("nombre", mode="before")
+    @classmethod
+    def _limpiar_nombre(cls, v: object) -> object:
+        if isinstance(v, str):
+            v = v.strip()
+            return v or None
+        return v
 
     @model_validator(mode="after")
     def _rango_valido(self) -> PeriodoNuevo:
@@ -294,6 +354,11 @@ class PeriodoSalida(BaseModel):
     hasta: date
     observacion: str | None
     estado: str
+    cierre_forma: str | None = None
+    cerrado_en: datetime | None = None
+    cerrado_por: int | None = None
+    aprobado_en: datetime | None = None
+    aprobado_por: int | None = None
     version: int
 
 

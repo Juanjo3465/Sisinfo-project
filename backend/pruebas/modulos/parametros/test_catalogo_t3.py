@@ -338,3 +338,268 @@ def test_filtro_no_permitido_responde_400(cliente, fabrica_sesion_pruebas):
     r = cliente.get("/menus-dietas?color=rojo")
     assert r.status_code == 400
     assert r.json()["error"]["codigo"] == "filtro_no_permitido"
+
+
+def test_historial_costos_fuera_de_hoteleria_responde_403(cliente, fabrica_sesion_pruebas):
+    _, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    r_crear = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Normal",
+            "codigo": "N",
+            "disponible_desde": "2026-12-01",
+            "motivo": "x",
+            "franjas": [{"franja_id": franja_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    item_id = r_crear.json()["id"]
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "nutricion")
+    r = cliente.get(f"/menus-dietas/{item_id}/costos")
+    assert r.status_code == 403
+    assert r.json()["error"]["codigo"] == "sin_permiso"
+
+
+def test_registrar_costo_cinco_decimales_y_coherencia(cliente, fabrica_sesion_pruebas):
+    _, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    r_dieta = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Normal",
+            "codigo": "N",
+            "disponible_desde": "2026-12-01",
+            "motivo": "x",
+            "franjas": [{"franja_id": franja_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    dieta_id = r_dieta.json()["id"]
+    r_adic = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "adicional",
+            "nombre": "Gelatina",
+            "codigo": "GEL",
+            "disponible_desde": "2026-12-01",
+            "motivo": "x",
+            "costo": "3900.00000",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    adic_id = r_adic.json()["id"]
+
+    # Precisión exacta de 5 decimales.
+    r_ok = cliente.post(
+        f"/menus-dietas/{dieta_id}/costos",
+        json={
+            "franja_id": franja_id,
+            "valor": "21675.12345",
+            "vigente_desde": "2027-01-01",
+            "motivo": "Ajuste",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_ok.status_code == 201
+    assert r_ok.json()["valor"] == "21675.12345"
+
+    # Dieta sin franja_id -> 400; adicional con franja_id -> 400.
+    r_bad1 = cliente.post(
+        f"/menus-dietas/{dieta_id}/costos",
+        json={"valor": "10.00000", "vigente_desde": "2027-02-01", "motivo": "x"},
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_bad1.status_code == 400
+    r_bad2 = cliente.post(
+        f"/menus-dietas/{adic_id}/costos",
+        json={
+            "franja_id": franja_id,
+            "valor": "10.00000",
+            "vigente_desde": "2027-02-01",
+            "motivo": "x",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_bad2.status_code == 400
+
+
+def test_patch_menu_dieta_concurrencia_franjas_y_disponible_hasta(cliente, fabrica_sesion_pruebas):
+    contrato_id, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    with fabrica_sesion_pruebas() as db:
+        db.add(
+            Periodo(
+                contrato_id=contrato_id,
+                nombre="Diciembre 2026",
+                tipo="mensual",
+                desde=date(2026, 12, 1),
+                hasta=date(2026, 12, 31),
+                estado="aprobado",
+                version=1,
+            )
+        )
+        db.commit()
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+
+    # Franja inexistente o duplicada -> 400 datos_invalidos.
+    r_dup = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Dup",
+            "disponible_desde": "2027-01-01",
+            "motivo": "x",
+            "franjas": [
+                {"franja_id": franja_id, "costo": "10.00000"},
+                {"franja_id": franja_id, "costo": "10.00000"},
+            ],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_dup.status_code == 400
+
+    r_inex = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Inex",
+            "disponible_desde": "2027-01-01",
+            "motivo": "x",
+            "franjas": [{"franja_id": 999999, "costo": "10.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_inex.status_code == 400
+
+    r_ok = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Normal",
+            "codigo": "N",
+            "disponible_desde": "2027-01-01",
+            "motivo": "x",
+            "franjas": [{"franja_id": franja_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    item_id = r_ok.json()["id"]
+
+    # 409 cambio_concurrente.
+    r_conc = cliente.patch(
+        f"/menus-dietas/{item_id}",
+        json={"nombre": "Otro", "motivo": "x", "version": 99},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_conc.status_code == 409
+    assert r_conc.json()["error"]["codigo"] == "cambio_concurrente"
+
+    # disponible_hasta en periodo aprobado -> 409 periodo_aprobado (o < disponible_desde -> 400).
+    r_aprob = cliente.patch(
+        f"/menus-dietas/{item_id}",
+        json={"disponible_hasta": "2026-12-15", "motivo": "x", "version": 1},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_aprob.status_code == 400  # 2026-12-15 < disponible_desde (2027-01-01)
+
+    # Crear otro en 2026-11-01 para probar disponible_hasta en diciembre (aprobado).
+    r_nov = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "adicional",
+            "nombre": "Jugo",
+            "codigo": "JUG",
+            "disponible_desde": "2026-11-01",
+            "motivo": "x",
+            "costo": "1000.00000",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    r_per = cliente.patch(
+        f"/menus-dietas/{r_nov.json()['id']}",
+        json={"disponible_hasta": "2026-12-15", "motivo": "Retiro", "version": 1},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_per.status_code == 409
+    assert r_per.json()["error"]["codigo"] == "periodo_aprobado"
+
+    # Buscar por código en q.
+    r_q = cliente.get("/menus-dietas?q=jug")
+    assert r_q.status_code == 200
+    assert [e["codigo"] for e in r_q.json()["elementos"]] == ["JUG"]
+
+
+def test_dieta_con_franja_medicos_y_sin_servicio_no_dieta_responde_400(
+    cliente, fabrica_sesion_pruebas
+):
+    contrato_id, franja_pac_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    with fabrica_sesion_pruebas() as db:
+        franja_med = Franja(
+            contrato_id=contrato_id,
+            tipo="normal",
+            nombre="Almuerzo médicos",
+            orden=1,
+            aplica_a="medicos",
+            activa=True,
+            version=1,
+        )
+        db.add(franja_med)
+        db.commit()
+        franja_med_id = franja_med.id
+
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+
+    # Dieta asociada a franja exclusiva de médicos -> 400.
+    r_med = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Dieta inválida",
+            "disponible_desde": "2026-12-01",
+            "motivo": "x",
+            "franjas": [{"franja_id": franja_med_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_med.status_code == 400
+    assert r_med.json()["error"]["codigo"] == "datos_invalidos"
+
+    # Adicional / menu_medico con sin_servicio=True -> 400.
+    for cat in ("adicional", "menu_medico"):
+        r_ss = cliente.post(
+            "/menus-dietas",
+            json={
+                "categoria": cat,
+                "nombre": f"SS {cat}",
+                "sin_servicio": True,
+                "disponible_desde": "2026-12-01",
+                "motivo": "x",
+            },
+            headers={"X-CSRF-Token": csrf, **_idem()},
+        )
+        assert r_ss.status_code == 400
+        assert r_ss.json()["error"]["codigo"] == "datos_invalidos"
+
+    # PATCH solo cambiando franjas con mismo motivo incrementa version.
+    r_ok = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta",
+            "nombre": "Dieta ok",
+            "disponible_desde": "2026-12-01",
+            "motivo": "Mismo motivo",
+            "franjas": [{"franja_id": franja_pac_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_ok.status_code == 201
+    item_id = r_ok.json()["id"]
+    r_patch = cliente.patch(
+        f"/menus-dietas/{item_id}",
+        json={"franjas": [franja_pac_id], "motivo": "Mismo motivo", "version": 1},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_patch.status_code == 200
+    assert r_patch.json()["version"] == 2

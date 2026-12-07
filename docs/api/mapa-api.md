@@ -428,6 +428,7 @@ Toda escritura de este módulo es del **líder de hotelería**, salvo las reglas
 | Método | Ruta | Roles | Qué hace | Vista |
 |---|---|---|---|---|
 | GET | `/menus-dietas` | Todos (lectura) | Catálogo del contrato con código (abreviatura), costo vigente por franja y franjas. Filtros: `categoria` (`dieta`, `menu_medico`, `adicional`), `franja_id`, `vigente`, `q` | Dietas y menús; selectores de otras pantallas |
+| GET | `/menus-dietas/{id}` | Todos (lectura) | Detalle de un ítem del catálogo con sus franjas y costo vigente por franja (para edición sin depender de la página 1) | Editar dieta o menú |
 | POST | `/menus-dietas` | Líder de hotelería | Crea un ítem con categoría, `codigo`, franjas con su costo inicial cada una (un solo costo si es adicional) y, si es adicional, `cantidad_maxima` | Nueva dieta o menú |
 | PATCH | `/menus-dietas/{id}` | Líder de hotelería | Edita un ítem o lo deja de ofrecer desde una fecha (`disponible_hasta`, "Eliminar" en la pantalla), con `motivo` | Editar dieta o menú, Eliminar dieta o menú |
 | GET | `/menus-dietas/{id}/costos` | `hoteleria` | Historial de costos del ítem por franja, con vigencia y motivo | Dietas y menús |
@@ -458,7 +459,7 @@ Toda escritura de este módulo es del **líder de hotelería**, salvo las reglas
 - El nombre de un ítem es único por contrato y categoría, y su código por contrato (409 `ya_existe`): con los dos se reconocen las dietas y observaciones de Dinámica.
 - Las franjas intermedias no se crean ni se editan por la API: aparecen en `GET /franjas` con `tipo = intermedia`, `anterior` y `siguiente`.
 - Los horarios de dos franjas normales activas no se pueden traslapar (400).
-- **Contratos:** un solo contrato vigente por fecha (409 `ya_existe` si las vigencias se traslapan). Cada periodo, costo e ítem pertenece a un contrato; al empezar uno nuevo, los periodos nuevos lo toman solos.
+- **Contratos:** un solo contrato vigente por fecha (409 `ya_existe` si las vigencias se traslapan). Cada periodo, costo e ítem pertenece a un contrato; al empezar uno nuevo, los periodos nuevos lo toman solos. Al crear con `copiar_de`, los impuestos vigentes (tabla global sin `contrato_id`) cierran su `vigente_hasta` el día anterior al inicio del contrato nuevo antes de crear los nuevos desde esa fecha. Las `vigencia_presupuestal` son configuración del contrato sin historial (se reemplazan en `PATCH /contrato` sin años duplicados; excepción a la regla de no usar `DELETE`). `PATCH /contrato` edita el contrato vigente (o el más reciente); `PATCH /contratos/{id}` para editar un contrato `siguiente` específico no está en el MVP.
 - Un periodo no puede traslaparse con otro (409 `ya_existe`).
 - Estados de un periodo: `abierto` → `cerrando` → `en_revision` → `aprobado`. Los cambios de estado los hace el módulo `cierre` (sección 12).
 

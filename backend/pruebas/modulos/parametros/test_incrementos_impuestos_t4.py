@@ -267,3 +267,71 @@ def test_impuesto_sin_permiso_responde_403(cliente, fabrica_sesion_pruebas):
     )
     assert r.status_code == 403
     assert r.json()["error"]["codigo"] == "sin_permiso"
+
+
+def test_listar_impuestos_fuera_de_hoteleria_403_y_vigencia_futura(cliente, fabrica_sesion_pruebas):
+    uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
+    _contrato_con_catalogo(fabrica_sesion_pruebas, uid)
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    r_post = cliente.post(
+        "/impuestos",
+        json={
+            "concepto": "dieta",
+            "nombre": "IVA futuro",
+            "porcentaje": "5.00",
+            "vigente_desde": "2030-01-01",
+            "motivo": "Programado",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_post.status_code == 201
+    assert r_post.json()["nombre"] == "IVA futuro"
+    assert r_post.json()["motivo"] == "Programado"
+
+    r_list = cliente.get("/impuestos")
+    assert r_list.status_code == 200
+    assert any(i["nombre"] == "IVA futuro" for i in r_list.json()["elementos"])
+
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "nutricion")
+    assert cliente.get("/impuestos").status_code == 403
+
+
+def test_incremento_porcentaje_invalido_y_coherencia_vigente_desde_futuro(
+    cliente, fabrica_sesion_pruebas
+):
+    uid = _usuario_id(fabrica_sesion_pruebas, "hoteleria_lider")
+    contrato_id = _contrato_con_catalogo(fabrica_sesion_pruebas, uid)
+    with fabrica_sesion_pruebas() as db:
+        # Costo adicional ya vigente desde 2027-01-01 (>= desde del incremento).
+        adic = db.execute(
+            select(MenuDieta).filter_by(contrato_id=contrato_id, categoria="adicional")
+        ).scalar_one()
+        c = db.execute(select(Costo).filter_by(menu_dieta_id=adic.id)).scalar_one()
+        c.vigente_desde = date(2027, 1, 1)
+        db.commit()
+
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    r_bad = cliente.post(
+        "/incrementos-precio/previsualizar",
+        json={"porcentaje": "-100.0000", "desde": "2027-01-01"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_bad.status_code == 400
+
+    # El adicional con vigente_desde == 2027-01-01 no debe aparecer ni en preview ni en aplicar.
+    r_prev = cliente.post(
+        "/incrementos-precio/previsualizar",
+        json={"porcentaje": "5.0000", "desde": "2027-01-01"},
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert r_prev.status_code == 200
+    assert r_prev.json()["total"] == 1
+    assert r_prev.json()["elementos"][0]["categoria"] == "dieta"
+
+    r_app = cliente.post(
+        "/incrementos-precio",
+        json={"porcentaje": "5.0000", "desde": "2027-01-01", "motivo": "IPC"},
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r_app.status_code == 201
+    assert r_app.json()["costos_creados"] == 1

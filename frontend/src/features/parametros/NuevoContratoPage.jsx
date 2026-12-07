@@ -1,20 +1,22 @@
 // Nuevo contrato (P2, T8) [API 6], [Figma · Nuevo contrato]. Permite copiar del
 // contrato anterior (copiar_de) el catálogo, costos, franjas, horarios, reglas e
 // impuestos.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useSesion } from '../../api/sesion.jsx';
 import { Pantalla, SalirSinGuardar } from '../../components/layout/index.js';
-import { Aviso, Boton, CampoTexto, Seccion } from '../../components/ui/index.js';
-import { useContratos, useCrearContrato } from './api.js';
+import { Aviso, Boton, CampoTexto, Seccion, useNotificaciones } from '../../components/ui/index.js';
+import { generarClaveIdempotencia, useContratos, useCrearContrato } from './api.js';
 import estilos from './Parametros.module.css';
 
 export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
   const navegar = useNavigate();
   const { puede } = useSesion();
+  const { notificar } = useNotificaciones();
   const puedeEditar = puede('parametros.editar');
   const contratos = useContratos();
   const mut = useCrearContrato();
+  const claveRef = useRef(generarClaveIdempotencia());
 
   const [form, setForm] = useState({
     numero: '',
@@ -30,6 +32,11 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
   const [error, setError] = useState('');
   const [campos, setCampos] = useState({});
   const [tocado, setTocado] = useState(false);
+  const [guardado, setGuardado] = useState(false);
+
+  useEffect(() => {
+    if (guardado) navegar('/hoteleria/parametros');
+  }, [guardado, navegar]);
 
   const setVig = (i, k, v) =>
     setVigencias((prev) => prev.map((row, idx) => (idx === i ? { ...row, [k]: v } : row)));
@@ -52,11 +59,16 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
           .map((v) => ({
             anio: Number(v.anio),
             valor: v.valor,
-            motivo: v.motivo || 'Contrato nuevo',
+            motivo: v.motivo.trim() || 'Contrato nuevo',
           })),
+        claveIdempotencia: claveRef.current,
       },
       {
-        onSuccess: () => navegar('/hoteleria/parametros'),
+        onSuccess: () => {
+          claveRef.current = generarClaveIdempotencia();
+          notificar({ mensaje: 'Contrato creado.' });
+          setGuardado(true);
+        },
         onError: (err) => {
           setError(err?.message ?? 'No se pudo crear el contrato.');
           setCampos(err?.campos ?? {});
@@ -79,7 +91,7 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
       tema={tema}
       alCambiarTema={alCambiarTema}
     >
-      <SalirSinGuardar hayCambios={tocado} />
+      <SalirSinGuardar hayCambios={tocado && !guardado} />
       {!puedeEditar ? (
         <Aviso tipo="Atencion" titulo="No tienes permiso para editar parámetros." />
       ) : (
@@ -119,6 +131,7 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
                 valor={form.valor_total}
                 alCambiar={(v) => set('valor_total', v)}
                 placeholder="Ej. 50220549420.00"
+                mensajeError={campos.valor_total}
               />
               <CampoTexto
                 etiqueta="Vigente desde"
@@ -171,6 +184,23 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
                     valor={v.valor}
                     alCambiar={(val) => setVig(i, 'valor', val)}
                   />
+                  <CampoTexto
+                    etiqueta="Motivo"
+                    nombre={`motivo-vig-${i}`}
+                    valor={v.motivo}
+                    alCambiar={(val) => setVig(i, 'motivo', val)}
+                    placeholder="Contrato nuevo"
+                    opcional
+                  />
+                  {vigencias.length > 1 ? (
+                    <Boton
+                      tipo="Secundario"
+                      texto="Quitar"
+                      alHacerClic={() =>
+                        setVigencias((prev) => prev.filter((_, idx) => idx !== i))
+                      }
+                    />
+                  ) : null}
                 </div>
               ))}
               <Boton

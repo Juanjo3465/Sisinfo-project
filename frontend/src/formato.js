@@ -28,7 +28,11 @@ const fmtPesos = new Intl.NumberFormat(IDIOMA, {
 });
 
 function aFecha(valor) {
-  return valor instanceof Date ? valor : new Date(valor);
+  if (valor instanceof Date) return valor;
+  if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor)) {
+    return new Date(`${valor}T12:00:00Z`);
+  }
+  return new Date(valor);
 }
 
 function partesFecha(formateador, valor) {

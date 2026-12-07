@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router';
 import { useSesion } from '../../api/sesion.jsx';
 import { Pantalla } from '../../components/layout/index.js';
 import { Boton, Chip, GrupoChipsFiltro } from '../../components/ui/index.js';
+import { formatearFechaLarga } from '../../formato.js';
 import { useContrato } from './api.js';
 import { DietasMenusTab } from './DietasMenusTab.jsx';
 import { FranjasTab } from './FranjasTab.jsx';
@@ -33,7 +34,7 @@ export function ParametrosPage({
   const [pestana, setPestana] = useState('dietas');
   const contrato = useContrato();
   const subtitulo = contrato.data
-    ? `${contrato.data.nombre} · vigente del ${contrato.data.vigente_desde} al ${contrato.data.vigente_hasta}.`
+    ? `${contrato.data.nombre} · vigente del ${formatearFechaLarga(contrato.data.vigente_desde)} al ${formatearFechaLarga(contrato.data.vigente_hasta)}.`
     : undefined;
 
   const accionPrimaria = puedeEditar

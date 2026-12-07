@@ -17,16 +17,29 @@ transacción de quien las llama):
 
 from __future__ import annotations
 
+from contextlib import contextmanager
 from datetime import date, time, timedelta
 
 from sqlalchemy.orm import Session
 
 from sgda.core import bitacora
 from sgda.core.configuracion import Parametros, valor
-from sgda.core.errores import Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.errores import (
+    Codigos,
+    Conflicto,
+    DatosInvalidos,
+    NoEncontrado,
+    SinPermiso,
+)
 from sgda.core.paginacion import Pagina, paginar
-from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import ahora_utc, fecha_local
+from sgda.core.seguridad import (
+    PERMISO_NEGADO,
+    UsuarioActual,
+    exigir_permiso,
+    notificar_evento_seguridad,
+)
+from sgda.core.tiempo import a_local, ahora_utc, fecha_local
+from sgda.modulos.acceso.servicio import obtener_usuario_resumen
 from sgda.modulos.parametros import dominio, repositorio
 from sgda.modulos.parametros.esquemas import (
     ContratoEditar,
@@ -79,8 +92,35 @@ def fecha_hoy() -> date:
     return fecha_local(ahora_utc())
 
 
+_FAMILIAS_PERIODOS = frozenset({"hoteleria", "nutricion", "docencia"})
+_FAMILIA_HOTELERIA = frozenset({"hoteleria"})
+_FAMILIAS_REGLAS = frozenset({"nutricion", "hoteleria"})
+
+
 def _familia(usuario: UsuarioActual) -> str:
     return usuario.rol_base or usuario.rol
+
+
+def _exigir_familia(usuario: UsuarioActual, familias: frozenset[str]) -> str:
+    familia = _familia(usuario)
+    if familia not in familias:
+        notificar_evento_seguridad(usuario, PERMISO_NEGADO)
+        raise SinPermiso()
+    return familia
+
+
+def _detalle_aprobacion(db: Session, periodo: Periodo | None) -> str | None:
+    if periodo is None or periodo.estado != dominio.ESTADO_APROBADO:
+        return None
+    partes: list[str] = []
+    if periodo.aprobado_por is not None:
+        aprobador = obtener_usuario_resumen(db, periodo.aprobado_por)
+        if aprobador is not None:
+            partes.append(f"por {aprobador['nombre']}")
+    if periodo.aprobado_en is not None:
+        local = a_local(periodo.aprobado_en)
+        partes.append(f"el {local.strftime('%Y-%m-%d %H:%M')}")
+    return " ".join(partes) if partes else None
 
 
 # --- Funciones públicas (sin transacción propia) --------------------------------
@@ -99,13 +139,26 @@ def estado_periodo_de_fecha(db: Session, fecha: date) -> str | None:
 
 
 def validar_fecha_no_en_periodo_aprobado(db: Session, fecha: date) -> None:
-    """Lanza 409 `periodo_aprobado` si `fecha` cae en un periodo aprobado. La usan
-    las escrituras de P3–P9 y el gancho de B2, y las propias escrituras de P2
+    """Lanza 409 `periodo_aprobado` si `fecha` cae en un periodo aprobado (con `FOR SHARE`).
+    La usan las escrituras de P3–P9, el gancho de B2 y las propias escrituras de P2
     (cambios de costo, incremento, impuesto, horario, regla)."""
-    periodo = repositorio.periodo_de_fecha(db, fecha)
+    periodo = repositorio.periodo_de_fecha(db, fecha, bloqueo_compartido=True)
     estado = periodo.estado if periodo is not None else None
     descripcion = periodo.nombre if periodo is not None else "del día"
-    dominio.exigir_fecha_no_en_periodo_aprobado(estado, descripcion)
+    dominio.exigir_fecha_no_en_periodo_aprobado(
+        estado, descripcion, _detalle_aprobacion(db, periodo)
+    )
+
+
+def exigir_periodo_abierto(db: Session, fecha: date) -> Periodo | None:
+    """Exige con `FOR SHARE` que el periodo de `fecha` esté `abierto` (o no exista aún).
+    Lanza 409 `tarea_en_curso` si `cerrando`, `periodo_en_revision` si `en_revision`,
+    o `periodo_aprobado` si `aprobado` [API 1.10], [guía P2 §6]."""
+    periodo = repositorio.periodo_de_fecha(db, fecha, bloqueo_compartido=True)
+    estado = periodo.estado if periodo is not None else None
+    descripcion = periodo.nombre if periodo is not None else "del día"
+    dominio.exigir_estado_periodo_abierto(estado, descripcion, _detalle_aprobacion(db, periodo))
+    return periodo
 
 
 def cambiar_estado_periodo(
@@ -113,12 +166,12 @@ def cambiar_estado_periodo(
     periodo_id: int,
     de_estado: str,
     a_estado: str,
-    usuario_id: int,
+    usuario_id: int | None = None,
     justificacion: str | None = None,
 ) -> Periodo:
     """Transición de estado de un periodo, con bloqueo y registro en `cambio_periodo`.
-    La usa `cierre` (P9) para `abierto→cerrando→en_revision→aprobado`. Corre dentro
-    de la transacción del caso de uso del que llama (no abre una nueva)."""
+    La usa `cierre` (P9) para `abierto→cerrando→en_revision→aprobado` (y `cerrando→abierto`).
+    Corre dentro de la transacción del caso de uso del que llama (no abre una nueva)."""
     periodo = repositorio.bloquear_periodo(db, periodo_id)
     if periodo is None:
         raise NoEncontrado("El periodo no existe.")
@@ -126,10 +179,9 @@ def cambiar_estado_periodo(
         raise Conflicto(
             f"El periodo {periodo.nombre} ya no está en estado «{de_estado}» "
             f"(ahora es «{periodo.estado}»).",
-            codigo="cambio_concurrente",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
         )
-    if a_estado not in dominio.ESTADOS_PERIODO:
-        raise DatosInvalidos({"estado": f"Estado no válido: {a_estado}."})
+    dominio.exigir_transicion_periodo_valida(de_estado, a_estado)
     periodo.estado = a_estado
     db.add(
         CambioPeriodo(
@@ -150,14 +202,13 @@ def cambiar_estado_periodo(
 
 def listar_periodos(db: Session, usuario: UsuarioActual, filtros: FiltrosPeriodos) -> dict:
     """Lista de periodos. `hoteleria` ve todos los campos; `nutricion` y `docencia`
-    reciben solo nombre, fechas y estado [API 6].
-
-    Lectura abierta a cualquier usuario autenticado (no hay un permiso nombrado para
-    consultar periodos en el catálogo de B1): la protección es la sesión válida y el
-    alcance de datos (reducido fuera de hotelería)."""
-    consulta = repositorio.consulta_periodos(db, filtros.estado, filtros.desde, filtros.hasta)
+    reciben solo nombre, fechas y estado [API 6]. Otros roles reciben 403."""
+    familia = _exigir_familia(usuario, _FAMILIAS_PERIODOS)
+    consulta = repositorio.consulta_periodos(
+        db, filtros.estado, filtros.desde, filtros.hasta, filtros.q
+    )
     pagina: Pagina[Periodo] = paginar(db, consulta, filtros)
-    reducido = _familia(usuario) != "hoteleria"
+    reducido = familia != "hoteleria"
     esquema = PeriodoSalidaReducida if reducido else PeriodoSalida
     return {
         "elementos": [esquema.model_validate(p).model_dump() for p in pagina.elementos],
@@ -179,18 +230,19 @@ def _nombre_periodo(desde: date, hasta: date, tipo: str) -> str:
 
 def abrir_periodo(db: Session, usuario: UsuarioActual, datos: PeriodoNuevo) -> dict:
     """Abre un periodo: valida no traslape (409 `ya_existe`), lo asocia al contrato
-    vigente para el rango, lo crea en estado `abierto` y registra `cambio_periodo` y
-    bitácora [API 6], [MD 6]."""
+    vigente que cubre el rango completo, lo crea en estado `abierto` y registra
+    `cambio_periodo` y bitácora [API 6], [MD 6]."""
     exigir_permiso(usuario, PERMISO_EDITAR)
 
-    # El periodo pertenece al contrato vigente al inicio del rango (o al más reciente).
-    contrato = repositorio.contrato_vigente_en(
-        db, datos.desde
-    ) or repositorio.contrato_mas_reciente(db)
+    contrato = repositorio.contrato_que_cubre_rango(db, datos.desde, datos.hasta)
     if contrato is None:
-        raise Conflicto(
-            "No hay un contrato registrado para asociar el periodo; crea el contrato primero.",
-            codigo="ya_existe",
+        raise DatosInvalidos(
+            {
+                "desde": (
+                    "No hay un contrato cuya vigencia cubra el rango completo del periodo "
+                    f"({datos.desde.isoformat()} a {datos.hasta.isoformat()})."
+                )
+            }
         )
     # Bloquear primero, validar después [LT 7.4]: dos aperturas simultáneas se
     # serializan sobre el contrato, así el chequeo de traslape no tiene carrera (no
@@ -203,7 +255,7 @@ def abrir_periodo(db: Session, usuario: UsuarioActual, datos: PeriodoNuevo) -> d
         raise Conflicto(
             f"El periodo se traslapa con «{traslape.nombre}» "
             f"({traslape.desde.isoformat()} a {traslape.hasta.isoformat()}).",
-            codigo="ya_existe",
+            codigo=Codigos.YA_EXISTE,
         )
 
     tipo = datos.tipo or valor(db, Parametros.PERIODO_DURACION_PREDETERMINADA)
@@ -275,7 +327,8 @@ def _contrato_a_dict(db: Session, contrato: Contrato, hoy: date) -> dict:
 
 def obtener_contrato(db: Session, usuario: UsuarioActual) -> dict:
     """Contrato vigente a hoy (o el más reciente si no hay vigente) con sus
-    vigencias presupuestales [API 6]."""
+    vigencias presupuestales [API 6]. Solo `hoteleria`."""
+    _exigir_familia(usuario, _FAMILIA_HOTELERIA)
     hoy = fecha_hoy()
     contrato = repositorio.contrato_vigente_en(db, hoy) or repositorio.contrato_mas_reciente(db)
     if contrato is None:
@@ -284,10 +337,27 @@ def obtener_contrato(db: Session, usuario: UsuarioActual) -> dict:
 
 
 def listar_contratos(db: Session, usuario: UsuarioActual) -> dict:
-    """Lista de contratos (anteriores, vigente, siguiente) [API 6]."""
+    """Lista de contratos (anteriores, vigente, siguiente) [API 6]. Solo `hoteleria`."""
+    _exigir_familia(usuario, _FAMILIA_HOTELERIA)
     hoy = fecha_hoy()
     contratos = repositorio.listar_contratos(db)
     return {"elementos": [_contrato_a_dict(db, c, hoy) for c in contratos]}
+
+
+@contextmanager
+def serializar_creacion_contrato(db: Session):
+    """Serializa `POST /contratos` fuera de `@caso_de_uso` para que `RELEASE_LOCK`
+    ocurra después del COMMIT o ROLLBACK."""
+    conn = repositorio.adquirir_lock_contrato(db)
+    if conn is None:
+        raise Conflicto(
+            "Otro usuario está creando un contrato; intenta de nuevo.",
+            codigo=Codigos.TAREA_EN_CURSO,
+        )
+    try:
+        yield
+    finally:
+        repositorio.liberar_lock_contrato(db, conn)
 
 
 def crear_contrato(db: Session, usuario: UsuarioActual, datos: ContratoNuevo) -> dict:
@@ -300,7 +370,7 @@ def crear_contrato(db: Session, usuario: UsuarioActual, datos: ContratoNuevo) ->
         raise Conflicto(
             f"La vigencia se traslapa con el contrato «{traslape.nombre}» "
             f"({traslape.vigente_desde.isoformat()} a {traslape.vigente_hasta.isoformat()}).",
-            codigo="ya_existe",
+            codigo=Codigos.YA_EXISTE,
         )
 
     contrato = Contrato(
@@ -351,11 +421,11 @@ def _copiar_contrato(db: Session, usuario: UsuarioActual, origen_id: int, nuevo:
     fecha_costos = origen.vigente_hasta  # costos vigentes al cierre del origen
     ahora = _instante_naive()
 
-    # Franjas: se copian primero para poder mapear ids viejos -> nuevos en costos.
+    # Franjas: se copian primero solo las normales activas (D1) y luego se regeneran
+    # sus franjas intermedias en el contrato nuevo.
     mapa_franjas: dict[int, int] = {}
     franjas_origen = repositorio.franjas_de_contrato(db, origen_id)
-    # Primero las normales (para que las intermedias puedan referenciar sus vecinas).
-    for f in [x for x in franjas_origen if x.tipo == "normal"]:
+    for f in [x for x in franjas_origen if x.tipo == "normal" and x.activa]:
         nueva_f = Franja(
             contrato_id=nuevo.id,
             tipo=f.tipo,
@@ -382,7 +452,7 @@ def _copiar_contrato(db: Session, usuario: UsuarioActual, origen_id: int, nuevo:
                 )
             )
         regla = repositorio.regla_vigente(db, f.id, fecha_costos)
-        if regla is not None and f.aplica_a == "pacientes":
+        if regla is not None and f.aplica_a in ("pacientes", "ambos"):
             db.add(
                 ReglaFranja(
                     franja_id=nueva_f.id,
@@ -395,8 +465,12 @@ def _copiar_contrato(db: Session, usuario: UsuarioActual, origen_id: int, nuevo:
                 )
             )
 
-    # Catálogo vigente y sus costos vigentes al cierre del origen.
-    for item in repositorio.items_vigentes_en(db, origen_id, fecha_costos):
+    db.flush()
+    _regenerar_intermedias(db, nuevo, inicio)
+
+    # Catálogo vigente según D1 (`disponible_hasta IS NULL` o `>= nuevo.vigente_desde`)
+    # y sus costos vigentes al cierre del origen.
+    for item in repositorio.items_vigentes_en(db, origen_id, inicio):
         nuevo_item = MenuDieta(
             contrato_id=nuevo.id,
             categoria=item.categoria,
@@ -447,8 +521,13 @@ def _copiar_contrato(db: Session, usuario: UsuarioActual, origen_id: int, nuevo:
                         )
                     )
 
-    # Impuestos vigentes por concepto.
+    # Impuestos vigentes por concepto: se cierra el vigente anterior en inicio - 1 día
+    # para evitar traslapes en la tabla global `impuesto`.
     for imp in repositorio.impuestos_vigentes(db, fecha_costos):
+        if imp.vigente_desde >= inicio:
+            continue
+        if imp.vigente_hasta is None or imp.vigente_hasta >= inicio:
+            imp.vigente_hasta = inicio - _UN_DIA
         db.add(
             Impuesto(
                 concepto=imp.concepto,
@@ -473,10 +552,11 @@ def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) 
     if contrato.version != datos.version:
         raise Conflicto(
             "Otra persona cambió este contrato; recarga para ver sus cambios.",
-            codigo="cambio_concurrente",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
         )
 
     antes: dict = {}
+    despues: dict = {"motivo": datos.motivo}
     if datos.vigente_desde or datos.vigente_hasta:
         nuevo_desde = datos.vigente_desde or contrato.vigente_desde
         nuevo_hasta = datos.vigente_hasta or contrato.vigente_hasta
@@ -487,9 +567,19 @@ def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) 
         if traslape is not None:
             raise Conflicto(
                 f"La vigencia se traslapa con el contrato «{traslape.nombre}».",
-                codigo="ya_existe",
+                codigo=Codigos.YA_EXISTE,
+            )
+        periodo_fuera = repositorio.periodo_fuera_de_rango(
+            db, contrato.id, nuevo_desde, nuevo_hasta
+        )
+        if periodo_fuera is not None:
+            raise Conflicto(
+                f"El periodo «{periodo_fuera.nombre}» ({periodo_fuera.desde.isoformat()} a "
+                f"{periodo_fuera.hasta.isoformat()}) quedaría fuera de la vigencia del contrato.",
+                codigo=Codigos.OPERACION_NO_PERMITIDA,
             )
 
+    mod_escalares = False
     for campo in (
         "numero",
         "contratista",
@@ -500,12 +590,30 @@ def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) 
     ):
         valor_nuevo = getattr(datos, campo)
         if valor_nuevo is not None:
-            antes[campo] = str(getattr(contrato, campo))
+            valor_actual = getattr(contrato, campo)
+            antes[campo] = (
+                valor_actual.isoformat()
+                if hasattr(valor_actual, "isoformat")
+                else str(valor_actual)
+            )
+            despues[campo] = (
+                valor_nuevo.isoformat() if hasattr(valor_nuevo, "isoformat") else str(valor_nuevo)
+            )
             setattr(contrato, campo, valor_nuevo)
+            mod_escalares = True
 
     if datos.vigencias is not None:
+        vigencias_antes = [
+            {"anio": v.anio, "valor": str(v.valor), "motivo": v.motivo}
+            for v in repositorio.vigencias_de(db, contrato.id)
+        ]
         repositorio.reemplazar_vigencias(db, contrato.id, datos.vigencias)
-        antes["vigencias"] = "reemplazadas"
+        antes["vigencias"] = vigencias_antes
+        despues["vigencias"] = [
+            {"anio": v.anio, "valor": str(v.valor), "motivo": v.motivo} for v in datos.vigencias
+        ]
+        if not mod_escalares:
+            contrato.version = contrato.version + 1
 
     db.flush()  # StaleDataError -> 409 cambio_concurrente
     bitacora.registrar(
@@ -515,7 +623,7 @@ def editar_contrato(db: Session, usuario: UsuarioActual, datos: ContratoEditar) 
         tabla="contrato",
         registro_id=contrato.id,
         antes=antes,
-        despues={"motivo": datos.motivo},
+        despues=despues,
     )
     return _contrato_a_dict(db, contrato, hoy)
 
@@ -553,18 +661,67 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
     return item
 
 
-def _item_a_dict(db: Session, item: MenuDieta, hoy: date) -> dict:
+def _validar_franjas_del_contrato(
+    db: Session,
+    contrato_id: int,
+    franja_ids: list[int],
+    categoria: str | None = None,
+    campo: str = "franjas",
+) -> None:
+    """Valida que `franja_ids` no tenga duplicados, existan, sean `tipo == 'normal'`,
+    pertenezcan a `contrato_id` y sean compatibles con `categoria` (400 `datos_invalidos`)."""
+    if not franja_ids:
+        return
+    if len(franja_ids) != len(set(franja_ids)):
+        raise DatosInvalidos({campo: "No puede haber franjas duplicadas."})
+    encontradas = repositorio.franjas_normales_de(db, franja_ids)
+    validas = {f.id for f in encontradas if f.contrato_id == contrato_id and f.tipo == "normal"}
+    if validas != set(franja_ids):
+        raise DatosInvalidos(
+            {campo: "Una o más franjas no existen, no son normales o no pertenecen al contrato."}
+        )
+    if categoria == "dieta":
+        permitidos = ("pacientes", "ambos")
+    elif categoria == "menu_medico":
+        permitidos = ("medicos", "ambos")
+    else:
+        permitidos = ("pacientes", "medicos", "ambos")
+    if any(f.aplica_a not in permitidos for f in encontradas):
+        raise DatosInvalidos({campo: "Una o más franjas no aplican para la categoría del ítem."})
+
+
+def _item_a_dict(
+    db: Session,
+    item: MenuDieta,
+    hoy: date,
+    franjas_item: list[int] | None = None,
+    costos_mapa: dict[tuple[int, int | None], Costo] | None = None,
+) -> dict:
     """Ítem con sus franjas y el costo vigente por franja (o único si adicional)."""
+    if franjas_item is not None:
+        franjas = franjas_item
+    elif item.categoria == "adicional" or item.sin_servicio:
+        franjas = []
+    else:
+        franjas = repositorio.franjas_de_menu(db, item.id)
     costos: list[dict] = []
     if item.sin_servicio:
         pass  # Nada vía oral: sin precio
     elif item.categoria == "adicional":
-        c = repositorio.costo_vigente(db, item.id, None, hoy)
+        c = (
+            costos_mapa.get((item.id, None))
+            if costos_mapa is not None
+            else repositorio.costo_vigente(db, item.id, None, hoy)
+        )
         if c is not None:
             costos.append({"franja_id": None, "valor": str(c.valor)})
     else:
-        for franja_id in repositorio.franjas_de_menu(db, item.id):
-            c = repositorio.costo_vigente(db, item.id, franja_id, hoy)
+        for franja_id in franjas:
+            c = (
+                costos_mapa.get((item.id, franja_id))
+                if costos_mapa is not None
+                else repositorio.costo_vigente(db, item.id, franja_id, hoy)
+            )
             costos.append(
                 {"franja_id": franja_id, "valor": str(c.valor) if c is not None else None}
             )
@@ -578,10 +735,16 @@ def _item_a_dict(db: Session, item: MenuDieta, hoy: date) -> dict:
         "sin_servicio": item.sin_servicio,
         "disponible_desde": item.disponible_desde.isoformat(),
         "disponible_hasta": item.disponible_hasta.isoformat() if item.disponible_hasta else None,
-        "franjas": repositorio.franjas_de_menu(db, item.id),
+        "franjas": franjas,
         "costos": costos,
         "version": item.version,
     }
+
+
+def obtener_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int) -> dict:
+    """Detalle de un ítem del catálogo con sus franjas y costo vigente [API 6]."""
+    item = obtener_item(db, menu_dieta_id)
+    return _item_a_dict(db, item, fecha_hoy())
 
 
 def listar_menus_dietas(db: Session, usuario: UsuarioActual, filtros) -> dict:
@@ -599,8 +762,16 @@ def listar_menus_dietas(db: Session, usuario: UsuarioActual, filtros) -> dict:
         hoy=hoy,
     )
     pagina = paginar(db, consulta, filtros)
+    ids = [i.id for i in pagina.elementos]
+    franjas_mapa = repositorio.franjas_de_menus(db, ids)
+    costos_mapa = repositorio.costos_vigentes_de_menus(db, ids, hoy)
     return {
-        "elementos": [_item_a_dict(db, i, hoy) for i in pagina.elementos],
+        "elementos": [
+            _item_a_dict(
+                db, i, hoy, franjas_item=franjas_mapa.get(i.id, []), costos_mapa=costos_mapa
+            )
+            for i in pagina.elementos
+        ],
         "total": pagina.total,
         "pagina": pagina.pagina,
         "tamano": pagina.tamano,
@@ -613,9 +784,17 @@ def crear_menu_dieta(db: Session, usuario: UsuarioActual, datos) -> dict:
     contrato = _contrato_vigente_o_reciente(db)
 
     if repositorio.existe_item_con_nombre(db, contrato.id, datos.categoria, datos.nombre):
-        raise Conflicto(f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo="ya_existe")
+        raise Conflicto(
+            f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo=Codigos.YA_EXISTE
+        )
     if datos.codigo and repositorio.existe_item_con_codigo(db, contrato.id, datos.codigo):
-        raise Conflicto(f"Ya existe un ítem con el código «{datos.codigo}».", codigo="ya_existe")
+        raise Conflicto(
+            f"Ya existe un ítem con el código «{datos.codigo}».", codigo=Codigos.YA_EXISTE
+        )
+    if not datos.sin_servicio and datos.categoria != "adicional":
+        _validar_franjas_del_contrato(
+            db, contrato.id, [fc.franja_id for fc in datos.franjas], categoria=datos.categoria
+        )
     # El costo inicial no puede caer en un periodo aprobado.
     validar_fecha_no_en_periodo_aprobado(db, datos.disponible_desde)
 
@@ -687,44 +866,70 @@ def editar_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int, d
     if item.version != datos.version:
         raise Conflicto(
             "Otra persona cambió este ítem; recarga para ver sus cambios.",
-            codigo="cambio_concurrente",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
         )
 
     antes: dict = {}
+    despues: dict = {"motivo": datos.motivo}
     if datos.nombre is not None and datos.nombre != item.nombre:
         if repositorio.existe_item_con_nombre(
             db, item.contrato_id, item.categoria, datos.nombre, excluir_id=item.id
         ):
             raise Conflicto(
-                f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo="ya_existe"
+                f"Ya existe un ítem «{datos.nombre}» en esa categoría.", codigo=Codigos.YA_EXISTE
             )
         antes["nombre"] = item.nombre
+        despues["nombre"] = datos.nombre
         item.nombre = datos.nombre
     if datos.codigo is not None and datos.codigo != item.codigo:
         if repositorio.existe_item_con_codigo(
             db, item.contrato_id, datos.codigo, excluir_id=item.id
         ):
             raise Conflicto(
-                f"Ya existe un ítem con el código «{datos.codigo}».", codigo="ya_existe"
+                f"Ya existe un ítem con el código «{datos.codigo}».", codigo=Codigos.YA_EXISTE
             )
         antes["codigo"] = item.codigo
+        despues["codigo"] = datos.codigo
         item.codigo = datos.codigo
     if datos.descripcion is not None:
         antes["descripcion"] = item.descripcion
+        despues["descripcion"] = datos.descripcion
         item.descripcion = datos.descripcion
     if datos.cantidad_maxima is not None:
+        if item.categoria != "adicional":
+            raise DatosInvalidos(
+                {"cantidad_maxima": "La cantidad máxima solo aplica a adicionales."}
+            )
         antes["cantidad_maxima"] = item.cantidad_maxima
+        despues["cantidad_maxima"] = datos.cantidad_maxima
         item.cantidad_maxima = datos.cantidad_maxima
     if datos.disponible_hasta is not None:
+        dominio.rango_valido(
+            item.disponible_desde, datos.disponible_hasta, campo="disponible_hasta"
+        )
+        validar_fecha_no_en_periodo_aprobado(db, datos.disponible_hasta)
         antes["disponible_hasta"] = (
             item.disponible_hasta.isoformat() if item.disponible_hasta else None
         )
+        despues["disponible_hasta"] = datos.disponible_hasta.isoformat()
         item.disponible_hasta = datos.disponible_hasta
-    if datos.franjas is not None and item.categoria != "adicional":
+    if datos.franjas is not None:
+        if item.sin_servicio:
+            raise DatosInvalidos(
+                {"franjas": "Un ítem sin servicio (Nada vía oral) no lleva franjas."}
+            )
+        if item.categoria == "adicional":
+            raise DatosInvalidos({"franjas": "Un adicional no lleva franjas."})
+        _validar_franjas_del_contrato(db, item.contrato_id, datos.franjas, categoria=item.categoria)
+        franjas_antes = repositorio.franjas_de_menu(db, item.id)
         repositorio.reemplazar_menu_franjas(db, item.id, datos.franjas)
-        antes["franjas"] = "reemplazadas"
+        antes["franjas"] = franjas_antes
+        despues["franjas"] = list(datos.franjas)
 
+    mod_escalares = any(k != "franjas" for k in antes) or (datos.motivo != item.motivo)
     item.motivo = datos.motivo
+    if datos.franjas is not None and not mod_escalares:
+        item.version = item.version + 1
     db.flush()  # StaleDataError -> 409
     bitacora.registrar(
         db,
@@ -733,13 +938,15 @@ def editar_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int, d
         tabla="menu_dieta",
         registro_id=item.id,
         antes=antes,
-        despues={"motivo": datos.motivo},
+        despues=despues,
     )
     return _item_a_dict(db, item, fecha_hoy())
 
 
 def historial_costos(db: Session, usuario: UsuarioActual, menu_dieta_id: int) -> dict:
-    """Historial de costos de un ítem por franja, con vigencia y motivo [API 6]."""
+    """Historial de costos de un ítem por franja, con vigencia y motivo [API 6].
+    Solo `hoteleria`."""
+    _exigir_familia(usuario, _FAMILIA_HOTELERIA)
     item = repositorio.obtener_item(db, menu_dieta_id)
     if item is None:
         raise NoEncontrado("El ítem del catálogo no existe.")
@@ -763,11 +970,22 @@ def registrar_costo(db: Session, usuario: UsuarioActual, menu_dieta_id: int, dat
     """Registra un costo nuevo de una franja (o único en adicionales) desde una
     fecha; cierra el costo anterior. Valida periodo aprobado y motivo [API 6]."""
     exigir_permiso(usuario, PERMISO_EDITAR)
-    item = repositorio.obtener_item(db, menu_dieta_id)
+    item = repositorio.bloquear_item(db, menu_dieta_id)
     if item is None:
         raise NoEncontrado("El ítem del catálogo no existe.")
     if item.sin_servicio:
         raise DatosInvalidos({"valor": "Este ítem no se cobra (Nada vía oral)."})
+    if item.categoria == "adicional":
+        if datos.franja_id is not None:
+            raise DatosInvalidos({"franja_id": "Un adicional tiene un costo único sin franja."})
+    else:
+        if datos.franja_id is None:
+            raise DatosInvalidos({"franja_id": "Debe indicar la franja para este ítem."})
+        _validar_franjas_del_contrato(
+            db, item.contrato_id, [datos.franja_id], categoria=item.categoria, campo="franja_id"
+        )
+        if datos.franja_id not in repositorio.franjas_de_menu(db, item.id):
+            raise DatosInvalidos({"franja_id": "La franja no está asociada a este ítem."})
     validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
 
     # Cierra el costo abierto anterior en el día previo a la nueva vigencia.
@@ -816,11 +1034,20 @@ def registrar_costo(db: Session, usuario: UsuarioActual, menu_dieta_id: int, dat
 # --- Incrementos de precio [API 6 §7.2], [guía P2 D2] ---------------------------
 
 
-def _filas_incremento(db: Session, contrato_id: int, categoria, porcentaje):
+def _filas_incremento(
+    db: Session,
+    contrato_id: int,
+    categoria,
+    porcentaje,
+    desde: date,
+    bloquear: bool = False,
+):
     """Calcula (ítem, franja, costo actual, costo nuevo) para un incremento, sin
     escribir. Lo comparten previsualizar y aplicar, así que coinciden exacto."""
     filas = []
-    for costo, item in repositorio.costos_abiertos_del_contrato(db, contrato_id, categoria):
+    for costo, item in repositorio.costos_abiertos_del_contrato(
+        db, contrato_id, desde, categoria=categoria, bloquear=bloquear
+    ):
         nuevo = dominio.aplicar_incremento(costo.valor, porcentaje)
         filas.append(
             {
@@ -841,7 +1068,8 @@ def previsualizar_incremento(db: Session, usuario: UsuarioActual, datos) -> dict
     """Muestra los costos nuevos de un incremento sin guardarlo [API 6]."""
     exigir_permiso(usuario, PERMISO_EDITAR)
     contrato = _contrato_vigente_o_reciente(db)
-    filas = _filas_incremento(db, contrato.id, datos.categoria, datos.porcentaje)
+    validar_fecha_no_en_periodo_aprobado(db, datos.desde)
+    filas = _filas_incremento(db, contrato.id, datos.categoria, datos.porcentaje, datos.desde)
     return {
         "porcentaje": str(datos.porcentaje),
         "categoria": datos.categoria,
@@ -859,7 +1087,9 @@ def aplicar_incremento(db: Session, usuario: UsuarioActual, datos) -> dict:
     contrato = _contrato_vigente_o_reciente(db)
     validar_fecha_no_en_periodo_aprobado(db, datos.desde)
 
-    filas = _filas_incremento(db, contrato.id, datos.categoria, datos.porcentaje)
+    filas = _filas_incremento(
+        db, contrato.id, datos.categoria, datos.porcentaje, datos.desde, bloquear=True
+    )
     if not filas:
         raise DatosInvalidos({"categoria": "No hay costos vigentes para aplicar el incremento."})
 
@@ -879,9 +1109,6 @@ def aplicar_incremento(db: Session, usuario: UsuarioActual, datos) -> dict:
     creados = 0
     for fila in filas:
         anterior: Costo = fila["_costo"]
-        if anterior.vigente_desde >= datos.desde:
-            # Un costo que empieza en/después de la fecha del incremento no se toca.
-            continue
         anterior.vigente_hasta = datos.desde - _UN_DIA
         db.add(
             Costo(
@@ -930,7 +1157,8 @@ def obtener_impuesto_vigente(db: Session, concepto: str, fecha: date) -> Impuest
 
 
 def listar_impuestos(db: Session, usuario: UsuarioActual) -> dict:
-    """Impuestos vigentes por concepto, con vigencia [API 6]. Lectura (hotelería)."""
+    """Impuestos vigentes y programados a futuro por concepto [API 6]. Solo `hoteleria`."""
+    _exigir_familia(usuario, _FAMILIA_HOTELERIA)
     hoy = fecha_hoy()
     impuestos = repositorio.listar_impuestos_vigentes(db, hoy)
     return {
@@ -955,7 +1183,7 @@ def registrar_impuesto(db: Session, usuario: UsuarioActual, datos) -> dict:
     exigir_permiso(usuario, PERMISO_EDITAR)
     validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
 
-    anterior = repositorio.impuesto_abierto(db, datos.concepto)
+    anterior = repositorio.impuesto_abierto(db, datos.concepto, bloquear=True)
     if anterior is not None:
         if anterior.vigente_desde >= datos.vigente_desde:
             raise DatosInvalidos(
@@ -982,6 +1210,7 @@ def registrar_impuesto(db: Session, usuario: UsuarioActual, datos) -> dict:
         registro_id=impuesto.id,
         despues={
             "concepto": datos.concepto,
+            "nombre": datos.nombre,
             "porcentaje": str(datos.porcentaje),
             "vigente_desde": datos.vigente_desde.isoformat(),
             "motivo": datos.motivo,
@@ -990,8 +1219,10 @@ def registrar_impuesto(db: Session, usuario: UsuarioActual, datos) -> dict:
     return {
         "id": impuesto.id,
         "concepto": datos.concepto,
+        "nombre": datos.nombre,
         "porcentaje": str(datos.porcentaje),
         "vigente_desde": datos.vigente_desde.isoformat(),
+        "motivo": datos.motivo,
     }
 
 
@@ -1001,19 +1232,12 @@ PERMISO_REGLAS = "franjas.reglas_editar"
 
 
 def _regenerar_intermedias(db: Session, contrato: Contrato, fecha: date) -> None:
-    """Borra las franjas intermedias del contrato y las recrea a partir de las
+    """Actualiza/crea (upsert) las franjas intermedias del contrato a partir de las
     franjas normales de pacientes activas, con sus vecinas (`anterior_id`/
-    `siguiente_id`). El horario de cada intermedia se calcula en `GET /franjas`
-    según la fecha; aquí solo se fijan nombre, orden y vecinas [guía P2 §2.7].
-
-    Las intermedias son datos generados por el sistema (no registros de negocio con
-    historial), así que se pueden borrar y recrear."""
-    for intermedia in repositorio.franjas_intermedias(db, contrato.id):
-        db.delete(intermedia)
-    db.flush()
-
+    `siguiente_id`), y desactiva (`activa=False`) las que sobren sin usar `DELETE`
+    para preservar FKs de P4/P5 [guía P2 §2.7]."""
     normales = repositorio.franjas_normales_activas(db, contrato.id, aplica_a="pacientes")
-    como_dominio = []
+    como_dominio: list[dominio.FranjaNormal] = []
     for f in normales:
         horario = repositorio.horario_vigente(db, f.id, fecha)
         if horario is None:
@@ -1023,23 +1247,53 @@ def _regenerar_intermedias(db: Session, contrato: Contrato, fecha: date) -> None
                 id=f.id, nombre=f.nombre, orden=f.orden, desde=horario.desde, hasta=horario.hasta
             )
         )
-    intermedias = dominio.calcular_intermedias(como_dominio)
-    # Orden de las intermedias: justo antes del orden de su franja siguiente; la
-    # última (Noche) va al final. Se usa orden fraccionario estable * 10.
+    # Ordenar cronológicamente por `desde` para que insertar una franja en medio del
+    # día nunca rompa `calcular_intermedias`.
+    como_dominio.sort(key=lambda x: (x.desde, x.orden))
+    como_dominio_ordenado = [
+        dominio.FranjaNormal(id=x.id, nombre=x.nombre, orden=idx + 1, desde=x.desde, hasta=x.hasta)
+        for idx, x in enumerate(como_dominio)
+    ]
+    intermedias = dominio.calcular_intermedias(como_dominio_ordenado)
+
+    existentes = repositorio.franjas_intermedias(db, contrato.id)
+    por_vecinas: dict[tuple[int | None, int | None], Franja] = {}
+    sobrantes: list[Franja] = []
+    for ex in existentes:
+        clave = (ex.anterior_id, ex.siguiente_id)
+        if clave not in por_vecinas:
+            por_vecinas[clave] = ex
+        else:
+            sobrantes.append(ex)
+
+    usadas: set[tuple[int | None, int | None]] = set()
     for i, inter in enumerate(intermedias):
-        db.add(
-            Franja(
-                contrato_id=contrato.id,
-                tipo="intermedia",
-                nombre=inter.nombre,
-                orden=i,  # orden relativo entre intermedias; el día se arma por hora
-                aplica_a="pacientes",
-                anterior_id=inter.anterior_id,
-                siguiente_id=inter.siguiente_id,
-                activa=True,
-                version=1,
+        clave = (inter.anterior_id, inter.siguiente_id)
+        usadas.add(clave)
+        existente = por_vecinas.get(clave)
+        if existente is not None:
+            existente.nombre = inter.nombre
+            existente.orden = i
+            existente.activa = True
+        else:
+            db.add(
+                Franja(
+                    contrato_id=contrato.id,
+                    tipo="intermedia",
+                    nombre=inter.nombre,
+                    orden=i,
+                    aplica_a="pacientes",
+                    anterior_id=inter.anterior_id,
+                    siguiente_id=inter.siguiente_id,
+                    activa=True,
+                    version=1,
+                )
             )
-        )
+    for clave, ex in por_vecinas.items():
+        if clave not in usadas:
+            sobrantes.append(ex)
+    for ex in sobrantes:
+        ex.activa = False
     db.flush()
 
 
@@ -1059,25 +1313,27 @@ def _sumar_min(t: time, minutos: int) -> str:
     return f"{total // 60:02d}:{total % 60:02d}"
 
 
-def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
+def obtener_franjas_del_dia(
+    db: Session, fecha: date, incluir_inactivas: bool = False
+) -> list[dict]:
     """Franjas del día en orden: normales con horario vigente, corte y ventana de
-    dietas; intermedias con el horario calculado de sus vecinas [API 6 ejemplo].
+    dietas; intermedias activas con el horario calculado de sus vecinas [API 6].
     Público para P3/P4/P5 y la cabecera de F1."""
     contrato = repositorio.contrato_vigente_en(db, fecha) or repositorio.contrato_mas_reciente(db)
     if contrato is None:
         return []
 
-    # Horario vigente de cada franja normal.
-    normales = [
-        f for f in repositorio.todas_las_franjas(db, contrato.id) if f.tipo == "normal" and f.activa
-    ]
+    todas = repositorio.todas_las_franjas(db, contrato.id)
+    nombres_por_id = {f.id: f.nombre for f in todas}
+    normales = [f for f in todas if f.tipo == "normal" and (incluir_inactivas or f.activa)]
     horario_por_franja: dict[int, tuple[time, time]] = {}
     salida_normales: dict[str, list[dict]] = {"pacientes": [], "medicos": []}
     for f in normales:
         horario = repositorio.horario_vigente(db, f.id, fecha)
         if horario is None:
             continue
-        horario_por_franja[f.id] = (horario.desde, horario.hasta)
+        if f.activa:
+            horario_por_franja[f.id] = (horario.desde, horario.hasta)
         datos = {
             "id": f.id,
             "tipo": "normal",
@@ -1085,6 +1341,9 @@ def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
             "desde": _hora(horario.desde),
             "hasta": _hora(horario.hasta),
             "aplica_a": f.aplica_a,
+            "orden": f.orden,
+            "activa": f.activa,
+            "version": f.version,
         }
         if f.aplica_a in ("pacientes", "ambos"):
             regla = repositorio.regla_vigente(db, f.id, fecha)
@@ -1094,9 +1353,9 @@ def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
         grupo = "medicos" if f.aplica_a == "medicos" else "pacientes"
         salida_normales[grupo].append(datos)
 
-    # Intermedias de pacientes: su desde/hasta se calcula de las vecinas vigentes.
+    # Intermedias de pacientes activas: su desde/hasta se calcula de las vecinas vigentes.
     intermedias = []
-    for inter in repositorio.franjas_intermedias(db, contrato.id):
+    for inter in repositorio.franjas_intermedias(db, contrato.id, solo_activas=True):
         ant = horario_por_franja.get(inter.anterior_id) if inter.anterior_id else None
         sig = horario_por_franja.get(inter.siguiente_id) if inter.siguiente_id else None
         desde = _hora(ant[1]) if ant else "00:00"
@@ -1108,8 +1367,16 @@ def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
                 "nombre": inter.nombre,
                 "desde": desde,
                 "hasta": hasta,
-                "anterior": {"id": inter.anterior_id} if inter.anterior_id else None,
-                "siguiente": {"id": inter.siguiente_id} if inter.siguiente_id else None,
+                "anterior": (
+                    {"id": inter.anterior_id, "nombre": nombres_por_id.get(inter.anterior_id)}
+                    if inter.anterior_id
+                    else None
+                ),
+                "siguiente": (
+                    {"id": inter.siguiente_id, "nombre": nombres_por_id.get(inter.siguiente_id)}
+                    if inter.siguiente_id
+                    else None
+                ),
             }
         )
 
@@ -1121,23 +1388,48 @@ def obtener_franjas_del_dia(db: Session, fecha: date) -> list[dict]:
     return pacientes + medicos
 
 
-def listar_franjas(db: Session, usuario: UsuarioActual, fecha: date | None) -> dict:
-    """`GET /franjas?fecha=`: lectura abierta a cualquier usuario autenticado."""
+def listar_franjas(
+    db: Session,
+    usuario: UsuarioActual,
+    fecha: date | None,
+    incluir_inactivas: bool = False,
+) -> dict:
+    """`GET /franjas?fecha=`: lectura abierta a cualquier usuario autenticado.
+    `incluir_inactivas=True` solo para `hoteleria`."""
+    if incluir_inactivas:
+        _exigir_familia(usuario, _FAMILIA_HOTELERIA)
     f = fecha or fecha_hoy()
-    return {"elementos": obtener_franjas_del_dia(db, f)}
+    return {"elementos": obtener_franjas_del_dia(db, f, incluir_inactivas=incluir_inactivas)}
 
 
 def obtener_corte_franja(db: Session, franja_id: int, fecha: date):
-    """Instante de corte de una franja de pacientes a `fecha` (hora local), o `None`
-    si no es de pacientes o no tiene regla/horario. Público para P3/P4."""
+    """Instante de corte de una franja normal activa de pacientes a `fecha` (hora local),
+    o `None` si no aplica o no tiene regla/horario. Público para P3/P4."""
     franja = repositorio.obtener_franja(db, franja_id)
-    if franja is None or franja.aplica_a == "medicos":
+    if (
+        franja is None
+        or franja.tipo != "normal"
+        or not franja.activa
+        or franja.aplica_a == "medicos"
+    ):
         return None
     horario = repositorio.horario_vigente(db, franja_id, fecha)
     regla = repositorio.regla_vigente(db, franja_id, fecha)
     if horario is None or regla is None:
         return None
     return _restar_min(horario.desde, regla.antelacion_corte_min)
+
+
+def _exigir_no_traslape(
+    otra: Franja, desde: time, hasta: time, otro_desde: time, otro_hasta: time
+) -> None:
+    if dominio.horarios_se_traslapan(desde, hasta, otro_desde, otro_hasta):
+        raise DatosInvalidos(
+            {
+                "desde": f"El horario se traslapa con «{otra.nombre}» "
+                f"({_hora(otro_desde)}–{_hora(otro_hasta)})."
+            }
+        )
 
 
 def _validar_sin_traslape_horario(
@@ -1149,34 +1441,50 @@ def _validar_sin_traslape_horario(
     vigente_desde: date,
     excluir_franja_id: int | None,
 ) -> None:
-    """Un horario no puede traslaparse con el horario vigente (en `vigente_desde`) de
-    las demás franjas normales activas del mismo grupo (D3)."""
+    """Un horario no puede traslaparse con el horario vigente en `vigente_desde` ni
+    con horarios futuros ya programados en las demás franjas normales activas del
+    mismo grupo (D3). Si `aplica_a == 'ambos'`, valida contra todas las activas."""
+    prox_propio: date | None = None
+    if excluir_franja_id is not None:
+        futuros_propios = repositorio.horarios_futuros(db, excluir_franja_id, vigente_desde)
+        if futuros_propios:
+            prox_propio = futuros_propios[0].vigente_desde
+
     for otra in repositorio.franjas_normales_activas(db, contrato.id, aplica_a):
         if otra.id == excluir_franja_id:
             continue
         horario = repositorio.horario_vigente(db, otra.id, vigente_desde)
-        if horario is None:
-            continue
-        if dominio.horarios_se_traslapan(desde, hasta, horario.desde, horario.hasta):
-            raise DatosInvalidos(
-                {
-                    "desde": f"El horario se traslapa con «{otra.nombre}» "
-                    f"({_hora(horario.desde)}–{_hora(horario.hasta)})."
-                }
-            )
+        if horario is not None:
+            _exigir_no_traslape(otra, desde, hasta, horario.desde, horario.hasta)
+        for h_fut in repositorio.horarios_futuros(db, otra.id, vigente_desde):
+            if prox_propio is not None and h_fut.vigente_desde >= prox_propio:
+                break
+            _exigir_no_traslape(otra, desde, hasta, h_fut.desde, h_fut.hasta)
 
 
 def crear_franja(db: Session, usuario: UsuarioActual, datos) -> dict:
     """Crea una franja normal con su horario inicial y regenera las intermedias
-    [API 6]. Valida no traslape de horarios (400)."""
+    [API 6]. Valida periodo aprobado y no traslape de horarios (400)."""
     exigir_permiso(usuario, PERMISO_EDITAR)
     contrato = _contrato_vigente_o_reciente(db)
     dominio.exigir_horario_valido(datos.desde, datos.hasta)
+    validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
     _validar_sin_traslape_horario(
         db, contrato, datos.aplica_a, datos.desde, datos.hasta, datos.vigente_desde, None
     )
 
-    orden = repositorio.max_orden_normal(db, contrato.id, datos.aplica_a) + 1
+    existentes = repositorio.franjas_normales_activas(db, contrato.id, datos.aplica_a)
+    con_hora = []
+    for ex in existentes:
+        h = repositorio.horario_vigente(db, ex.id, datos.vigente_desde)
+        con_hora.append((h.desde if h is not None else time(23, 59), ex.orden, ex))
+    con_hora.sort(key=lambda t: (t[0], t[1]))
+    orden = 1 + sum(1 for d, _, _ in con_hora if d <= datos.desde)
+    for idx, (d, _, ex) in enumerate(con_hora, start=1):
+        nuevo_orden = idx if d <= datos.desde else idx + 1
+        if ex.orden != nuevo_orden:
+            ex.orden = nuevo_orden
+
     franja = Franja(
         contrato_id=contrato.id,
         tipo="normal",
@@ -1209,14 +1517,14 @@ def crear_franja(db: Session, usuario: UsuarioActual, datos) -> dict:
         "crear",
         tabla="franja",
         registro_id=franja.id,
-        despues={"nombre": datos.nombre, "aplica_a": datos.aplica_a},
+        despues={"nombre": datos.nombre, "aplica_a": datos.aplica_a, "orden": orden},
     )
-    return {"id": franja.id, "nombre": franja.nombre, "aplica_a": franja.aplica_a}
+    return {"id": franja.id, "nombre": franja.nombre, "aplica_a": franja.aplica_a, "orden": orden}
 
 
 def editar_franja(db: Session, usuario: UsuarioActual, franja_id: int, datos) -> dict:
-    """Edita nombre, `aplica_a` o `activa` de una franja normal. Si cambia `activa`,
-    regenera las intermedias. Exige `version` [API 6]."""
+    """Edita nombre, `aplica_a`, `orden` o `activa` de una franja normal. Valida
+    traslape al reactivar o cambiar `aplica_a` y regenera intermedias. Exige `version`."""
     exigir_permiso(usuario, PERMISO_EDITAR)
     franja = repositorio.bloquear_franja(db, franja_id)
     if franja is None:
@@ -1226,27 +1534,49 @@ def editar_franja(db: Session, usuario: UsuarioActual, franja_id: int, datos) ->
     if franja.version != datos.version:
         raise Conflicto(
             "Otra persona cambió esta franja; recarga para ver sus cambios.",
-            codigo="cambio_concurrente",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
         )
 
     antes: dict = {}
-    if datos.nombre is not None:
-        antes["nombre"] = franja.nombre
-        franja.nombre = datos.nombre
-    if datos.aplica_a is not None:
-        antes["aplica_a"] = franja.aplica_a
-        franja.aplica_a = datos.aplica_a
+    despues: dict = {"motivo": datos.motivo}
+    era_pacientes = franja.aplica_a in ("pacientes", "ambos")
     cambia_intermedias = False
+
+    if datos.nombre is not None and datos.nombre != franja.nombre:
+        antes["nombre"] = franja.nombre
+        despues["nombre"] = datos.nombre
+        franja.nombre = datos.nombre
+        if era_pacientes:
+            cambia_intermedias = True
+    if datos.aplica_a is not None and datos.aplica_a != franja.aplica_a:
+        antes["aplica_a"] = franja.aplica_a
+        despues["aplica_a"] = datos.aplica_a
+        franja.aplica_a = datos.aplica_a
+        cambia_intermedias = True
+    if datos.orden is not None and datos.orden != franja.orden:
+        antes["orden"] = franja.orden
+        despues["orden"] = datos.orden
+        franja.orden = datos.orden
+        if era_pacientes or franja.aplica_a in ("pacientes", "ambos"):
+            cambia_intermedias = True
     if datos.activa is not None and datos.activa != franja.activa:
         antes["activa"] = franja.activa
+        despues["activa"] = datos.activa
         franja.activa = datos.activa
         cambia_intermedias = True
 
+    contrato = repositorio.obtener_contrato_por_id(db, franja.contrato_id)
+    hoy = fecha_hoy()
+    if contrato is not None and franja.activa and ("activa" in antes or "aplica_a" in antes):
+        horario = repositorio.horario_vigente(db, franja.id, hoy)
+        if horario is not None:
+            _validar_sin_traslape_horario(
+                db, contrato, franja.aplica_a, horario.desde, horario.hasta, hoy, franja.id
+            )
+
     db.flush()  # StaleDataError -> 409
-    if cambia_intermedias or datos.aplica_a is not None:
-        contrato = repositorio.obtener_contrato_por_id(db, franja.contrato_id)
-        if contrato is not None:
-            _regenerar_intermedias(db, contrato, fecha_hoy())
+    if cambia_intermedias and contrato is not None:
+        _regenerar_intermedias(db, contrato, hoy)
     bitacora.registrar(
         db,
         usuario,
@@ -1254,14 +1584,21 @@ def editar_franja(db: Session, usuario: UsuarioActual, franja_id: int, datos) ->
         tabla="franja",
         registro_id=franja.id,
         antes=antes,
-        despues={"motivo": datos.motivo},
+        despues=despues,
     )
-    return {"id": franja.id, "nombre": franja.nombre, "aplica_a": franja.aplica_a}
+    return {
+        "id": franja.id,
+        "nombre": franja.nombre,
+        "aplica_a": franja.aplica_a,
+        "orden": franja.orden,
+        "activa": franja.activa,
+        "version": franja.version,
+    }
 
 
 def registrar_horario(db: Session, usuario: UsuarioActual, franja_id: int, datos) -> dict:
     """Registra un horario nuevo de una franja normal desde una fecha. Valida no
-    traslape (D3) y periodo aprobado [API 6]."""
+    traslape (D3), unicidad `(franja_id, vigente_desde)` y periodo aprobado [API 6]."""
     exigir_permiso(usuario, PERMISO_EDITAR)
     franja = repositorio.obtener_franja(db, franja_id)
     if franja is None:
@@ -1270,32 +1607,38 @@ def registrar_horario(db: Session, usuario: UsuarioActual, franja_id: int, datos
         raise DatosInvalidos({"id": "Las franjas intermedias no tienen horario propio."})
     dominio.exigir_horario_valido(datos.desde, datos.hasta)
     validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
+    if repositorio.existe_horario_en(db, franja.id, datos.vigente_desde):
+        raise Conflicto(
+            "Ya existe un horario para esa fecha de vigencia.", codigo=Codigos.YA_EXISTE
+        )
     contrato = repositorio.obtener_contrato_por_id(db, franja.contrato_id)
     _validar_sin_traslape_horario(
         db, contrato, franja.aplica_a, datos.desde, datos.hasta, datos.vigente_desde, franja.id
     )
 
-    db.add(
-        HorarioFranja(
-            franja_id=franja.id,
-            desde=datos.desde,
-            hasta=datos.hasta,
-            vigente_desde=datos.vigente_desde,
-            motivo=datos.motivo,
-            registrado_por=usuario.id,
-            registrado_en=_instante_naive(),
-        )
+    horario = HorarioFranja(
+        franja_id=franja.id,
+        desde=datos.desde,
+        hasta=datos.hasta,
+        vigente_desde=datos.vigente_desde,
+        motivo=datos.motivo,
+        registrado_por=usuario.id,
+        registrado_en=_instante_naive(),
     )
+    db.add(horario)
     db.flush()
     if franja.aplica_a in ("pacientes", "ambos"):
-        _regenerar_intermedias(db, contrato, datos.vigente_desde)
+        hoy = fecha_hoy()
+        fecha_ref = hoy if datos.vigente_desde > hoy else datos.vigente_desde
+        _regenerar_intermedias(db, contrato, fecha_ref)
     bitacora.registrar(
         db,
         usuario,
         "crear",
         tabla="horario_franja",
-        registro_id=franja.id,
+        registro_id=horario.id,
         despues={
+            "franja_id": franja.id,
             "desde": _hora(datos.desde),
             "hasta": _hora(datos.hasta),
             "vigente_desde": datos.vigente_desde.isoformat(),
@@ -1303,6 +1646,7 @@ def registrar_horario(db: Session, usuario: UsuarioActual, franja_id: int, datos
         },
     )
     return {
+        "id": horario.id,
         "franja_id": franja.id,
         "desde": _hora(datos.desde),
         "hasta": _hora(datos.hasta),
@@ -1311,8 +1655,9 @@ def registrar_horario(db: Session, usuario: UsuarioActual, franja_id: int, datos
 
 
 def historial_reglas(db: Session, usuario: UsuarioActual, franja_id: int) -> dict:
-    """Historial del corte y la ventana de dietas de una franja [API 6]. Lectura
-    (nutricion, hoteleria)."""
+    """Historial del corte y la ventana de dietas de una franja [API 6].
+    Solo `nutricion` y `hoteleria`."""
+    _exigir_familia(usuario, _FAMILIAS_REGLAS)
     franja = repositorio.obtener_franja(db, franja_id)
     if franja is None:
         raise NoEncontrado("La franja no existe.")
@@ -1345,27 +1690,27 @@ def registrar_regla(db: Session, usuario: UsuarioActual, franja_id: int, datos) 
         )
     validar_fecha_no_en_periodo_aprobado(db, datos.vigente_desde)
     if repositorio.existe_regla_en(db, franja_id, datos.vigente_desde):
-        raise Conflicto("Ya hay una regla para esa fecha de vigencia.", codigo="ya_existe")
+        raise Conflicto("Ya hay una regla para esa fecha de vigencia.", codigo=Codigos.YA_EXISTE)
 
-    db.add(
-        ReglaFranja(
-            franja_id=franja_id,
-            antelacion_corte_min=datos.antelacion_corte_min,
-            ventana_dietas_min=datos.ventana_dietas_min,
-            vigente_desde=datos.vigente_desde,
-            motivo=datos.motivo,
-            registrado_por=usuario.id,
-            registrado_en=_instante_naive(),
-        )
+    regla = ReglaFranja(
+        franja_id=franja_id,
+        antelacion_corte_min=datos.antelacion_corte_min,
+        ventana_dietas_min=datos.ventana_dietas_min,
+        vigente_desde=datos.vigente_desde,
+        motivo=datos.motivo,
+        registrado_por=usuario.id,
+        registrado_en=_instante_naive(),
     )
+    db.add(regla)
     db.flush()
     bitacora.registrar(
         db,
         usuario,
         "crear",
         tabla="regla_franja",
-        registro_id=franja_id,
+        registro_id=regla.id,
         despues={
+            "franja_id": franja_id,
             "antelacion_corte_min": datos.antelacion_corte_min,
             "ventana_dietas_min": datos.ventana_dietas_min,
             "vigente_desde": datos.vigente_desde.isoformat(),
@@ -1373,6 +1718,7 @@ def registrar_regla(db: Session, usuario: UsuarioActual, franja_id: int, datos) 
         },
     )
     return {
+        "id": regla.id,
         "franja_id": franja_id,
         "antelacion_corte_min": datos.antelacion_corte_min,
         "ventana_dietas_min": datos.ventana_dietas_min,

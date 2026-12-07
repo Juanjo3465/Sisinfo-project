@@ -201,3 +201,108 @@ def test_cambiar_estado_periodo_registra_cambio(app_parametros, fabrica_sesion_p
             raise AssertionError("debió lanzar Conflicto")
         except Conflicto as e:
             assert e.codigo == "cambio_concurrente"
+
+    # Transición inválida según el grafo (cerrando -> aprobado no existe) -> 400 datos_invalidos.
+    from sgda.core.errores import DatosInvalidos
+
+    with fabrica_sesion_pruebas() as db:
+        try:
+            with db.begin():
+                servicio.cambiar_estado_periodo(db, periodo_id, "cerrando", "aprobado")
+            raise AssertionError("debió lanzar DatosInvalidos")
+        except DatosInvalidos:
+            pass
+
+    # Transición válida con usuario_id=None (cierre automático) y luego nunca salir de aprobado.
+    with fabrica_sesion_pruebas() as db:
+        with db.begin():
+            servicio.cambiar_estado_periodo(db, periodo_id, "cerrando", "en_revision")
+        with db.begin():
+            servicio.cambiar_estado_periodo(db, periodo_id, "en_revision", "aprobado")
+        try:
+            with db.begin():
+                servicio.cambiar_estado_periodo(db, periodo_id, "aprobado", "abierto")
+            raise AssertionError("no se puede salir de aprobado")
+        except DatosInvalidos:
+            pass
+
+
+def test_listar_periodos_rol_no_autorizado_responde_403(cliente, fabrica_sesion_pruebas):
+    _sembrar_contrato(fabrica_sesion_pruebas)
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "contratista")
+    r = cliente.get("/periodos")
+    assert r.status_code == 403
+    assert r.json()["error"]["codigo"] == "sin_permiso"
+
+
+def test_abrir_periodo_fuera_de_contrato_responde_400(cliente, fabrica_sesion_pruebas):
+    _sembrar_contrato(fabrica_sesion_pruebas)  # 2026-12-01 a 2030-07-31
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    r = cliente.post(
+        "/periodos",
+        json={"desde": "2026-11-01", "hasta": "2026-11-30"},
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )
+    assert r.status_code == 400
+    assert r.json()["error"]["codigo"] == "datos_invalidos"
+
+
+def test_exigir_periodo_abierto_y_filtro_q(cliente, fabrica_sesion_pruebas):
+    from sgda.core.errores import Conflicto
+
+    contrato_id = _sembrar_contrato(fabrica_sesion_pruebas)
+    with fabrica_sesion_pruebas() as db:
+        db.add_all(
+            [
+                Periodo(
+                    contrato_id=contrato_id,
+                    nombre="Diciembre 2026",
+                    tipo="mensual",
+                    desde=date(2026, 12, 1),
+                    hasta=date(2026, 12, 31),
+                    estado="cerrando",
+                    version=1,
+                ),
+                Periodo(
+                    contrato_id=contrato_id,
+                    nombre="Enero 2027",
+                    tipo="mensual",
+                    desde=date(2027, 1, 1),
+                    hasta=date(2027, 1, 31),
+                    estado="en_revision",
+                    version=1,
+                ),
+                Periodo(
+                    contrato_id=contrato_id,
+                    nombre="Febrero 2027",
+                    tipo="mensual",
+                    desde=date(2027, 2, 1),
+                    hasta=date(2027, 2, 28),
+                    estado="abierto",
+                    version=1,
+                ),
+            ]
+        )
+        db.commit()
+
+    with fabrica_sesion_pruebas() as db:
+        servicio.exigir_periodo_abierto(db, date(2027, 2, 15))
+        servicio.exigir_periodo_abierto(db, date(2027, 3, 10))  # sin periodo
+        for fecha_p, codigo in [
+            (date(2026, 12, 15), "tarea_en_curso"),
+            (date(2027, 1, 15), "periodo_en_revision"),
+        ]:
+            try:
+                servicio.exigir_periodo_abierto(db, fecha_p)
+                raise AssertionError(f"debió lanzar {codigo}")
+            except Conflicto as e:
+                assert e.codigo == codigo
+
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria")
+    r_q = cliente.get("/periodos?q=Ene")
+    assert r_q.status_code == 200
+    assert [p["nombre"] for p in r_q.json()["elementos"]] == ["Enero 2027"]
+
+    r_bad = cliente.get("/periodos?desde=2027-02-01&hasta=2027-01-01")
+    assert r_bad.status_code == 400
+    assert r_bad.json()["error"]["codigo"] == "datos_invalidos"

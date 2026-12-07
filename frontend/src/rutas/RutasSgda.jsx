@@ -280,15 +280,19 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
           <Route
             path="/hoteleria/parametros"
             element={
-              <ParametrosPage
-                sesion={sesionTexto}
-                rolBase={rolBase}
-                menu={menu}
-                rutaActual="/hoteleria/parametros"
-                alSalir={alSalir}
-                tema={tema}
-                alCambiarTema={alCambiarTema}
-              />
+              rolBase === 'hoteleria' ? (
+                <ParametrosPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  rutaActual="/hoteleria/parametros"
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
             }
           />
           <Route
@@ -348,10 +352,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
           <Route
             path="/nutricion/configuracion"
             element={
-              <ConPermiso
-                codigo="configuracion.editar_nutricion"
-                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
-              >
+              puede('franjas.reglas_editar') || puede('configuracion.editar_nutricion') ? (
                 <ReglasFranjasPage
                   sesion={sesionTexto}
                   rolBase={rolBase}
@@ -360,7 +361,26 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                   tema={tema}
                   alCambiarTema={alCambiarTema}
                 />
-              </ConPermiso>
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/nutricion/configuracion/reglas-franjas"
+            element={
+              puede('franjas.reglas_editar') || puede('configuracion.editar_nutricion') ? (
+                <ReglasFranjasPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
             }
           />
           {rutasRol

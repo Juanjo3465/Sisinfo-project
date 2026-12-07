@@ -60,6 +60,15 @@ def crear_menu_dieta(
     return _hacer(db)
 
 
+@router.get("/menus-dietas/{menu_dieta_id}")
+def obtener_menu_dieta(
+    menu_dieta_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_menu_dieta(db, usuario, menu_dieta_id)
+
+
 @router.patch("/menus-dietas/{menu_dieta_id}")
 def editar_menu_dieta(
     menu_dieta_id: int,
@@ -107,12 +116,8 @@ def previsualizar_incremento(
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> dict:
-    # Consulta sin efectos: no exige Idempotency-Key [guía P2 §2.11].
-    @caso_de_uso
-    def _hacer(db: Session) -> dict:
-        return servicio.previsualizar_incremento(db, usuario, entrada)
-
-    return _hacer(db)
+    # Consulta sin efectos: no exige Idempotency-Key ni @caso_de_uso [guía P2 §2.11].
+    return servicio.previsualizar_incremento(db, usuario, entrada)
 
 
 @router.post("/incrementos-precio", status_code=201)
@@ -163,7 +168,9 @@ def listar_franjas(
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> dict:
-    return servicio.listar_franjas(db, usuario, filtro.fecha)
+    return servicio.listar_franjas(
+        db, usuario, filtro.fecha, incluir_inactivas=filtro.incluir_inactivas
+    )
 
 
 @router.post("/franjas", status_code=201)
@@ -263,7 +270,8 @@ def crear_contrato(
     def _hacer(db: Session) -> dict:
         return servicio.crear_contrato(db, usuario, entrada)
 
-    return _hacer(db)
+    with servicio.serializar_creacion_contrato(db):
+        return _hacer(db)
 
 
 @router.patch("/contrato")

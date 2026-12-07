@@ -114,3 +114,40 @@ def test_semillas_franjas_responden_en_get(sembrar_todo, fabrica_sesion_pruebas)
     # Debe haber franjas de pacientes con corte y franjas intermedias.
     assert any(f.get("corte") for f in franjas)
     assert any(f["tipo"] == "intermedia" for f in franjas)
+
+
+def test_semillas_catalogo_cambio_periodo_y_no_restaura_ediciones(
+    sembrar_todo, fabrica_sesion_pruebas, cliente
+):
+    from sgda.modulos.parametros.modelos import CambioPeriodo, MenuFranja
+
+    sembrar_todo()
+    with fabrica_sesion_pruebas() as db:
+        periodo = db.execute(select(Periodo)).scalar_one()
+        cambios = db.execute(select(CambioPeriodo).filter_by(periodo_id=periodo.id)).scalars().all()
+        assert len(cambios) == 1
+        assert cambios[0].a_estado == "abierto"
+
+        # Simular que el usuario quitó una franja de la dieta Normal.
+        normal = db.execute(select(MenuDieta).filter_by(nombre="Normal")).scalar_one()
+        mfs = db.execute(select(MenuFranja).filter_by(menu_dieta_id=normal.id)).scalars().all()
+        total_antes = len(mfs)
+        db.delete(mfs[0])
+        db.commit()
+
+    # Re-correr semillas no debe restaurar la franja eliminada.
+    sembrar_todo()
+    with fabrica_sesion_pruebas() as db:
+        normal = db.execute(select(MenuDieta).filter_by(nombre="Normal")).scalar_one()
+        mfs_despues = (
+            db.execute(select(MenuFranja).filter_by(menu_dieta_id=normal.id)).scalars().all()
+        )
+        assert len(mfs_despues) == total_antes - 1
+
+    # GET /menus-dietas devuelve catálogo completo tras sembrar.
+    from .conftest import iniciar_sesion
+
+    iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria")
+    r = cliente.get("/menus-dietas")
+    assert r.status_code == 200
+    assert r.json()["total"] >= 10

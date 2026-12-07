@@ -1,5 +1,5 @@
 // Pestaña «Dietas y menús» de Parámetros del contrato (P2, T7) [API 6].
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import {
   AccionEnLinea,
@@ -8,10 +8,13 @@ import {
   DialogoConfirmacion,
   Tabla,
   useEstadoDeConsulta,
+  useNotificaciones,
 } from '../../components/ui/index.js';
-import { formatearPesos } from '../../formato.js';
+import { formatearFechaLarga, formatearPesos } from '../../formato.js';
 import {
+  generarClaveIdempotencia,
   useEditarMenuDieta,
+  useFranjas,
   useHistorialCostos,
   useMenusDietas,
   useRegistrarCosto,
@@ -25,7 +28,7 @@ const ETIQUETA_CATEGORIA = {
 };
 const ORDEN_CATEGORIA = ['dieta', 'menu_medico', 'adicional'];
 
-function preciosTexto(item) {
+function preciosTexto(item, nombresFranja = {}) {
   if (item.sin_servicio) return 'Sin precio';
   if (!item.costos || item.costos.length === 0) return '—';
   if (item.categoria === 'adicional') {
@@ -34,7 +37,10 @@ function preciosTexto(item) {
   }
   return item.costos
     .filter((c) => c.valor != null)
-    .map((c) => formatearPesos(c.valor))
+    .map((c) => {
+      const nombre = nombresFranja[c.franja_id];
+      return nombre ? `${nombre}: ${formatearPesos(c.valor)}` : formatearPesos(c.valor);
+    })
     .join(' · ');
 }
 
@@ -42,7 +48,16 @@ export function DietasMenusTab({ puedeEditar }) {
   const navegar = useNavigate();
   const [busqueda, setBusqueda] = useState('');
   const [categoria, setCategoria] = useState('');
-  const consulta = useMenusDietas({ q: busqueda || undefined, categoria: categoria || undefined });
+  const [vigente, setVigente] = useState('');
+  const franjasConsulta = useFranjas();
+  const nombresFranja = Object.fromEntries(
+    (franjasConsulta.data?.elementos ?? []).map((fr) => [fr.id, fr.nombre])
+  );
+  const consulta = useMenusDietas({
+    q: busqueda || undefined,
+    categoria: categoria || undefined,
+    vigente: vigente === '' ? undefined : vigente === 'true',
+  });
   const estado = useEstadoDeConsulta(consulta, {
     estaVacio: (d) => !d?.elementos || d.elementos.length === 0,
     tituloVacio: 'Sin ítems en el catálogo',
@@ -65,7 +80,7 @@ export function DietasMenusTab({ puedeEditar }) {
           nombre="buscar"
           valor={busqueda}
           alCambiar={setBusqueda}
-          placeholder="Nombre de la dieta o del menú"
+          placeholder="Nombre o código"
         />
         <div>
           <label htmlFor="filtro-categoria" className="texto-etiqueta">
@@ -80,6 +95,20 @@ export function DietasMenusTab({ puedeEditar }) {
             <option value="dieta">Dietas de pacientes</option>
             <option value="menu_medico">Menús de médicos</option>
             <option value="adicional">Productos de peticiones extra</option>
+          </select>
+        </div>
+        <div>
+          <label htmlFor="filtro-vigente" className="texto-etiqueta">
+            Vigencia
+          </label>
+          <select
+            id="filtro-vigente"
+            value={vigente}
+            onChange={(e) => setVigente(e.target.value)}
+          >
+            <option value="">Todos</option>
+            <option value="true">Vigentes</option>
+            <option value="false">No vigentes</option>
           </select>
         </div>
       </div>
@@ -104,11 +133,20 @@ export function DietasMenusTab({ puedeEditar }) {
                       </span>
                     ),
                   },
-                  { clave: 'precios', titulo: 'Precio por tiempo de comida', render: preciosTexto },
+                  {
+                    clave: 'precios',
+                    titulo: 'Precio por tiempo de comida',
+                    render: (f) => preciosTexto(f, nombresFranja),
+                  },
                   {
                     clave: 'vigencia',
                     titulo: 'Vigencia',
-                    render: (f) => `Desde el ${f.disponible_desde}`,
+                    render: (f) =>
+                      `Desde el ${formatearFechaLarga(f.disponible_desde)}${
+                        f.disponible_hasta
+                          ? ` hasta el ${formatearFechaLarga(f.disponible_hasta)}`
+                          : ''
+                      }`,
                   },
                   puedeEditar
                     ? {
@@ -138,12 +176,24 @@ export function DietasMenusTab({ puedeEditar }) {
                 filas={grupo.items}
                 mapearAMovil={(f) => ({
                   titulo: `${f.nombre}${f.codigo ? ` (${f.codigo})` : ''}`,
-                  subtitulo: preciosTexto(f),
+                  subtitulo: preciosTexto(f, nombresFranja),
                   accion: puedeEditar ? (
-                    <AccionEnLinea
-                      texto="Editar"
-                      alHacerClic={() => navegar(`/hoteleria/parametros/menu/${f.id}`)}
-                    />
+                    <span className={estilos.filaAcciones}>
+                      <AccionEnLinea
+                        texto="Editar"
+                        alHacerClic={() => navegar(`/hoteleria/parametros/menu/${f.id}`)}
+                      />
+                      {!f.sin_servicio ? (
+                        <AccionEnLinea
+                          texto="Cambiar costo"
+                          alHacerClic={() => setItemCosto(f)}
+                        />
+                      ) : null}
+                      <AccionEnLinea
+                        texto="Eliminar"
+                        alHacerClic={() => setItemEliminar(f)}
+                      />
+                    </span>
                   ) : null,
                 })}
               />
@@ -151,7 +201,11 @@ export function DietasMenusTab({ puedeEditar }) {
           ))}
 
       {itemCosto ? (
-        <DialogoCambiarCosto item={itemCosto} alCerrar={() => setItemCosto(null)} />
+        <DialogoCambiarCosto
+          item={itemCosto}
+          nombresFranja={nombresFranja}
+          alCerrar={() => setItemCosto(null)}
+        />
       ) : null}
       {itemEliminar ? (
         <DialogoEliminar item={itemEliminar} alCerrar={() => setItemEliminar(null)} />
@@ -164,9 +218,11 @@ function hoyBogota() {
   return new Intl.DateTimeFormat('fr-CA', { timeZone: 'America/Bogota' }).format(new Date());
 }
 
-function DialogoCambiarCosto({ item, alCerrar }) {
+function DialogoCambiarCosto({ item, nombresFranja, alCerrar }) {
+  const { notificar } = useNotificaciones();
   const historial = useHistorialCostos(item.id);
   const mut = useRegistrarCosto(item.id);
+  const claveRef = useRef(generarClaveIdempotencia());
   const esAdicional = item.categoria === 'adicional';
   const franjasItem = item.costos?.filter((c) => c.franja_id != null) ?? [];
 
@@ -194,9 +250,14 @@ function DialogoCambiarCosto({ item, alCerrar }) {
         valor,
         vigente_desde: vigenteDesde,
         motivo: motivo.trim(),
+        claveIdempotencia: claveRef.current,
       },
       {
-        onSuccess: alCerrar,
+        onSuccess: () => {
+          claveRef.current = generarClaveIdempotencia();
+          notificar({ mensaje: 'Costo actualizado.' });
+          alCerrar();
+        },
         onError: (err) => {
           setError(err?.message ?? 'No se pudo cambiar el costo.');
           setCampos(err?.campos ?? {});
@@ -228,7 +289,7 @@ function DialogoCambiarCosto({ item, alCerrar }) {
             >
               {franjasItem.map((c) => (
                 <option key={c.franja_id} value={c.franja_id}>
-                  Franja {c.franja_id}
+                  {nombresFranja[c.franja_id] ?? `Franja #${c.franja_id}`}
                 </option>
               ))}
             </select>
@@ -259,7 +320,34 @@ function DialogoCambiarCosto({ item, alCerrar }) {
           mensajeError={campos.motivo}
         />
         {historial.data?.elementos?.length ? (
-          <small>{historial.data.elementos.length} costo(s) en el historial.</small>
+          <div>
+            <strong className="texto-etiqueta">Historial de costos</strong>
+            <table className={estilos.tablaComparativa}>
+              <thead>
+                <tr>
+                  {!esAdicional ? <th>Franja</th> : null}
+                  <th>Valor</th>
+                  <th>Vigencia</th>
+                  <th>Motivo</th>
+                </tr>
+              </thead>
+              <tbody>
+                {historial.data.elementos.map((h) => (
+                  <tr key={h.id}>
+                    {!esAdicional ? (
+                      <td>{nombresFranja[h.franja_id] ?? `Franja #${h.franja_id}`}</td>
+                    ) : null}
+                    <td>{formatearPesos(h.valor)}</td>
+                    <td>
+                      {formatearFechaLarga(h.vigente_desde)}
+                      {h.vigente_hasta ? ` – ${formatearFechaLarga(h.vigente_hasta)}` : ' (Vigente)'}
+                    </td>
+                    <td>{h.motivo}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : null}
       </div>
     </DialogoConfirmacion>
@@ -267,6 +355,7 @@ function DialogoCambiarCosto({ item, alCerrar }) {
 }
 
 function DialogoEliminar({ item, alCerrar }) {
+  const { notificar } = useNotificaciones();
   const mut = useEditarMenuDieta(item.id);
   const [fecha, setFecha] = useState(hoyBogota());
   const [motivo, setMotivo] = useState('');
@@ -281,7 +370,10 @@ function DialogoEliminar({ item, alCerrar }) {
     mut.mutate(
       { disponible_hasta: fecha, motivo: motivo.trim(), version: item.version },
       {
-        onSuccess: alCerrar,
+        onSuccess: () => {
+          notificar({ mensaje: 'Ítem dado de baja desde la fecha indicada.' });
+          alCerrar();
+        },
         onError: (err) => setError(err?.message ?? 'No se pudo eliminar el ítem.'),
       }
     );

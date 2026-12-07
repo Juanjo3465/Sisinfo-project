@@ -7,7 +7,9 @@ import { http, HttpResponse } from 'msw';
 import axe from 'axe-core';
 import { servidor } from '../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
+import { ProveedorNotificaciones } from '../../../components/ui/index.js';
 import { RutasSgda } from '../../../rutas/RutasSgda.jsx';
+import { NuevoPeriodoDialogo } from '../NuevoPeriodoDialogo.jsx';
 
 async function auditarAxe(contenedor) {
   const resultado = await axe.run(contenedor, {
@@ -25,7 +27,9 @@ function renderizarRuta(rutaInicial) {
   });
   return render(
     <QueryClientProvider client={qc}>
-      <RouterProvider router={router} />
+      <ProveedorNotificaciones>
+        <RouterProvider router={router} />
+      </ProveedorNotificaciones>
     </QueryClientProvider>
   );
 }
@@ -121,6 +125,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     servidor.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
       http.get('/api/v1/contrato', () => HttpResponse.json(CONTRATO)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
       http.get('/api/v1/menus-dietas', () => HttpResponse.json(MENUS)),
       http.get('/api/v1/menus-dietas/:id/costos', () => HttpResponse.json({ elementos: [] })),
       http.post('/api/v1/menus-dietas/:id/costos', () =>
@@ -144,6 +149,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     servidor.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_GENERAL)),
       http.get('/api/v1/contrato', () => HttpResponse.json(CONTRATO)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
       http.get('/api/v1/menus-dietas', () => HttpResponse.json(MENUS))
     );
     renderizarRuta('/hoteleria/parametros');
@@ -158,6 +164,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     const user = userEvent.setup();
     servidor.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
       http.post('/api/v1/incrementos-precio/previsualizar', () =>
         HttpResponse.json({
           porcentaje: '5.1',
@@ -193,6 +200,7 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
     const user = userEvent.setup();
     servidor.use(
       http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
       http.post('/api/v1/incrementos-precio/previsualizar', () =>
         HttpResponse.json({
           porcentaje: '5',
@@ -236,6 +244,183 @@ describe('P2 · Parámetros del contrato (hotelería)', () => {
 
     expect(await screen.findByText(/ya fue aprobado/)).toBeTruthy();
   });
+
+  it('permite cambiar costo con historial y nombre de franja, eliminar y manejar 409', async () => {
+    const user = userEvent.setup();
+    let patchLlamado = 0;
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/contrato', () => HttpResponse.json(CONTRATO)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
+      http.get('/api/v1/menus-dietas', () => HttpResponse.json(MENUS)),
+      http.get('/api/v1/menus-dietas/10/costos', () =>
+        HttpResponse.json({
+          elementos: [
+            {
+              id: 50,
+              franja_id: 2,
+              valor: '21675.92000',
+              vigente_desde: '2026-12-01',
+              vigente_hasta: null,
+              motivo: 'Contrato inicial',
+            },
+          ],
+        })
+      ),
+      http.post('/api/v1/menus-dietas/10/costos', () =>
+        HttpResponse.json({ id: 99 }, { status: 201 })
+      ),
+      http.patch('/api/v1/menus-dietas/10', () => {
+        patchLlamado += 1;
+        if (patchLlamado === 1) {
+          return HttpResponse.json(
+            { error: { codigo: 'cambio_concurrente', mensaje: 'Cambio concurrente', campos: {} } },
+            { status: 409 }
+          );
+        }
+        return HttpResponse.json({ id: 10, version: 2 });
+      })
+    );
+    renderizarRuta('/hoteleria/parametros');
+
+    // Abrir Cambiar costo desde la fila de Normal.
+    const btnsCambiar = await screen.findAllByRole('button', { name: 'Cambiar costo' });
+    await user.click(btnsCambiar[0]);
+    const dialogoCosto = await screen.findByRole('alertdialog');
+    expect(within(dialogoCosto).getByText('Desayuno', { selector: 'option' })).toBeTruthy();
+    expect(within(dialogoCosto).getByText('Contrato inicial')).toBeTruthy();
+    await user.type(within(dialogoCosto).getByLabelText(/Costo/), '22000.00000');
+    await user.type(within(dialogoCosto).getByLabelText('Motivo'), 'Ajuste');
+    await user.click(within(dialogoCosto).getByRole('button', { name: 'Guardar costo' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    // Abrir Eliminar y probar 409 cambio_concurrente, luego éxito.
+    const btnsEliminar = await screen.findAllByRole('button', { name: 'Eliminar' });
+    await user.click(btnsEliminar[0]);
+    const dialogoElim = await screen.findByRole('alertdialog');
+    await user.type(within(dialogoElim).getByLabelText('Motivo'), 'Fin de ítem');
+    await user.click(within(dialogoElim).getByRole('button', { name: 'Dejar de ofrecer' }));
+    expect(await within(dialogoElim).findByText(/Cambio concurrente/)).toBeTruthy();
+    await user.click(within(dialogoElim).getByRole('button', { name: 'Dejar de ofrecer' }));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+  });
+
+  it('crea y edita una dieta usando GET /menus-dietas/:id', async () => {
+    const user = userEvent.setup();
+    let creado = null;
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/contrato', () => HttpResponse.json(CONTRATO)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
+      http.get('/api/v1/menus-dietas', () => HttpResponse.json(MENUS)),
+      http.get('/api/v1/menus-dietas/10', () => HttpResponse.json(MENUS.elementos[0])),
+      http.post('/api/v1/menus-dietas', async ({ request }) => {
+        creado = await request.json();
+        return HttpResponse.json({ id: 77, ...creado, version: 1 }, { status: 201 });
+      }),
+      http.patch('/api/v1/menus-dietas/10', () => HttpResponse.json({ id: 10, version: 2 }))
+    );
+
+    renderizarRuta('/hoteleria/parametros/menu/nuevo');
+    await user.type(await screen.findByLabelText('Nombre'), 'Blanda');
+    await user.click(screen.getByLabelText('Desayuno'));
+    await user.type(screen.getByLabelText('Costo'), '15000.00000');
+    await user.type(screen.getByLabelText('Motivo'), 'Alta');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(creado?.nombre).toBe('Blanda'));
+
+    renderizarRuta('/hoteleria/parametros/menu/10');
+    const inputNombre = await screen.findByLabelText('Nombre');
+    expect(inputNombre.value).toBe('Normal');
+    await user.type(screen.getByLabelText('Motivo'), 'Ajuste');
+    await user.click(screen.getByRole('button', { name: 'Guardar' }));
+  });
+
+  it('gestiona pestañas Franjas (editar franja), Impuestos y Contrato (editar y nuevo)', async () => {
+    const user = userEvent.setup();
+    let franjaEditada = null;
+    let contratoEditado = null;
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/contrato', () => HttpResponse.json(CONTRATO)),
+      http.get('/api/v1/contratos', () => HttpResponse.json({ elementos: [CONTRATO] })),
+      http.get('/api/v1/menus-dietas', () => HttpResponse.json(MENUS)),
+      http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)),
+      http.get('/api/v1/impuestos', () =>
+        HttpResponse.json({
+          elementos: [
+            {
+              id: 1,
+              concepto: 'menu_medico',
+              nombre: 'Impuesto al consumo',
+              porcentaje: '8.00',
+              vigente_desde: '2026-12-01',
+              vigente_hasta: null,
+              motivo: 'Contrato',
+            },
+          ],
+        })
+      ),
+      http.patch('/api/v1/franjas/2', async ({ request }) => {
+        franjaEditada = await request.json();
+        return HttpResponse.json({ id: 2, ...franjaEditada, version: 2 });
+      }),
+      http.patch('/api/v1/contrato', async ({ request }) => {
+        contratoEditado = await request.json();
+        return HttpResponse.json({ ...CONTRATO, version: 2 });
+      })
+    );
+
+    renderizarRuta('/hoteleria/parametros');
+    // FranjasTab + Editar franja.
+    await user.click(await screen.findByRole('radio', { name: 'Franjas' }));
+    const btnsEditarFranja = await screen.findAllByRole('button', { name: 'Editar franja' });
+    await user.click(btnsEditarFranja[0]);
+    const dlgFranja = await screen.findByRole('alertdialog');
+    await user.type(within(dlgFranja).getByLabelText('Motivo'), 'Renombre');
+    await user.click(within(dlgFranja).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(franjaEditada?.motivo).toBe('Renombre'));
+
+    // ImpuestosTab.
+    await user.click(screen.getByRole('radio', { name: 'Impuestos' }));
+    expect((await screen.findAllByText(/Impuesto al consumo/)).length).toBeGreaterThan(0);
+
+    // ContratoTab + Editar contrato.
+    await user.click(screen.getByRole('radio', { name: 'Contrato' }));
+    await user.click(await screen.findByRole('button', { name: 'Editar contrato' }));
+    const dlgContrato = await screen.findByRole('alertdialog');
+    await user.type(within(dlgContrato).getByLabelText('Motivo'), 'Otrosí 1');
+    await user.click(within(dlgContrato).getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() => expect(contratoEditado?.motivo).toBe('Otrosí 1'));
+  });
+
+  it('renderiza NuevoContratoPage y NuevoPeriodoDialogo', async () => {
+    const user = userEvent.setup();
+    let periodoCreado = null;
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_LIDER)),
+      http.get('/api/v1/contratos', () => HttpResponse.json({ elementos: [CONTRATO] })),
+      http.post('/api/v1/periodos', async ({ request }) => {
+        periodoCreado = await request.json();
+        return HttpResponse.json({ id: 5, ...periodoCreado, estado: 'abierto' }, { status: 201 });
+      })
+    );
+    renderizarRuta('/hoteleria/parametros/contrato/nuevo');
+    expect(await screen.findByRole('heading', { name: 'Nuevo contrato' })).toBeTruthy();
+
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <ProveedorNotificaciones>
+          <NuevoPeriodoDialogo abierto alCerrar={() => {}} alCreado={() => {}} />
+        </ProveedorNotificaciones>
+      </QueryClientProvider>
+    );
+    const dlg = await screen.findByRole('alertdialog');
+    await user.type(within(dlg).getByLabelText('Hasta'), '2026-12-31');
+    await user.click(within(dlg).getByRole('button', { name: 'Abrir periodo' }));
+    await waitFor(() => expect(periodoCreado?.hasta).toBe('2026-12-31'));
+  });
 });
 
 describe('P2 · Reglas de franjas (Nutrición líder, S-27)', () => {
@@ -271,6 +456,38 @@ describe('P2 · Reglas de franjas (Nutrición líder, S-27)', () => {
     // La franja de pacientes Desayuno con su corte (vista escritorio y móvil).
     expect((await screen.findAllByText('Desayuno')).length).toBeGreaterThan(0);
     await auditarAxe(container);
+
+    // Editar regla en DialogoNuevaRegla (precarga historial).
+    const user = userEvent.setup();
+    let reglaGuardada = null;
+    servidor.use(
+      http.get('/api/v1/franjas/2/reglas', () =>
+        HttpResponse.json({
+          elementos: [
+            {
+              id: 1,
+              antelacion_corte_min: 45,
+              ventana_dietas_min: 30,
+              vigente_desde: '2026-12-01',
+              motivo: 'Inicial',
+            },
+          ],
+        })
+      ),
+      http.post('/api/v1/franjas/2/reglas', async ({ request }) => {
+        reglaGuardada = await request.json();
+        return HttpResponse.json({ id: 2, ...reglaGuardada }, { status: 201 });
+      })
+    );
+    const btnsEditar = await screen.findAllByRole('button', { name: 'Editar' });
+    await user.click(btnsEditar[0]);
+    const dlg = await screen.findByRole('alertdialog');
+    await waitFor(() =>
+      expect(within(dlg).getByLabelText('Corte (minutos antes)').value).toBe('45')
+    );
+    await user.type(within(dlg).getByLabelText('Motivo'), 'Ajuste S-27');
+    await user.click(within(dlg).getByRole('button', { name: 'Guardar' }));
+    await waitFor(() => expect(reglaGuardada?.motivo).toBe('Ajuste S-27'));
   });
 
   it('niega la pantalla de reglas a quien no tiene configuracion.editar_nutricion', async () => {

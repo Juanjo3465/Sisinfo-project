@@ -38,8 +38,9 @@ def test_exigir_sin_traslape_lanza_conflicto():
 
 
 def test_rango_valido_rechaza_hasta_anterior():
-    with pytest.raises(DatosInvalidos):
-        dominio.rango_valido(date(2026, 6, 1), date(2026, 1, 1))
+    with pytest.raises(DatosInvalidos) as e:
+        dominio.rango_valido(date(2026, 6, 1), date(2026, 1, 1), campo="hasta")
+    assert "hasta" in e.value.campos
 
 
 # --- Horarios de franjas --------------------------------------------------------
@@ -87,6 +88,63 @@ def test_periodo_aprobado_bloquea():
 @pytest.mark.parametrize("estado", [None, "abierto", "cerrando", "en_revision"])
 def test_periodo_no_aprobado_permite(estado):
     dominio.exigir_fecha_no_en_periodo_aprobado(estado, "Noviembre 2026")  # no lanza
+
+
+def test_periodo_aprobado_incluye_detalle_aprobador():
+    with pytest.raises(Conflicto) as e:
+        dominio.exigir_fecha_no_en_periodo_aprobado(
+            dominio.ESTADO_APROBADO, "Noviembre 2026", "por M. Ortega el 2026-12-02 15:10"
+        )
+    assert "M. Ortega" in e.value.mensaje
+    assert "2026-12-02 15:10" in e.value.mensaje
+
+
+@pytest.mark.parametrize(
+    ("estado", "codigo"),
+    [
+        ("cerrando", Codigos.TAREA_EN_CURSO),
+        ("en_revision", Codigos.PERIODO_EN_REVISION),
+        ("aprobado", Codigos.PERIODO_APROBADO),
+    ],
+)
+def test_exigir_estado_periodo_abierto_bloquea_no_abiertos(estado, codigo):
+    with pytest.raises(Conflicto) as e:
+        dominio.exigir_estado_periodo_abierto(estado, "Diciembre 2026")
+    assert e.value.codigo == codigo
+
+
+@pytest.mark.parametrize("estado", [None, "abierto"])
+def test_exigir_estado_periodo_abierto_permite(estado):
+    dominio.exigir_estado_periodo_abierto(estado, "Diciembre 2026")
+
+
+@pytest.mark.parametrize(
+    ("de_estado", "a_estado"),
+    [
+        ("abierto", "cerrando"),
+        ("cerrando", "en_revision"),
+        ("cerrando", "abierto"),
+        ("en_revision", "aprobado"),
+    ],
+)
+def test_transicion_periodo_valida(de_estado, a_estado):
+    dominio.exigir_transicion_periodo_valida(de_estado, a_estado)
+
+
+@pytest.mark.parametrize(
+    ("de_estado", "a_estado"),
+    [
+        ("abierto", "en_revision"),
+        ("abierto", "aprobado"),
+        ("en_revision", "abierto"),
+        ("aprobado", "abierto"),
+        ("aprobado", "cerrando"),
+        ("abierto", "desconocido"),
+    ],
+)
+def test_transicion_periodo_invalida(de_estado, a_estado):
+    with pytest.raises(DatosInvalidos):
+        dominio.exigir_transicion_periodo_valida(de_estado, a_estado)
 
 
 # --- Franjas intermedias --------------------------------------------------------
@@ -153,3 +211,104 @@ def test_sin_franjas_una_intermedia_cubre_el_dia():
     inter = dominio.calcular_intermedias([])
     assert len(inter) == 1
     assert inter[0].desde == time(0, 0) and inter[0].hasta == time(23, 59)
+
+
+# --- Validaciones de esquemas Pydantic ------------------------------------------
+
+
+def test_esquemas_vigencias_sin_anios_duplicados():
+    from pydantic import ValidationError
+
+    from sgda.modulos.parametros.esquemas import ContratoEditar, ContratoNuevo
+
+    with pytest.raises(ValidationError):
+        ContratoNuevo(
+            numero="1",
+            contratista="C",
+            nombre="N",
+            vigente_desde=date(2026, 1, 1),
+            vigente_hasta=date(2027, 12, 31),
+            valor_total=Decimal("100.00"),
+            vigencias=[
+                {"anio": 2026, "valor": "50.00", "motivo": "A"},
+                {"anio": 2026, "valor": "50.00", "motivo": "B"},
+            ],
+        )
+
+    with pytest.raises(ValidationError):
+        ContratoEditar(
+            motivo="Ajuste",
+            version=1,
+            vigencias=[
+                {"anio": 2026, "valor": "50.00", "motivo": "A"},
+                {"anio": 2026, "valor": "60.00", "motivo": "B"},
+            ],
+        )
+
+
+def test_esquemas_periodo_nombre_y_filtros_rango():
+    from pydantic import ValidationError
+
+    from sgda.modulos.parametros.esquemas import FiltrosPeriodos, PeriodoNuevo, PeriodoSalida
+
+    p = PeriodoNuevo(desde=date(2026, 12, 1), hasta=date(2026, 12, 31), nombre="   ")
+    assert p.nombre is None
+    p2 = PeriodoNuevo(desde=date(2026, 12, 1), hasta=date(2026, 12, 31), nombre="  Diciembre  ")
+    assert p2.nombre == "Diciembre"
+
+    with pytest.raises(ValidationError):
+        FiltrosPeriodos(desde=date(2026, 12, 31), hasta=date(2026, 12, 1))
+
+    assert {"cierre_forma", "cerrado_en", "cerrado_por", "aprobado_en", "aprobado_por"} <= set(
+        PeriodoSalida.model_fields
+    )
+
+
+def test_esquemas_t3_t4_validaciones():
+    from pydantic import ValidationError
+
+    from sgda.modulos.parametros.esquemas import (
+        IncrementoPrevisualizar,
+        MenuDietaEditar,
+        MenuDietaNuevo,
+    )
+
+    with pytest.raises(ValidationError):
+        MenuDietaNuevo(
+            categoria="dieta",
+            nombre="Normal",
+            disponible_desde=date(2026, 12, 1),
+            motivo="x",
+            franjas=[
+                {"franja_id": 1, "costo": "100.00000"},
+                {"franja_id": 1, "costo": "200.00000"},
+            ],
+        )
+
+    with pytest.raises(ValidationError):
+        MenuDietaEditar(motivo="x", version=1, franjas=[1, 1])
+
+    with pytest.raises(ValidationError):
+        IncrementoPrevisualizar(porcentaje=Decimal("-100"), desde=date(2027, 1, 1))
+
+    inc = IncrementoPrevisualizar(porcentaje=Decimal("-10.5"), desde=date(2027, 1, 1))
+    assert inc.porcentaje == Decimal("-10.5")
+
+    for cat in ("adicional", "menu_medico"):
+        with pytest.raises(ValidationError):
+            MenuDietaNuevo(
+                categoria=cat,
+                nombre="Sin servicio invalido",
+                sin_servicio=True,
+                disponible_desde=date(2026, 12, 1),
+                motivo="x",
+            )
+
+
+def test_esquemas_t5_franjas():
+    from sgda.modulos.parametros.esquemas import FiltroFranjas, FranjaEditar
+
+    f = FiltroFranjas(incluir_inactivas=True)
+    assert f.incluir_inactivas is True
+    fe = FranjaEditar(orden=2, version=1, motivo="Reordenar")
+    assert fe.orden == 2

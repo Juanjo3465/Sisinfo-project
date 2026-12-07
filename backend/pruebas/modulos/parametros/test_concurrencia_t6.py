@@ -11,6 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from sgda.modulos.parametros.modelos import Contrato, Periodo
@@ -60,11 +61,12 @@ def test_dos_patch_menu_misma_version_uno_gana(cliente, fabrica_sesion_pruebas):
     version = r.json()["version"]
 
     def editar(nuevo_nombre: str):
-        return cliente.patch(
-            f"/menus-dietas/{item_id}",
-            json={"nombre": nuevo_nombre, "motivo": "Edición", "version": version},
-            headers={"X-CSRF-Token": csrf},
-        )
+        with TestClient(cliente.app, cookies=dict(cliente.cookies)) as c_hilo:
+            return c_hilo.patch(
+                f"/menus-dietas/{item_id}",
+                json={"nombre": nuevo_nombre, "motivo": "Edición", "version": version},
+                headers={"X-CSRF-Token": csrf},
+            )
 
     with ThreadPoolExecutor(max_workers=2) as ex:
         f1 = ex.submit(editar, "Gelatina A")
@@ -83,11 +85,12 @@ def test_dos_post_periodos_traslapados_uno_gana(cliente, fabrica_sesion_pruebas)
     csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
 
     def abrir(desde: str, hasta: str):
-        return cliente.post(
-            "/periodos",
-            json={"desde": desde, "hasta": hasta},
-            headers={"X-CSRF-Token": csrf, **_idem()},
-        )
+        with TestClient(cliente.app, cookies=dict(cliente.cookies)) as c_hilo:
+            return c_hilo.post(
+                "/periodos",
+                json={"desde": desde, "hasta": hasta},
+                headers={"X-CSRF-Token": csrf, **_idem()},
+            )
 
     # Dos periodos que se traslapan (ambos tocan dic 2026).
     with ThreadPoolExecutor(max_workers=2) as ex:

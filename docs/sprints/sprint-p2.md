@@ -20,7 +20,7 @@ Construir el módulo `parametros` del backend sobre la base de B1 (contratos y s
 | Tarea | Entregable | Estado |
 |---|---|---|
 | T1 | `parametros/dominio.py` (reglas puras: traslape de rangos/horarios, validación de fechas y rangos, `aplicar_incremento` con `Decimal`, cálculo de franjas intermedias, `exigir_fecha_no_en_periodo_aprobado`) y endpoints de periodos | Implementado |
-| T2 | Contratos y sus vigencias anuales; `POST /contrato` con `copiar_de` (D1) | Implementado |
+| T2 | Contratos y sus vigencias anuales; `POST /contratos` con `copiar_de` (D1) | Implementado |
 | T3 | Catálogo de dietas/menús/adicionales y costos por franja (`test_s06`) | Implementado |
 | T4 | Incrementos de precio (previsualizar/aplicar) e impuestos por concepto (`test_s23`) | Implementado |
 | T5 | Franjas, horarios con sus intermedias automáticas y reglas de corte/ventana (`test_s08`, `test_s24`, `test_s27`) | Implementado |

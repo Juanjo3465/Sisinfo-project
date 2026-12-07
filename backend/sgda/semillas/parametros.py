@@ -13,6 +13,7 @@ del prototipo y del anexo técnico, reemplazables al cargar la oferta económica
 
 from __future__ import annotations
 
+from calendar import monthrange
 from datetime import date, time
 from decimal import Decimal
 
@@ -20,6 +21,7 @@ from sqlalchemy import select
 
 from sgda.modulos.parametros import dominio
 from sgda.modulos.parametros.modelos import (
+    CambioPeriodo,
     Contrato,
     Costo,
     Franja,
@@ -276,21 +278,41 @@ def _franjas(ctx: Contexto, contrato_id: int) -> dict[str, Franja]:
 
 
 def _intermedias(ctx: Contexto, contrato_id: int) -> None:
-    """Crea las franjas intermedias de pacientes a partir de las normales (idempotente:
-    solo crea las que falten)."""
+    """Crea las franjas intermedias de pacientes solo si aún no existen intermedias
+    activas para el contrato."""
+    ya_hay = (
+        ctx.db.execute(
+            select(Franja.id)
+            .where(
+                Franja.contrato_id == contrato_id,
+                Franja.tipo == "intermedia",
+                Franja.activa.is_(True),
+            )
+            .limit(1)
+        ).first()
+        is not None
+    )
+    if ya_hay:
+        return
+
     normales = (
         ctx.db.execute(
             select(Franja).where(
                 Franja.contrato_id == contrato_id,
                 Franja.tipo == "normal",
-                Franja.aplica_a == "pacientes",
+                Franja.aplica_a.in_(["pacientes", "ambos"]),
+                Franja.activa.is_(True),
             )
         )
         .scalars()
         .all()
     )
     horarios = {
-        f.id: ctx.db.execute(select(HorarioFranja).where(HorarioFranja.franja_id == f.id))
+        f.id: ctx.db.execute(
+            select(HorarioFranja)
+            .where(HorarioFranja.franja_id == f.id)
+            .order_by(HorarioFranja.vigente_desde.desc(), HorarioFranja.id.desc())
+        )
         .scalars()
         .first()
         for f in normales
@@ -341,6 +363,8 @@ def _item_con_costos(
             "version": 1,
         },
     )
+    if not creado:
+        return
     for nombre_franja, valor in costos_por_franja.items():
         franja = franjas[f"{grupo_franja}:{nombre_franja}"]
         crear_si_falta(
@@ -423,33 +447,86 @@ def _impuestos(ctx: Contexto) -> None:
         ("dieta", "Sin impuesto", "0.00"),
         ("adicional", "Sin impuesto", "0.00"),
     ):
-        crear_si_falta(
-            ctx,
-            Impuesto,
-            {"concepto": concepto, "vigente_desde": INICIO},
-            {
-                "nombre": nombre,
-                "porcentaje": Decimal(porcentaje),
-                "motivo": _MOTIVO,
-                "registrado_por": ID_SISTEMA,
-                "registrado_en": momento,
-            },
+        existe = (
+            ctx.db.execute(
+                select(Impuesto.id).where(Impuesto.concepto == concepto).limit(1)
+            ).first()
+            is not None
         )
+        if existe:
+            continue
+        ctx.db.add(
+            Impuesto(
+                concepto=concepto,
+                nombre=nombre,
+                porcentaje=Decimal(porcentaje),
+                vigente_desde=INICIO,
+                motivo=_MOTIVO,
+                registrado_por=ID_SISTEMA,
+                registrado_en=momento,
+            )
+        )
+        ctx.creados += 1
+    ctx.db.flush()
+
+
+_MESES = (
+    "enero",
+    "febrero",
+    "marzo",
+    "abril",
+    "mayo",
+    "junio",
+    "julio",
+    "agosto",
+    "septiembre",
+    "octubre",
+    "noviembre",
+    "diciembre",
+)
 
 
 def _periodo_inicial(ctx: Contexto, contrato_id: int) -> None:
-    # Un periodo abierto para diciembre 2026 (mes de inicio del contrato).
-    crear_si_falta(
-        ctx,
-        Periodo,
-        {"contrato_id": contrato_id, "desde": date(2026, 12, 1), "hasta": date(2026, 12, 31)},
-        {
-            "nombre": "Diciembre 2026",
-            "tipo": "mensual",
-            "estado": "abierto",
-            "version": 1,
-        },
+    # Solo crear el periodo inicial si el contrato aún no tiene ningún periodo.
+    ya_hay = (
+        ctx.db.execute(
+            select(Periodo.id).where(Periodo.contrato_id == contrato_id).limit(1)
+        ).first()
+        is not None
     )
+    if ya_hay:
+        return
+
+    from sgda.core.tiempo import ahora_utc, fecha_local
+
+    hoy = fecha_local(ahora_utc())
+    ref = hoy if INICIO <= hoy <= FIN else INICIO
+    desde = date(ref.year, ref.month, 1)
+    hasta = date(ref.year, ref.month, monthrange(ref.year, ref.month)[1])
+    nombre = f"{_MESES[ref.month - 1].capitalize()} {ref.year}"
+
+    periodo = Periodo(
+        contrato_id=contrato_id,
+        nombre=nombre,
+        tipo="mensual",
+        desde=desde,
+        hasta=hasta,
+        estado="abierto",
+        version=1,
+    )
+    ctx.db.add(periodo)
+    ctx.db.flush()
+    ctx.db.add(
+        CambioPeriodo(
+            periodo_id=periodo.id,
+            en=_ahora(),
+            de_estado="",
+            a_estado="abierto",
+            usuario_id=ID_SISTEMA,
+        )
+    )
+    ctx.creados += 1
+    ctx.db.flush()
 
 
 def sembrar(ctx: Contexto) -> None:

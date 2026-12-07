@@ -1,10 +1,25 @@
 // Nueva / Editar dieta o menú (P2, T7) [API 6], [Figma · Nueva dieta o menú].
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { useSesion } from '../../api/sesion.jsx';
 import { Pantalla, SalirSinGuardar } from '../../components/layout/index.js';
-import { Aviso, Boton, CampoTexto, Seccion } from '../../components/ui/index.js';
-import { useCrearMenuDieta, useEditarMenuDieta, useFranjas, useMenusDietas } from './api.js';
+import {
+  Aviso,
+  Boton,
+  CampoTexto,
+  Cargando,
+  ErrorDeCarga,
+  Seccion,
+  useNotificaciones,
+} from '../../components/ui/index.js';
+import { formatearFechaLarga } from '../../formato.js';
+import {
+  generarClaveIdempotencia,
+  useCrearMenuDieta,
+  useEditarMenuDieta,
+  useFranjas,
+  useMenuDieta,
+} from './api.js';
 import estilos from './Parametros.module.css';
 
 const CATEGORIAS = [
@@ -22,19 +37,25 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
   const esNuevo = !id || id === 'nuevo';
   const navegar = useNavigate();
   const { puede } = useSesion();
+  const { notificar } = useNotificaciones();
   const puedeEditar = puede('parametros.editar');
 
-  const catalogo = useMenusDietas();
+  const menuConsulta = useMenuDieta(id, !esNuevo);
   const franjasConsulta = useFranjas();
   const mutCrear = useCrearMenuDieta();
-  const itemActual = esNuevo
-    ? null
-    : (catalogo.data?.elementos ?? []).find((e) => String(e.id) === String(id));
+  const itemActual = esNuevo ? null : menuConsulta.data ?? null;
   const mutEditar = useEditarMenuDieta(id);
 
+  const claveRef = useRef(generarClaveIdempotencia());
   const [form, setForm] = useState(null);
+  const [guardado, setGuardado] = useState(false);
   const [error, setError] = useState('');
   const [campos, setCampos] = useState({});
+
+  useEffect(() => {
+    if (guardado) navegar('/hoteleria/parametros');
+  }, [guardado, navegar]);
+
   const set = (k, v) => setForm((p) => ({ ...(p ?? base()), [k]: v }));
 
   function base() {
@@ -50,6 +71,7 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
         motivo: '',
         costoUnico: itemActual.costos?.[0]?.valor ?? '',
         franjasCosto: {},
+        franjasEditadas: itemActual.franjas ?? [],
       };
     }
     return {
@@ -63,14 +85,18 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
       motivo: '',
       costoUnico: '',
       franjasCosto: {},
+      franjasEditadas: [],
     };
   }
 
   const f = form ?? base();
   const esAdicional = f.categoria === 'adicional';
-  const franjasPacientes = (franjasConsulta.data?.elementos ?? []).filter(
-    (fr) => fr.tipo === 'normal'
-  );
+  const franjasCompatibles = (franjasConsulta.data?.elementos ?? []).filter((fr) => {
+    if (fr.tipo !== 'normal') return false;
+    if (f.categoria === 'dieta') return fr.aplica_a === 'pacientes' || fr.aplica_a === 'ambos';
+    if (f.categoria === 'menu_medico') return fr.aplica_a === 'medicos' || fr.aplica_a === 'ambos';
+    return false;
+  });
 
   const guardarNuevo = (e) => {
     e.preventDefault();
@@ -81,22 +107,27 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
       nombre: f.nombre.trim(),
       codigo: f.codigo.trim() || null,
       descripcion: f.descripcion.trim() || null,
-      sin_servicio: f.sin_servicio,
+      sin_servicio: f.categoria === 'dieta' ? f.sin_servicio : false,
       disponible_desde: f.disponible_desde,
       motivo: f.motivo.trim(),
+      claveIdempotencia: claveRef.current,
     };
-    if (f.sin_servicio) {
+    if (cuerpo.sin_servicio) {
       // Nada vía oral: sin costo ni franjas.
     } else if (esAdicional) {
       cuerpo.cantidad_maxima = f.cantidad_maxima ? Number(f.cantidad_maxima) : null;
       cuerpo.costo = f.costoUnico;
     } else {
-      cuerpo.franjas = franjasPacientes
-        .filter((fr) => f.franjasCosto[fr.id])
+      cuerpo.franjas = franjasCompatibles
+        .filter((fr) => f.franjasCosto[fr.id] !== undefined)
         .map((fr) => ({ franja_id: fr.id, costo: f.franjasCosto[fr.id] }));
     }
     mutCrear.mutate(cuerpo, {
-      onSuccess: () => navegar('/hoteleria/parametros'),
+      onSuccess: () => {
+        claveRef.current = generarClaveIdempotencia();
+        notificar({ mensaje: 'Ítem del catálogo creado.' });
+        setGuardado(true);
+      },
       onError: (err) => {
         setError(err?.message ?? 'No se pudo crear el ítem.');
         setCampos(err?.campos ?? {});
@@ -106,25 +137,30 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
 
   const guardarEdicion = (e) => {
     e.preventDefault();
+    if (!itemActual) return;
     setError('');
     setCampos({});
-    mutEditar.mutate(
-      {
-        nombre: f.nombre.trim(),
-        codigo: f.codigo.trim() || null,
-        descripcion: f.descripcion.trim() || null,
-        cantidad_maxima: esAdicional && f.cantidad_maxima ? Number(f.cantidad_maxima) : null,
-        motivo: f.motivo.trim(),
-        version: itemActual.version,
+    const cuerpo = {
+      nombre: f.nombre.trim(),
+      codigo: f.codigo.trim() || null,
+      descripcion: f.descripcion.trim() || null,
+      cantidad_maxima: esAdicional && f.cantidad_maxima ? Number(f.cantidad_maxima) : null,
+      motivo: f.motivo.trim(),
+      version: itemActual.version,
+    };
+    if (!f.sin_servicio && !esAdicional) {
+      cuerpo.franjas = f.franjasEditadas;
+    }
+    mutEditar.mutate(cuerpo, {
+      onSuccess: () => {
+        notificar({ mensaje: 'Cambios guardados.' });
+        setGuardado(true);
       },
-      {
-        onSuccess: () => navegar('/hoteleria/parametros'),
-        onError: (err) => {
-          setError(err?.message ?? 'No se pudo guardar.');
-          setCampos(err?.campos ?? {});
-        },
-      }
-    );
+      onError: (err) => {
+        setError(err?.message ?? 'No se pudo guardar.');
+        setCampos(err?.campos ?? {});
+      },
+    });
   };
 
   return (
@@ -141,9 +177,18 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
       tema={tema}
       alCambiarTema={alCambiarTema}
     >
-      <SalirSinGuardar hayCambios={Boolean(form)} />
+      <SalirSinGuardar hayCambios={Boolean(form) && !guardado} />
       {!puedeEditar ? (
         <Aviso tipo="Atencion" titulo="No tienes permiso para editar parámetros." />
+      ) : !esNuevo && menuConsulta.isLoading ? (
+        <Cargando mensaje="Cargando dieta o menú…" />
+      ) : !esNuevo && menuConsulta.isError ? (
+        <ErrorDeCarga
+          titulo="No se pudo cargar el ítem"
+          alReintentar={() => menuConsulta.refetch()}
+        />
+      ) : !esNuevo && !itemActual ? (
+        <Aviso tipo="Atencion" titulo="No se encontró el ítem solicitado." />
       ) : (
         <Seccion titulo="Dieta o menú">
           <form
@@ -161,7 +206,14 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
                   id="cat"
                   value={f.categoria}
                   disabled={!esNuevo}
-                  onChange={(e) => set('categoria', e.target.value)}
+                  onChange={(e) =>
+                    setForm((p) => ({
+                      ...(p ?? base()),
+                      categoria: e.target.value,
+                      sin_servicio: e.target.value === 'dieta' ? (p?.sin_servicio ?? false) : false,
+                      franjasCosto: {},
+                    }))
+                  }
                 >
                   {CATEGORIAS.map((c) => (
                     <option key={c.valor} value={c.valor}>
@@ -202,7 +254,7 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
               opcional
             />
 
-            {esNuevo ? (
+            {esNuevo && f.categoria === 'dieta' ? (
               <label>
                 <input
                   type="checkbox"
@@ -215,14 +267,16 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
 
             {!f.sin_servicio && esAdicional ? (
               <div className={estilos.rejilla}>
-                <CampoTexto
-                  etiqueta="Costo"
-                  nombre="costo"
-                  valor={f.costoUnico}
-                  alCambiar={(v) => set('costoUnico', v)}
-                  placeholder="Ej. 3900.00000"
-                  mensajeError={campos.costo}
-                />
+                {esNuevo ? (
+                  <CampoTexto
+                    etiqueta="Costo"
+                    nombre="costo"
+                    valor={f.costoUnico}
+                    alCambiar={(v) => set('costoUnico', v)}
+                    placeholder="Ej. 3900.00000"
+                    mensajeError={campos.costo}
+                  />
+                ) : null}
                 <CampoTexto
                   etiqueta="Cantidad máxima por petición"
                   nombre="cantidad_maxima"
@@ -233,36 +287,66 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
               </div>
             ) : null}
 
-            {!f.sin_servicio && !esAdicional && esNuevo ? (
-              <Seccion titulo="Franjas en que se sirve y su costo">
-                {franjasPacientes.map((fr) => (
-                  <div key={fr.id} className={estilos.filaFranjaCosto}>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(f.franjasCosto[fr.id])}
-                        onChange={(e) =>
-                          set('franjasCosto', {
-                            ...f.franjasCosto,
-                            [fr.id]: e.target.checked ? (f.franjasCosto[fr.id] ?? '') : undefined,
-                          })
-                        }
-                      />{' '}
-                      {fr.nombre}
-                    </label>
-                    {f.franjasCosto[fr.id] !== undefined ? (
-                      <CampoTexto
-                        etiqueta="Costo"
-                        nombre={`costo-${fr.id}`}
-                        valor={f.franjasCosto[fr.id] ?? ''}
-                        alCambiar={(v) => set('franjasCosto', { ...f.franjasCosto, [fr.id]: v })}
-                      />
-                    ) : (
-                      <span />
-                    )}
-                    <span />
-                  </div>
-                ))}
+            {!f.sin_servicio && !esAdicional ? (
+              <Seccion
+                titulo={
+                  esNuevo ? 'Franjas en que se sirve y su costo' : 'Franjas en que se sirve'
+                }
+              >
+                {esNuevo
+                  ? franjasCompatibles.map((fr) => (
+                      <div key={fr.id} className={estilos.filaFranjaCosto}>
+                        <label>
+                          <input
+                            type="checkbox"
+                            checked={f.franjasCosto[fr.id] !== undefined}
+                            onChange={(e) => {
+                              const copia = { ...f.franjasCosto };
+                              if (e.target.checked) {
+                                copia[fr.id] = copia[fr.id] ?? '';
+                              } else {
+                                delete copia[fr.id];
+                              }
+                              set('franjasCosto', copia);
+                            }}
+                          />{' '}
+                          {fr.nombre}
+                        </label>
+                        {f.franjasCosto[fr.id] !== undefined ? (
+                          <CampoTexto
+                            etiqueta="Costo"
+                            nombre={`costo-${fr.id}`}
+                            valor={f.franjasCosto[fr.id] ?? ''}
+                            alCambiar={(v) =>
+                              set('franjasCosto', { ...f.franjasCosto, [fr.id]: v })
+                            }
+                          />
+                        ) : (
+                          <span />
+                        )}
+                        <span />
+                      </div>
+                    ))
+                  : franjasCompatibles.map((fr) => {
+                      const marcada = f.franjasEditadas.includes(fr.id);
+                      return (
+                        <label key={fr.id} className={estilos.filaFranjaCosto}>
+                          <input
+                            type="checkbox"
+                            checked={marcada}
+                            onChange={(e) =>
+                              set(
+                                'franjasEditadas',
+                                e.target.checked
+                                  ? [...f.franjasEditadas, fr.id]
+                                  : f.franjasEditadas.filter((x) => x !== fr.id)
+                              )
+                            }
+                          />{' '}
+                          {fr.nombre}
+                        </label>
+                      );
+                    })}
               </Seccion>
             ) : null}
 
@@ -278,7 +362,7 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
             {esNuevo ? (
               <Aviso
                 tipo="Info"
-                titulo={`La dieta queda disponible desde el ${f.disponible_desde}`}
+                titulo={`La dieta queda disponible desde el ${formatearFechaLarga(f.disponible_desde)}`}
               >
                 Nutrición clínica podrá asignarla en la programación de pacientes.
               </Aviso>

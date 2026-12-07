@@ -2,7 +2,7 @@
 // Lista las franjas del día (normales con horario y corte; intermedias como
 // referencia no editable). El horario lo registra el líder de hotelería; el corte
 // lo define Nutrición (se muestra, no se edita aquí).
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import {
   Aviso,
   Boton,
@@ -10,8 +10,15 @@ import {
   DialogoConfirmacion,
   Tabla,
   useEstadoDeConsulta,
+  useNotificaciones,
 } from '../../components/ui/index.js';
-import { useCrearFranja, useFranjas, useRegistrarHorario } from './api.js';
+import {
+  generarClaveIdempotencia,
+  useCrearFranja,
+  useEditarFranja,
+  useFranjas,
+  useRegistrarHorario,
+} from './api.js';
 import estilos from './Parametros.module.css';
 
 function hoyBogota() {
@@ -19,12 +26,13 @@ function hoyBogota() {
 }
 
 export function FranjasTab({ puedeEditar }) {
-  const consulta = useFranjas();
+  const consulta = useFranjas(undefined, puedeEditar);
   const estado = useEstadoDeConsulta(consulta, {
     estaVacio: (d) => !d?.elementos || d.elementos.length === 0,
     tituloVacio: 'Sin franjas configuradas',
   });
   const [nueva, setNueva] = useState(false);
+  const [editarDe, setEditarDe] = useState(null);
   const [horarioDe, setHorarioDe] = useState(null);
 
   const elementos = consulta.data?.elementos ?? [];
@@ -34,8 +42,19 @@ export function FranjasTab({ puedeEditar }) {
   const medicos = elementos.filter((f) => f.tipo === 'normal' && f.aplica_a === 'medicos');
   const intermedias = elementos.filter((f) => f.tipo === 'intermedia');
 
+  const accionesFranja = (f) => (
+    <span className={estilos.filaAcciones}>
+      <Boton tipo="Secundario" texto="Editar franja" alHacerClic={() => setEditarDe(f)} />
+      <Boton tipo="Secundario" texto="Editar horario" alHacerClic={() => setHorarioDe(f)} />
+    </span>
+  );
+
   const columnasPacientes = [
-    { clave: 'nombre', titulo: 'Franja' },
+    {
+      clave: 'nombre',
+      titulo: 'Franja',
+      render: (f) => (f.activa === false ? `${f.nombre} (Inactiva)` : f.nombre),
+    },
     { clave: 'horario', titulo: 'Horario', render: (f) => `${f.desde} a ${f.hasta}` },
     {
       clave: 'corte',
@@ -51,9 +70,7 @@ export function FranjasTab({ puedeEditar }) {
       ? {
           clave: 'acciones',
           titulo: 'Acciones',
-          render: (f) => (
-            <Boton tipo="Secundario" texto="Editar horario" alHacerClic={() => setHorarioDe(f)} />
-          ),
+          render: accionesFranja,
         }
       : null,
   ].filter(Boolean);
@@ -73,8 +90,9 @@ export function FranjasTab({ puedeEditar }) {
             columnas={columnasPacientes}
             filas={pacientes}
             mapearAMovil={(f) => ({
-              titulo: f.nombre,
+              titulo: f.activa === false ? `${f.nombre} (Inactiva)` : f.nombre,
               subtitulo: `${f.desde} a ${f.hasta}${f.corte ? ` · corte ${f.corte}` : ''}`,
+              accion: puedeEditar ? accionesFranja(f) : null,
             })}
           />
 
@@ -84,7 +102,11 @@ export function FranjasTab({ puedeEditar }) {
           <Tabla
             columnas={columnasMedicos}
             filas={medicos}
-            mapearAMovil={(f) => ({ titulo: f.nombre, subtitulo: `${f.desde} a ${f.hasta}` })}
+            mapearAMovil={(f) => ({
+              titulo: f.activa === false ? `${f.nombre} (Inactiva)` : f.nombre,
+              subtitulo: `${f.desde} a ${f.hasta}`,
+              accion: puedeEditar ? accionesFranja(f) : null,
+            })}
           />
 
           {intermedias.length ? (
@@ -112,6 +134,9 @@ export function FranjasTab({ puedeEditar }) {
       )}
 
       {nueva ? <DialogoNuevaFranja alCerrar={() => setNueva(false)} /> : null}
+      {editarDe ? (
+        <DialogoEditarFranja franja={editarDe} alCerrar={() => setEditarDe(null)} />
+      ) : null}
       {horarioDe ? (
         <DialogoNuevoHorario franja={horarioDe} alCerrar={() => setHorarioDe(null)} />
       ) : null}
@@ -120,7 +145,9 @@ export function FranjasTab({ puedeEditar }) {
 }
 
 function DialogoNuevaFranja({ alCerrar }) {
+  const { notificar } = useNotificaciones();
   const mut = useCrearFranja();
+  const claveRef = useRef(generarClaveIdempotencia());
   const [form, setForm] = useState({
     nombre: '',
     aplica_a: 'pacientes',
@@ -136,13 +163,20 @@ function DialogoNuevaFranja({ alCerrar }) {
   const guardar = () => {
     setError('');
     setCampos({});
-    mut.mutate(form, {
-      onSuccess: alCerrar,
-      onError: (err) => {
-        setError(err?.message ?? 'No se pudo crear la franja.');
-        setCampos(err?.campos ?? {});
-      },
-    });
+    mut.mutate(
+      { ...form, claveIdempotencia: claveRef.current },
+      {
+        onSuccess: () => {
+          claveRef.current = generarClaveIdempotencia();
+          notificar({ mensaje: 'Franja creada.' });
+          alCerrar();
+        },
+        onError: (err) => {
+          setError(err?.message ?? 'No se pudo crear la franja.');
+          setCampos(err?.campos ?? {});
+        },
+      }
+    );
   };
 
   return (
@@ -214,8 +248,109 @@ function DialogoNuevaFranja({ alCerrar }) {
   );
 }
 
+function DialogoEditarFranja({ franja, alCerrar }) {
+  const { notificar } = useNotificaciones();
+  const mut = useEditarFranja(franja.id);
+  const [form, setForm] = useState({
+    nombre: franja.nombre ?? '',
+    aplica_a: franja.aplica_a ?? 'pacientes',
+    orden: String(franja.orden ?? 1),
+    activa: franja.activa ?? true,
+    motivo: '',
+  });
+  const [error, setError] = useState('');
+  const [campos, setCampos] = useState({});
+  const set = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+
+  const guardar = () => {
+    setError('');
+    setCampos({});
+    mut.mutate(
+      {
+        nombre: form.nombre.trim(),
+        aplica_a: form.aplica_a,
+        orden: Number(form.orden),
+        activa: form.activa,
+        version: franja.version,
+        motivo: form.motivo.trim(),
+      },
+      {
+        onSuccess: () => {
+          notificar({ mensaje: 'Franja actualizada.' });
+          alCerrar();
+        },
+        onError: (err) => {
+          setError(err?.message ?? 'No se pudo editar la franja.');
+          setCampos(err?.campos ?? {});
+        },
+      }
+    );
+  };
+
+  return (
+    <DialogoConfirmacion
+      abierto
+      titulo={`Editar franja · ${franja.nombre}`}
+      textoConfirmar={mut.isPending ? 'Guardando…' : 'Guardar'}
+      alCancelar={alCerrar}
+      alConfirmar={guardar}
+    >
+      <div className={estilos.formulario}>
+        {error ? <Aviso tipo="Error" titulo={error} /> : null}
+        <CampoTexto
+          etiqueta="Nombre"
+          nombre="nombre"
+          valor={form.nombre}
+          alCambiar={(v) => set('nombre', v)}
+          mensajeError={campos.nombre}
+        />
+        <div className={estilos.rejilla}>
+          <div>
+            <label htmlFor="editar-franja-aplica" className="texto-etiqueta">
+              Aplica a
+            </label>
+            <select
+              id="editar-franja-aplica"
+              value={form.aplica_a}
+              onChange={(e) => set('aplica_a', e.target.value)}
+            >
+              <option value="pacientes">Pacientes</option>
+              <option value="medicos">Médicos</option>
+              <option value="ambos">Ambos</option>
+            </select>
+          </div>
+          <CampoTexto
+            etiqueta="Orden"
+            nombre="orden"
+            valor={form.orden}
+            alCambiar={(v) => set('orden', v)}
+            mensajeError={campos.orden}
+          />
+        </div>
+        <label>
+          <input
+            type="checkbox"
+            checked={form.activa}
+            onChange={(e) => set('activa', e.target.checked)}
+          />{' '}
+          Franja activa
+        </label>
+        <CampoTexto
+          etiqueta="Motivo"
+          nombre="motivo"
+          valor={form.motivo}
+          alCambiar={(v) => set('motivo', v)}
+          mensajeError={campos.motivo}
+        />
+      </div>
+    </DialogoConfirmacion>
+  );
+}
+
 function DialogoNuevoHorario({ franja, alCerrar }) {
+  const { notificar } = useNotificaciones();
   const mut = useRegistrarHorario(franja.id);
+  const claveRef = useRef(generarClaveIdempotencia());
   const [form, setForm] = useState({
     desde: franja.desde ?? '',
     hasta: franja.hasta ?? '',
@@ -229,13 +364,20 @@ function DialogoNuevoHorario({ franja, alCerrar }) {
   const guardar = () => {
     setError('');
     setCampos({});
-    mut.mutate(form, {
-      onSuccess: alCerrar,
-      onError: (err) => {
-        setError(err?.message ?? 'No se pudo registrar el horario.');
-        setCampos(err?.campos ?? {});
-      },
-    });
+    mut.mutate(
+      { ...form, claveIdempotencia: claveRef.current },
+      {
+        onSuccess: () => {
+          claveRef.current = generarClaveIdempotencia();
+          notificar({ mensaje: 'Horario registrado.' });
+          alCerrar();
+        },
+        onError: (err) => {
+          setError(err?.message ?? 'No se pudo registrar el horario.');
+          setCampos(err?.campos ?? {});
+        },
+      }
+    );
   };
 
   return (

@@ -62,12 +62,10 @@ def exigir_sin_traslape(
         raise Conflicto(mensaje, codigo)
 
 
-def rango_valido(desde: date, hasta: date | None) -> None:
+def rango_valido(desde: date, hasta: date | None, campo: str = "vigente_hasta") -> None:
     """`hasta` (si viene) no puede ser anterior a `desde`."""
     if hasta is not None and hasta < desde:
-        raise DatosInvalidos(
-            {"vigente_hasta": "La fecha de fin no puede ser anterior a la de inicio."}
-        )
+        raise DatosInvalidos({campo: "La fecha de fin no puede ser anterior a la de inicio."})
 
 
 # --- No traslape de horarios de franjas [guía P2 §2.6], [API 6] -----------------
@@ -95,8 +93,31 @@ ESTADO_EN_REVISION = "en_revision"
 ESTADO_APROBADO = "aprobado"
 ESTADOS_PERIODO = (ESTADO_ABIERTO, ESTADO_CERRANDO, ESTADO_EN_REVISION, ESTADO_APROBADO)
 
+TRANSICIONES_PERIODO: dict[str, frozenset[str]] = {
+    ESTADO_ABIERTO: frozenset({ESTADO_CERRANDO}),
+    ESTADO_CERRANDO: frozenset({ESTADO_EN_REVISION, ESTADO_ABIERTO}),
+    ESTADO_EN_REVISION: frozenset({ESTADO_APROBADO}),
+    ESTADO_APROBADO: frozenset(),
+}
 
-def exigir_fecha_no_en_periodo_aprobado(estado: str | None, descripcion_periodo: str) -> None:
+
+def exigir_transicion_periodo_valida(de_estado: str, a_estado: str) -> None:
+    """Valida que `a_estado` sea un estado válido y alcanzable desde `de_estado`.
+    Nunca se puede salir de `aprobado`."""
+    if a_estado not in ESTADOS_PERIODO:
+        raise DatosInvalidos({"estado": f"Estado no válido: {a_estado}."})
+    permitidos = TRANSICIONES_PERIODO.get(de_estado, frozenset())
+    if a_estado not in permitidos:
+        raise DatosInvalidos(
+            {"estado": f"Transición de estado no válida: {de_estado} → {a_estado}."}
+        )
+
+
+def exigir_fecha_no_en_periodo_aprobado(
+    estado: str | None,
+    descripcion_periodo: str,
+    aprobado_detalle: str | None = None,
+) -> None:
     """Ningún parámetro con `vigente_desde`/`desde` en un periodo aprobado se puede
     cambiar (inmutabilidad) → 409 `periodo_aprobado` [guía P2 §2.5], [API 1.10].
 
@@ -107,10 +128,35 @@ def exigir_fecha_no_en_periodo_aprobado(estado: str | None, descripcion_periodo:
     `exigir_periodo_abierto`); las escrituras de catálogo, costos, impuestos, franjas
     y reglas solo se bloquean con `aprobado`, que es inmutable para siempre."""
     if estado == ESTADO_APROBADO:
+        sufijo = f" {aprobado_detalle}" if aprobado_detalle else ""
         raise Conflicto(
-            f"El periodo {descripcion_periodo} ya fue aprobado. Ya no se puede modificar.",
+            f"El periodo {descripcion_periodo} ya fue aprobado{sufijo}. Ya no se puede modificar.",
             Codigos.PERIODO_APROBADO,
         )
+
+
+def exigir_estado_periodo_abierto(
+    estado: str | None,
+    descripcion_periodo: str,
+    aprobado_detalle: str | None = None,
+) -> None:
+    """Exige que el periodo esté `abierto` (o que no exista periodo aún para la fecha)
+    [API 1.10], [guía P2 §6]."""
+    if estado is None or estado == ESTADO_ABIERTO:
+        return
+    if estado == ESTADO_CERRANDO:
+        raise Conflicto(
+            f"El periodo {descripcion_periodo} se está cerrando en este momento. "
+            "Intenta de nuevo cuando termine.",
+            Codigos.TAREA_EN_CURSO,
+        )
+    if estado == ESTADO_EN_REVISION:
+        raise Conflicto(
+            f"El periodo {descripcion_periodo} está en revisión y no admite esta operación.",
+            Codigos.PERIODO_EN_REVISION,
+        )
+    if estado == ESTADO_APROBADO:
+        exigir_fecha_no_en_periodo_aprobado(estado, descripcion_periodo, aprobado_detalle)
 
 
 # --- Incremento de precios [guía P2 D2], [API 6] --------------------------------
