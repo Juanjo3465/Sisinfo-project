@@ -174,11 +174,11 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Hacer** [API 5], [API 10], [MD 10.1], [LT 5.4], [SUP S-02–S-05]:
 - Crear `backend/sgda/modulos/convenios/lector.py` con `LectorConvenios` (`tipo = "convenios"`) registrado en `cargas.registrar_lector`:
-  - Leer filas 1–3 con celdas combinadas y mapear columnas por encabezado normalizado (sin tildes ni espacios sobrantes, incluyendo «Típo de Menú»); ignorar «No.»; leer documento siempre como texto.
+  - Leer filas 1–3 con celdas combinadas y mapear columnas por encabezado normalizado (sin tildes ni espacios sobrantes, incluyendo «Típo de Menú»); ignorar «No.»; leer documento siempre como texto; mapear el alias obligatorio **«Cena» (Excel) ↔ «Comida» (franja médica en P2)** para no perder cupos de cena.
   - Detectar columnas de «Fechas Sábados y Domingos Turnos Diurnos» por número de día en fila 3 (S-03); «SI» → `fecha_especial` para la franja `Almuerzo` de médicos (S-02).
-  - Validar cada fila (documento vacío, cantidad no numérica/negativa, día inexistente en el mes, tipo de menú distinto de Normal/Vegetariano) y clasificar `resultado` en `nuevo`, `modificado`, `sin_cambios` o error.
+  - Validar cada fila (documento vacío, documento duplicado en el mismo archivo, cantidad no numérica/negativa, día inexistente en el mes, tipo de menú distinto de Normal/Vegetariano) y clasificar `resultado` en `nuevo`, `modificado`, `sin_cambios` o error.
   - En `resumen(...)`, reportar conteos (`nuevos`, `modificados`, `sin_cambios`, `a_terminar` si `modo == 'reemplazar'`).
-  - En `aplicar(db, fila_carga)` (y cierre de carga en modo `reemplazar`): respetar S-05 (columna ausente conserva valor anterior; celda vacía en columna presente deja 0/vacío), terminar los convenios ausentes en modo `reemplazar`, escribir `cambio_convenio` (`origen = 'excel'`, `fila_carga_id`) y publicar `convenio_actualizado`.
+  - En `aplicar(db, fila_carga)` (y cierre de carga en modo `reemplazar`): bloquear el convenio existente con `FOR UPDATE`, respetar S-05 (columna ausente conserva valor anterior; celda vacía en columna presente limpia/deja 0 según `CELDA_VACIA_EN_COLUMNA_PRESENTE_LIMPIA_VALOR`), reconstruir los médicos vistos desde BD sin mantener estado en memoria RAM entre lotes (trabajo reanudable/multi-worker) para terminar convenios ausentes en modo `reemplazar`, escribir `cambio_convenio` (`origen = 'excel'`, `fila_carga_id`), registrar en `bitacora` y publicar `convenio_actualizado`.
 
 **Aceptación**
 - Pruebas con archivos `.xlsx` sintéticos de ambos formatos («Listado del mes» y «Novedad del mes») integrados con el flujo de B2: `test_s02_…`, `test_s03_…`, `test_s05_…`, modo `novedades` conserva `Servicio`, modo `reemplazar` termina convenios ausentes, documento leído como texto sin perder ceros.

@@ -36,7 +36,8 @@ def resumen_docencia(db: Session, _usuario) -> list[dict]:
     terminados = conteos.get("terminado", 0)
 
     festivos_anio = repositorio.contar_festivos_activos_anio(db, hoy.year)
-    ultimos = repositorio.ultimos_cambios_convenio(db, 5)
+    total_cambios_mes = repositorio.contar_cambios_convenio_mes(db, mes_actual)
+    ultimos = repositorio.ultimos_cambios_convenio(db, 1)
     if ultimos:
         ultimo = ultimos[0]
         etiqueta = _ETIQUETAS_CAMBIO.get(ultimo.cambio, ultimo.cambio)
@@ -63,8 +64,8 @@ def resumen_docencia(db: Session, _usuario) -> list[dict]:
         },
         {
             "id": "ultimos_cambios_convenios",
-            "titulo": "Cambios recientes",
-            "valor": str(len(ultimos)),
+            "titulo": f"Cambios del mes ({mes_texto})",
+            "valor": str(total_cambios_mes),
             "detalle": ultimo_detalle,
             "tono": "neutro",
             "accion": {"texto": "Ver historial", "ruta": "/docencia/historial"},

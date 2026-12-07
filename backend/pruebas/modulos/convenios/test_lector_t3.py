@@ -435,3 +435,150 @@ def test_modo_reemplazar_resumen_y_termina_ausentes(app_convenios, fabrica_sesio
         ).first()
         assert ch_term is not None
         assert ch_term.origen == "excel"
+
+
+def test_alias_comida_cena_duplicado_en_archivo_bitacora_y_reemplazar_multilote(
+    app_convenios, fabrica_sesion_pruebas
+):
+    """Verifica:
+    1) Alias obligatorio 'Cena' (Excel) <-> 'Comida' (franja médica en P2).
+    2) Modo `reemplazar` reanudable entre lotes sin estado en RAM (instancia nueva de lector).
+    3) Documento duplicado en el mismo archivo produce observación `ya_registrado`.
+    4) `aplicar` registra entrada en `bitacora`.
+    """
+    from sgda.modulos.auditoria.modelos import Bitacora
+    from sgda.modulos.parametros.modelos import Franja
+
+    _, ids = app_convenios
+    mes = date(2026, 6, 1)
+
+    with fabrica_sesion_pruebas() as db:
+        # Renombrar la franja "Cena" a "Comida" como en las semillas reales de P2
+        f_cena = db.get(Franja, ids["franjas"]["Cena"])
+        assert f_cena is not None
+        f_cena.nombre = "Comida"
+        db.commit()
+
+        # 1) Validar documento duplicado dentro del mismo archivo
+        buf_dup = _crear_excel_listado(
+            [
+                [
+                    1,
+                    "0010987654",
+                    "Ana María Torres",
+                    "ENDOCRINOLOGÍA",
+                    "Normal",
+                    20,
+                    20,
+                    12,
+                    0,
+                    "",
+                ],
+                [
+                    2,
+                    "0010987654",
+                    "Ana María Torres",
+                    "ENDOCRINOLOGÍA",
+                    "Normal",
+                    20,
+                    20,
+                    12,
+                    0,
+                    "",
+                ],
+            ]
+        )
+        lector_val = LectorConvenios()
+        _, _, filas_dup = _crear_carga_y_validar(
+            db, lector_val, ids["docencia"], buf_dup, mes, "novedades"
+        )
+        assert filas_dup[0].estado == "valida"
+        assert filas_dup[1].estado == "con_error"
+
+        # 2) Carga inicial con 3 médicos y columna "Cena" mapeada a franja "Comida"
+        buf_ini = _crear_excel_listado(
+            [
+                [
+                    1,
+                    "0010987654",
+                    "Ana María Torres",
+                    "ENDOCRINOLOGÍA",
+                    "Normal",
+                    20,
+                    20,
+                    12,
+                    0,
+                    "",
+                ],
+                [2, "1020304050", "Luis Carlos Mejía", "PEDIATRÍA", "Normal", 0, 20, 14, 0, ""],
+                [3, "1030405060", "Pedro Ausente", "ORTOPEDIA", "Normal", 0, 10, 5, 0, ""],
+            ]
+        )
+        c_ini, ctx_ini, _ = _crear_carga_y_validar(
+            db, LectorConvenios(), ids["docencia"], buf_ini, mes, "novedades"
+        )
+        LectorConvenios().aplicar(db, ctx_ini, cargas_servicio.listar_filas_validas(db, c_ini))
+        db.commit()
+
+        # Verificar que "Cena" (12) quedó guardada en cupo_comida bajo la franja "Comida"
+        med1 = db.scalars(select(Medico).where(Medico.documento == "0010987654")).one()
+        conv1 = db.scalars(
+            select(Convenio).where(Convenio.medico_id == med1.id, Convenio.mes == mes)
+        ).one()
+        cupos1 = {
+            c.franja_id: c.cantidad
+            for c in db.scalars(select(CupoComida).where(CupoComida.convenio_id == conv1.id)).all()
+        }
+        assert cupos1[f_cena.id] == 12
+
+        # Bitácora registrada al aplicar carga
+        bits = db.scalars(
+            select(Bitacora).where(Bitacora.tabla == "convenio", Bitacora.accion == "aplicar_carga")
+        ).all()
+        assert len(bits) == 1
+
+        # 3) Modo `reemplazar` en 2 lotes con instancias distintas de LectorConvenios (sin RAM)
+        buf_rep = _crear_excel_listado(
+            [
+                [
+                    1,
+                    "0010987654",
+                    "Ana María Torres",
+                    "ENDOCRINOLOGÍA",
+                    "Normal",
+                    20,
+                    20,
+                    12,
+                    0,
+                    "",
+                ],
+                [2, "1020304050", "Luis Carlos Mejía", "PEDIATRÍA", "Normal", 0, 20, 14, 0, ""],
+            ]
+        )
+        c_rep, ctx_rep, filas_rep_orm = _crear_carga_y_validar(
+            db, LectorConvenios(), ids["docencia"], buf_rep, mes, "reemplazar"
+        )
+        todas_rep = cargas_servicio.listar_filas_validas(db, c_rep)
+        assert len(todas_rep) == 2
+
+        # Lote 1 (solo fila 1), marcar fila 1 como `incluida` como hace `cargas/trabajos.py`
+        res_lote1 = LectorConvenios().aplicar(db, ctx_rep, [todas_rep[0]])
+        assert res_lote1.detalle["convenios_terminados"] == 0
+        filas_rep_orm[0].estado = "incluida"
+        db.commit()
+
+        # Lote 2 con una NUEVA instancia de LectorConvenios (cero memoria compartida):
+        # debe conservar a med1 (de lote 1) y med2 (de lote 2) y terminar solo a med3.
+        res_lote2 = LectorConvenios().aplicar(db, ctx_rep, [todas_rep[1]])
+        assert res_lote2.detalle["convenios_terminados"] == 1
+        db.commit()
+
+        med2 = db.scalars(select(Medico).where(Medico.documento == "1020304050")).one()
+        med3 = db.scalars(select(Medico).where(Medico.documento == "1030405060")).one()
+        estados = {
+            c.medico_id: c.estado
+            for c in db.scalars(select(Convenio).where(Convenio.mes == mes)).all()
+        }
+        assert estados[med1.id] == "vigente"
+        assert estados[med2.id] == "vigente"
+        assert estados[med3.id] == "terminado"

@@ -12,12 +12,13 @@ import calendar
 import re
 from collections.abc import Mapping, Sequence
 from datetime import date
+from types import SimpleNamespace
 from typing import Any, BinaryIO
 
 import openpyxl
 from sqlalchemy.orm import Session
 
-from sgda.core import eventos
+from sgda.core import bitacora, eventos
 from sgda.core.tiempo import ahora_utc
 from sgda.modulos.cargas import servicio as cargas_servicio
 from sgda.modulos.cargas.servicio import (
@@ -92,9 +93,6 @@ _VALORES_MENU: dict[str, str] = {
 }
 
 _VALORES_SI = frozenset({"si", "s", "x", "1"})
-
-# Seguimiento en memoria de médicos vistos entre lotes de una misma carga en modo `reemplazar`.
-_medicos_vistos_por_carga: dict[int, set[int]] = {}
 
 
 def _texto_celda(valor: Any) -> str:
@@ -191,7 +189,7 @@ def _parsear_tipo_menu(valor: str) -> str | None:
 def _parsear_entero_cupo(valor: Any) -> tuple[int | None, str | None]:
     texto = _texto_celda(valor)
     if not texto:
-        return 0, None
+        return (0, None) if CELDA_VACIA_EN_COLUMNA_PRESENTE_LIMPIA_VALOR else (None, None)
     try:
         num = int(texto)
     except ValueError:
@@ -211,12 +209,47 @@ def _mes_desde_contexto(carga: ContextoCarga) -> date:
 
 
 def _franjas_medicos_por_clave(db: Session, mes: date) -> dict[str, int]:
-    """Mapa `clave_normalizada` ('desayuno', 'almuerzo', 'cena', 'refrigerio') -> `franja_id`."""
+    """Mapa `clave_normalizada` ('desayuno', 'almuerzo', 'cena'/'comida', 'refrigerio')
+    -> `franja_id`."""
     ultimo = date(mes.year, mes.month, calendar.monthrange(mes.year, mes.month)[1])
     franjas = parametros_servicio.obtener_franjas_activas_en_rango(
         db, date(mes.year, mes.month, 1), ultimo, aplica_a="medicos"
     )
-    return {dominio.normalizar_texto_sin_tildes(str(f["nombre"])): int(f["id"]) for f in franjas}
+    mapa = {dominio.normalizar_texto_sin_tildes(str(f["nombre"])): int(f["id"]) for f in franjas}
+    # Alias obligatorio: en P2 la franja médica se llama "Comida" y en Excel "Cena".
+    if "comida" in mapa and "cena" not in mapa:
+        mapa["cena"] = mapa["comida"]
+    elif "cena" in mapa and "comida" not in mapa:
+        mapa["comida"] = mapa["cena"]
+    return mapa
+
+
+def _reconstruir_medicos_de_carga(db: Session, carga_id: int) -> set[int]:
+    """Reconstruye desde BD todos los `medico_id` presentes en las filas aplicables o ya
+    incluidas de `carga_id`, para que `modo == 'reemplazar'` sea reanudable y multi-worker."""
+    medicos_ids: set[int] = set()
+    docs_pendientes: set[str] = set()
+    ultimo_id = 0
+    while True:
+        tanda = cargas_servicio.listar_filas_validas(
+            db, carga_id, despues_de_id=ultimo_id, limite=500, incluir_incluidas=True
+        )
+        if not tanda:
+            break
+        for fila in tanda:
+            mid = fila.vinculos.get("medico_id")
+            if isinstance(mid, int):
+                medicos_ids.add(mid)
+            else:
+                datos = _datos_con_correcciones(fila)
+                doc = str(datos.get("documento") or "").strip()
+                if doc:
+                    docs_pendientes.add(doc)
+        ultimo_id = tanda[-1].id
+    if docs_pendientes:
+        encontrados = repositorio.medicos_por_documentos(db, list(docs_pendientes))
+        medicos_ids.update(m.id for m in encontrados.values())
+    return medicos_ids
 
 
 def _datos_con_correcciones(fila: FilaParaAplicar) -> dict[str, Any]:
@@ -240,6 +273,23 @@ class LectorConvenios:
     tipo: str = "convenios"
     subtipos: tuple[str, ...] = ()
     campos_requeridos: tuple[str, ...] = ("mes", "modo")
+
+    def __init__(self) -> None:
+        self._cache_validacion: dict[str, Any] = {}
+
+    def _contexto_validacion(self, db: Session, carga_id: int, mes: date) -> dict[str, Any]:
+        if (
+            self._cache_validacion.get("carga_id") != carga_id
+            or self._cache_validacion.get("mes") != mes
+        ):
+            self._cache_validacion = {
+                "carga_id": carga_id,
+                "mes": mes,
+                "festivos": repositorio.fechas_festivos_activos_anio(db, mes.year),
+                "franjas": _franjas_medicos_por_clave(db, mes),
+                "docs_vistos": set(),
+            }
+        return self._cache_validacion
 
     def permiso_cargar(self, subtipo: str | None) -> str:
         return "convenios.cargar"
@@ -320,8 +370,9 @@ class LectorConvenios:
         datos = fila.datos
         presentes = set(datos.get("columnas_presentes") or [])
         obs: list[ObservacionDetectada] = []
+        ctx_val = self._contexto_validacion(db, carga.carga_id, mes)
 
-        # Documento (siempre texto)
+        # Documento (siempre texto) y detección de duplicado dentro del mismo archivo
         doc_raw = str(datos.get("documento") or "").strip()
         if not doc_raw:
             obs.append(
@@ -341,6 +392,17 @@ class LectorConvenios:
                     valor_archivo=doc_raw,
                 )
             )
+        elif doc_raw in ctx_val["docs_vistos"]:
+            obs.append(
+                ObservacionDetectada(
+                    tipo="ya_registrado",
+                    campo="documento",
+                    que_corregir="Documento duplicado dentro del mismo archivo Excel.",
+                    valor_archivo=doc_raw,
+                )
+            )
+        else:
+            ctx_val["docs_vistos"].add(doc_raw)
 
         # Nombre
         nombre_raw = str(datos.get("nombre_completo") or "").strip()
@@ -389,12 +451,11 @@ class LectorConvenios:
                             valor_archivo=str(cupos_raw.get(col_cupo) or ""),
                         )
                     )
-                else:
-                    assert cant is not None
+                elif cant is not None:
                     cupos_validados[col_cupo] = cant
 
         # Fechas especiales (S-02, S-03)
-        festivos_activos = repositorio.fechas_festivos_activos_anio(db, mes.year)
+        festivos_activos = ctx_val["festivos"]
         dias_del_mes = calendar.monthrange(mes.year, mes.month)[1]
         fechas_especiales_validas: set[date] = set()
         if "fechas_especiales" in presentes:
@@ -456,7 +517,7 @@ class LectorConvenios:
         if self._hay_diferencias(
             db,
             existente,
-            mes,
+            ctx_val["franjas"],
             presentes,
             datos,
             tipo_menu_resuelto,
@@ -470,7 +531,7 @@ class LectorConvenios:
         self,
         db: Session,
         existente: Convenio,
-        mes: date,
+        franjas_por_clave: dict[str, int],
         presentes: set[str],
         datos: Mapping[str, Any],
         tipo_menu_resuelto: str | None,
@@ -509,7 +570,6 @@ class LectorConvenios:
                 if obs_raw != existente.observaciones:
                     return True
 
-        franjas_por_clave = _franjas_medicos_por_clave(db, mes)
         if any(c in presentes for c in _CUPOS_COLUMNAS):
             cupos_actuales = {
                 c.franja_id: int(c.cantidad)
@@ -587,7 +647,6 @@ class LectorConvenios:
         modificados = 0
         sin_cambios = 0
         terminados = 0
-        medicos_lote = _medicos_vistos_por_carga.setdefault(carga.carga_id, set())
 
         for fila in filas:
             datos = _datos_con_correcciones(fila)
@@ -604,7 +663,6 @@ class LectorConvenios:
                 db.flush()
             elif medico.nombre_completo != nombre_completo:
                 medico.nombre_completo = nombre_completo
-            medicos_lote.add(medico.id)
 
             # Resolver servicio médico solo si la columna vino en el archivo (S-05)
             servicio_id_nuevo: int | None = None
@@ -633,13 +691,14 @@ class LectorConvenios:
                 (str(datos.get("observaciones") or "").strip() or None) if tiene_col_obs else None
             )
 
-            # Cupos presentes
+            # Cupos presentes (respeta CELDA_VACIA_EN_COLUMNA_PRESENTE_LIMPIA_VALOR)
             cupos_raw = datos.get("cupos") or {}
             cupos_presentes: dict[int, int] = {}
             for col_cupo in _CUPOS_COLUMNAS:
                 if col_cupo in presentes and col_cupo in franjas_por_clave:
                     cant, _ = _parsear_entero_cupo(cupos_raw.get(col_cupo))
-                    cupos_presentes[franjas_por_clave[col_cupo]] = int(cant or 0)
+                    if cant is not None:
+                        cupos_presentes[franjas_por_clave[col_cupo]] = cant
 
             # Fechas especiales presentes (S-02, S-03)
             tiene_col_fechas = "fechas_especiales" in presentes
@@ -655,7 +714,7 @@ class LectorConvenios:
                         if not dominio.es_dia_habil(f_dia, festivos_activos):
                             fechas_nuevas.add((f_dia, franja_alm_id))
 
-            existente = repositorio.obtener_convenio_medico_mes(db, medico.id, mes)
+            existente = repositorio.bloquear_convenio_medico_mes(db, medico.id, mes)
             if existente is None:
                 convenio = Convenio(
                     medico_id=medico.id,
@@ -834,45 +893,64 @@ class LectorConvenios:
                 else:
                     sin_cambios += 1
 
-        # Si es el último lote de una carga en modo `reemplazar`, terminar convenios ausentes.
+        # Si es el último lote de una carga en modo `reemplazar`, reconstruir desde BD todos
+        # los médicos de la carga (sin estado en RAM) y terminar convenios vigentes ausentes.
         quedan_mas = bool(
             filas
             and cargas_servicio.listar_filas_validas(
                 db, carga.carga_id, despues_de_id=filas[-1].id, limite=1
             )
         )
-        if not quedan_mas:
-            vistos_totales = _medicos_vistos_por_carga.pop(carga.carga_id, set())
-            if modo == "reemplazar":
-                ausentes = repositorio.listar_convenios_vigentes_mes(
-                    db, mes, excluir_medicos=vistos_totales, bloquear=True
+        if not quedan_mas and modo == "reemplazar":
+            vistos_totales = _reconstruir_medicos_de_carga(db, carga.carga_id)
+            ausentes = repositorio.listar_convenios_vigentes_mes(
+                db, mes, excluir_medicos=vistos_totales, bloquear=True
+            )
+            for conv in ausentes:
+                conv.estado = "terminado"
+                db.add(
+                    CambioConvenio(
+                        convenio_id=conv.id,
+                        en=ahora,
+                        cambio="terminado",
+                        antes={"estado": "vigente"},
+                        despues={"estado": "terminado"},
+                        origen="excel",
+                        fila_carga_id=None,
+                        usuario_id=carga.cargada_por,
+                        motivo="No incluido en archivo de convenios (modo reemplazar)",
+                    )
                 )
-                for conv in ausentes:
-                    conv.estado = "terminado"
-                    db.add(
-                        CambioConvenio(
-                            convenio_id=conv.id,
-                            en=ahora,
-                            cambio="terminado",
-                            antes={"estado": "vigente"},
-                            despues={"estado": "terminado"},
-                            origen="excel",
-                            fila_carga_id=None,
-                            usuario_id=carga.cargada_por,
-                            motivo="No incluido en archivo de convenios (modo reemplazar)",
-                        )
-                    )
-                    eventos.publicar(
-                        db,
-                        eventos.Evento.CONVENIO_ACTUALIZADO,
-                        {
-                            "convenio_id": conv.id,
-                            "medico_id": conv.medico_id,
-                            "mes": dominio.formatear_mes(mes),
-                            "fecha": mes.isoformat(),
-                        },
-                    )
-                    terminados += 1
+                eventos.publicar(
+                    db,
+                    eventos.Evento.CONVENIO_ACTUALIZADO,
+                    {
+                        "convenio_id": conv.id,
+                        "medico_id": conv.medico_id,
+                        "mes": dominio.formatear_mes(mes),
+                        "fecha": mes.isoformat(),
+                    },
+                )
+                terminados += 1
+
+        if creados or modificados or terminados:
+            actor = SimpleNamespace(id=carga.cargada_por, rol="docencia", ip="")
+            bitacora.registrar(
+                db,
+                actor,
+                "aplicar_carga",
+                tabla="convenio",
+                registro_id=carga.carga_id,
+                antes=None,
+                despues={
+                    "mes": dominio.formatear_mes(mes),
+                    "modo": modo,
+                    "creados": creados,
+                    "modificados": modificados,
+                    "sin_cambios": sin_cambios,
+                    "terminados": terminados,
+                },
+            )
 
         db.flush()
         return ResultadoAplicacion(

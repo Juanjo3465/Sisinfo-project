@@ -16,7 +16,8 @@ from sgda.core.tiempo import ahora_utc
 from sgda.main import crear_app
 from sgda.modulos.acceso.modelos import Sesion, Usuario
 from sgda.modulos.convenios import servicio as convenios_servicio
-from sgda.modulos.convenios.modelos import Convenio, Festivo, ServicioMedico
+from sgda.modulos.convenios.modelos import Convenio, CupoComida, Festivo, Medico, ServicioMedico
+from sgda.modulos.parametros.modelos import Franja
 from sgda.semillas import Contexto, aplicar
 
 
@@ -86,6 +87,20 @@ def test_s07_semillas_convenios_idempotentes_y_festivos_2026_2027(
         assert len(convenios_dic) == 5
         assert any(c.estado == "terminado" for c in convenios_dic)
         assert any(c.tipo_menu == "vegetariano" for c in convenios_dic)
+
+        # Verificar cupos de Comida/Cena en cupo_comida (alias P2 "Comida" ↔ "cena")
+        med_0010 = db.scalar(select(Medico).where(Medico.documento == "0010987654"))
+        assert med_0010 is not None
+        conv_0010 = next(c for c in convenios_dic if c.medico_id == med_0010.id)
+        cupos_0010 = db.execute(
+            select(Franja.nombre, CupoComida.cantidad)
+            .join(Franja, Franja.id == CupoComida.franja_id)
+            .where(CupoComida.convenio_id == conv_0010.id)
+        ).all()
+        cupos_por_nombre = {nombre.lower(): cantidad for nombre, cantidad in cupos_0010}
+        assert cupos_por_nombre.get("comida") == 10
+        assert cupos_por_nombre.get("desayuno") == 20
+        assert cupos_por_nombre.get("almuerzo") == 20
 
     # Verificar vía HTTP GET /festivos?anio=2026
     app = crear_app()
