@@ -22,7 +22,7 @@ Construir el módulo `convenios` (nivel 3) del backend (consultas, escrituras po
 | T0 | Orientación, lectura de contratos B2/P2, definición de D1–D4 y creación de rama `paquete/p6` | Implementado |
 | T1 | Columna `festivo.activo` + migración `e5f8c4d6a032`, `convenios/dominio.py` (`test_s01`, `test_s02`, `test_s04`), `repositorio.py`, `esquemas.py`, `servicio.py` (con gancho D1), `api.py` (`GET /convenios`, `GET /convenios/{id}`, `GET /convenios/cambios`, `GET /servicios-medicos`, `GET /festivos`) y pruebas contra MySQL 8 + `EXPLAIN` | Implementado |
 | T2 | Escrituras por formulario (`POST/PATCH /convenios`, `POST /convenios/{id}/terminar`) y calendario de festivos (`POST /festivos`, `POST /festivos/{fecha}/deshabilitar`), excepción pivote `fecha_especial` en `post-migracion-permisos.sql`, bitácora y evento `convenio_actualizado` sin PII | Implementado |
-| T3 | Lector de los dos Excel de Docencia (`convenios/lector.py`) registrado en B2 | Pendiente |
+| T3 | Lector de los dos Excel de Docencia (`convenios/lector.py`) registrado en B2 (`tipo = "convenios"`): filas 1–3 combinadas, encabezados normalizados, documento como texto, fechas especiales por número de día (`test_s02`, `test_s03`), modo `novedades` (`test_s05`) y modo `reemplazar` | Implementado |
 | T4 | Servicios públicos para P7, resumen Inicio Docencia y semillas (`sgda/semillas/convenios.py`) | Pendiente |
 | T5 | Frontend: `ListaConvenios` compartida (Docencia/Hotelería) y `DetalleEditarConvenioPage` | Pendiente |
 | T6 | Frontend: `CargarExcelConveniosPage`, `CalendarioFestivosPage`, `HistorialConveniosPage` y rutas | Pendiente |
@@ -31,8 +31,9 @@ Construir el módulo `convenios` (nivel 3) del backend (consultas, escrituras po
 
 - **T1:** 37 pruebas en verde contra MySQL 8 (`test_dominio.py`, `test_consultas_t1.py` con `EXPLAIN` de `mes_estado`, `fecha` y `convenio_en`, `test_esquema_convenios.py`, `test_migracion.py` incluyendo `alembic upgrade head` y `alembic check`, y `test_main.py`).
 - **T2:** 16 pruebas en verde contra MySQL 8 (`test_escrituras_t2.py`: permisos 403, idempotencia 400/reintento, `409 ya_existe`, `409 cambio_concurrente`, `409 periodo_aprobado` en convenios y festivos, deshabilitar/reactivar festivo sin `DELETE`, `evento_pendiente` sin PII; más `test_main.py`).
+- **T3:** 15 pruebas en verde contra MySQL 8 (`test_lector_t3.py`: registro en `cargas.servicio`, archivos `.xlsx` sintéticos «Listado del mes» y «Novedad del mes», `test_s02`, `test_s03`, `test_s05`, modo `reemplazar` con `a_terminar` y terminación de ausentes, documento preservando ceros; más `test_main.py`).
 - **Linters:** `ruff check`, `ruff format --check`, `gitleaks`, `lint-imports` (14 contratos KEPT, 0 rotos) y `alembic heads` (1 cabeza: `e5f8c4d6a032`) en verde.
 
 ## Siguiente acción recomendada
 
-Iniciar **T3 · Lector de los dos Excel de Docencia (`convenios/lector.py`)** desde rama `p6/t3-lector-excel` sacada de `paquete/p6`.
+Iniciar **T4 · Servicios internos para P7, resumen de Inicio Docencia y semillas** desde rama `p6/t4-servicios-semillas` sacada de `paquete/p6`.

@@ -267,3 +267,16 @@ def reemplazar_fechas_especiales(
         )
     for fecha, franja_id in sorted(nuevas - existentes):
         db.add(FechaEspecial(convenio_id=convenio_id, fecha=fecha, franja_id=franja_id))
+
+
+def listar_convenios_vigentes_mes(
+    db: Session, mes: date, *, excluir_medicos: set[int] | None = None, bloquear: bool = False
+) -> list[Convenio]:
+    """Convenios vigentes de un mes, opcionalmente excluyendo un conjunto de médicos
+    (usado por `LectorConvenios` en modo `reemplazar`)."""
+    consulta = select(Convenio).where(Convenio.mes == mes, Convenio.estado == "vigente")
+    if excluir_medicos:
+        consulta = consulta.where(Convenio.medico_id.not_in(excluir_medicos))
+    if bloquear:
+        consulta = consulta.with_for_update()
+    return list(db.scalars(consulta.order_by(Convenio.id.asc())).all())
