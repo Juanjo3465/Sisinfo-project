@@ -22,6 +22,8 @@ from sgda.modulos.inicio.api import router as router_inicio
 @pytest.fixture
 def app_panel_admin(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
+    resumen_previo = {k: list(v) for k, v in inicio_servicio._proveedores_resumen.items()}
+    avisos_previos = {k: list(v) for k, v in inicio_servicio._proveedores_avisos.items()}
     inicio_servicio.limpiar_registros()
     from sgda.modulos.acceso import resumen
 
@@ -156,6 +158,12 @@ def app_panel_admin(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
         yield app
     finally:
         inicio_servicio.limpiar_registros()
+        for rol, fns in resumen_previo.items():
+            for fn in fns:
+                inicio_servicio.registrar_resumen(rol, fn)
+        for rol, fns in avisos_previos.items():
+            for fn in fns:
+                inicio_servicio.registrar_avisos(rol, fn)
 
 
 def test_panel_admin_ti_devuelve_bloques(app_panel_admin):

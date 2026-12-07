@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.seguridad import usuario_actual
+from sgda.modulos.inicio import servicio as inicio_servicio
 from sgda.modulos.inicio.api import router
 from sgda.modulos.inicio.servicio import (
     limpiar_registros,
@@ -22,9 +23,19 @@ from sgda.modulos.inicio.servicio import (
 
 @pytest.fixture(autouse=True)
 def _limpiar():
+    resumen_previo = {k: list(v) for k, v in inicio_servicio._proveedores_resumen.items()}
+    avisos_previos = {k: list(v) for k, v in inicio_servicio._proveedores_avisos.items()}
     limpiar_registros()
-    yield
-    limpiar_registros()
+    try:
+        yield
+    finally:
+        limpiar_registros()
+        for rol, fns in resumen_previo.items():
+            for fn in fns:
+                registrar_resumen(rol, fn)
+        for rol, fns in avisos_previos.items():
+            for fn in fns:
+                registrar_avisos(rol, fn)
 
 
 def _crear_cliente(rol_base: str | None, rol: str | None = None) -> TestClient:

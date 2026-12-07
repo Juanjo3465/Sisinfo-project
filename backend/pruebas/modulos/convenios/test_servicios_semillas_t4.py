@@ -158,6 +158,10 @@ def test_contrato_publico_p7_y_panel_docencia_cmendez(
         assert convenios_servicio.es_dia_habil(db, date(2026, 12, 9)) is True  # miércoles hábil
 
     # GET /panel como cmendez devuelve el resumen de Docencia sin datos personales
+    from sgda.modulos.convenios.resumen import resumen_docencia
+    from sgda.modulos.inicio import servicio as inicio_servicio
+
+    inicio_servicio.registrar_resumen("docencia", resumen_docencia)
     app = crear_app()
 
     def _sesion():

@@ -34,13 +34,15 @@ _proveedores_avisos: dict[str, list[ProveedorAvisos]] = defaultdict(list)
 
 
 def registrar_resumen(rol_base: str, funcion: ProveedorResumen) -> None:
-    """Registra un proveedor de bloques de resumen para un rol base."""
-    _proveedores_resumen[rol_base].append(funcion)
+    """Registra un proveedor de bloques de resumen para un rol base (idempotente)."""
+    if funcion not in _proveedores_resumen[rol_base]:
+        _proveedores_resumen[rol_base].append(funcion)
 
 
 def registrar_avisos(rol_base: str, funcion: ProveedorAvisos) -> None:
-    """Registra un proveedor de avisos periódicos para un rol base."""
-    _proveedores_avisos[rol_base].append(funcion)
+    """Registra un proveedor de avisos periódicos para un rol base (idempotente)."""
+    if funcion not in _proveedores_avisos[rol_base]:
+        _proveedores_avisos[rol_base].append(funcion)
 
 
 def limpiar_registros() -> None:
