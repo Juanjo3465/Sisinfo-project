@@ -9,6 +9,7 @@ import {
   HistorialCargasPage,
   RevisarCargaPage,
 } from '../features/cargas/index.js';
+import { ConveniosMesPage, MedicosConveniosPage } from '../features/convenios/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -22,4 +23,7 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/historiales/cargas': HistorialCargasPage,
   '/docencia/cargas/:id': RevisarCargaPage,
   '/docencia/historiales/cargas': HistorialCargasPage,
+  // P6 · convenios de médicos (T5)
+  '/docencia/convenios': ConveniosMesPage,
+  '/hoteleria/medicos/convenios': MedicosConveniosPage,
 };

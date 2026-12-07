@@ -23,6 +23,7 @@ import {
   ParametrosPage,
   ReglasFranjasPage,
 } from '../features/parametros/index.js';
+import { DetalleEditarConvenioPage } from '../features/convenios/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -380,6 +381,61 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                   alSalir={alSalir}
                   tema={tema}
                   alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          {/* P6 · Convenios de médicos (detalle y nuevo) */}
+          <Route
+            path="/docencia/convenios/nuevo"
+            element={
+              <ConPermiso
+                codigo="convenios.editar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <DetalleEditarConvenioPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                  esNuevo
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/docencia/convenios/:id"
+            element={
+              rolBase === 'docencia' ? (
+                <DetalleEditarConvenioPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/hoteleria/medicos/convenios/:id"
+            element={
+              rolBase === 'hoteleria' ? (
+                <DetalleEditarConvenioPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                  soloLectura
                 />
               ) : (
                 <SinPermiso rutaInicio={rutaInicio} />
