@@ -7,7 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from sgda.core.paginacion import FiltrosBase, RangoFechas
+from sgda.core.paginacion import (
+    TAMANO_MAXIMO,
+    TAMANO_POR_DEFECTO,
+    FiltrosBase,
+    RangoFechas,
+)
 
 EstadoConvenioLiteral = Literal["dentro", "sin_convenio", "sobre_limite", "fuera_de_fecha"]
 OrigenComidaLiteral = Literal["sistema", "contingencia"]
@@ -35,10 +40,16 @@ class FiltrosComidas(FiltrosBase, RangoFechas):
     liquidable: bool | None = None
 
 
-class FiltrosComidasMedico(FiltrosBase, RangoFechas):
-    """Filtros de `GET /medicos/{id}/comidas` [API 11]."""
+class FiltrosComidasMedico(RangoFechas):
+    """Filtros de `GET /medicos/{id}/comidas` [API 11] (sin `q`: ya filtra por médico)."""
 
+    pagina: int = Field(default=1, ge=1)
+    tamano: int = Field(default=TAMANO_POR_DEFECTO, ge=1, le=TAMANO_MAXIMO)
     origen: OrigenComidaLiteral | None = None
+
+    @property
+    def desplazamiento(self) -> int:
+        return (self.pagina - 1) * self.tamano
 
 
 class FiltrosMarcaciones(FiltrosBase, RangoFechas):

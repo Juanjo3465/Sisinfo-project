@@ -63,6 +63,7 @@ class ComidaMedico(Base):
             name="estado_convenio_valido",
         ),
         UniqueConstraint("medico_id", "fecha", "franja_id", name="medico_fecha_franja"),
+        UniqueConstraint("marcacion_id", name="uq_comida_medico_marcacion"),
         Index("fecha_franja", "fecha", "franja_id"),
         Index("medico_fecha", "medico_id", "fecha"),
     )

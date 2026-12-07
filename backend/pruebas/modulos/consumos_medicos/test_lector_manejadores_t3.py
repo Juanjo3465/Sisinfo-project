@@ -6,15 +6,23 @@ lector del biométrico (`consumos_medicos/lector.py`, S-17) y manejador
 from __future__ import annotations
 
 import io
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 
 import openpyxl
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from sgda.core.db import sesion_bd
+from sgda.core.errores import registrar_manejadores_error
 from sgda.core.modelos import EventoPendiente
+from sgda.modulos.archivos import almacenamiento as archivos_almacenamiento
 from sgda.modulos.cargas import servicio as cargas_servicio
+from sgda.modulos.cargas import trabajos as cargas_trabajos
+from sgda.modulos.cargas.api import router as router_cargas
 from sgda.modulos.cargas.modelos import Carga, FilaCarga
-from sgda.modulos.cargas.servicio import ContextoCarga, FilaParaAplicar
+from sgda.modulos.cargas.servicio import ArchivoIlegible, ContextoCarga, FilaParaAplicar
 from sgda.modulos.consumos_medicos import lector as _lector_mod  # noqa: F401
 from sgda.modulos.consumos_medicos import manejadores
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico, Marcacion
@@ -443,3 +451,269 @@ def test_cl05_manejador_convenio_actualizado_idempotente_y_respeta_aprobados(
         assert db.get(ComidaMedico, id2).estado_convenio == "dentro"
         assert db.get(ComidaMedico, id3).estado_convenio == "sobre_limite"
         assert len(db.scalars(select(EventoPendiente)).all()) == evs_antes
+
+
+# --- Endurecimiento T3: CSV, Fecha+Hora, AM/PM, .xls, periodo None, mezcla y E2E B2 ---
+
+
+def test_s17_csv_delimitadores_fecha_hora_separadas_am_pm_y_rechazo_xls():
+    lector = cargas_servicio.obtener_lector("biometrico")
+
+    # 1) CSV con punto y coma, columnas separadas Fecha + Hora (12h AM/PM español) y Nombre
+    csv_semi = io.BytesIO(
+        (
+            "Documento;Fecha;Hora;Nombre\n"
+            "0010987654;07/12/2026;12:30 p. m.;CARLOS ALBERTO GÓMEZ\n"
+            "1020304050;2026-12-07;08:15 AM;LAURA PATRICIA DÍAZ\n"
+        ).encode("utf-8-sig")
+    )
+    filas_semi = list(lector.leer(csv_semi, "csv").filas)
+    assert len(filas_semi) == 2
+    assert filas_semi[0].datos["documento"] == "0010987654"
+    assert filas_semi[0].datos["fecha_hora"] == "2026-12-07T12:30:00"
+    assert filas_semi[0].datos["nombre"] == "CARLOS ALBERTO GÓMEZ"
+    assert filas_semi[1].datos["fecha_hora"] == "2026-12-07T08:15:00"
+
+    # 2) CSV con coma y timestamp ISO con zona UTC (17:30Z == 12:30 Bogotá)
+    csv_coma = io.BytesIO(b"Documento,Fecha y hora\n0010987654,2026-12-07T17:30:00Z\n")
+    filas_coma = list(lector.leer(csv_coma, "csv").filas)
+    assert filas_coma[0].datos["fecha_hora"] == "2026-12-07T12:30:00"
+
+    # 3) Rechazo explícito de .xls antiguo
+    with pytest.raises(ArchivoIlegible, match=r"\.xls"):
+        lector.leer(io.BytesIO(b"contenido-xls"), "xls")
+
+    # 4) _parsear_fecha_hora_local con datetime aware en UTC
+    dt_local = _lector_mod._parsear_fecha_hora_local(datetime(2026, 12, 7, 17, 45, tzinfo=UTC))
+    assert dt_local == datetime(2026, 12, 7, 12, 45)
+
+
+def test_s17_periodo_none_mezcla_periodos_correccion_hora_y_revalidacion_aplicar(
+    app_consumos_medicos,
+):
+    _, ids, fabrica = app_consumos_medicos
+    franjas = ids["franjas"]
+    lector = cargas_servicio.obtener_lector("biometrico")
+
+    with fabrica() as db:
+        # Segundo periodo (enero 2027) para probar mezcla de periodos
+        p_ene = Periodo(
+            contrato_id=ids["contrato_id"],
+            nombre="Enero 2027",
+            tipo="mensual",
+            desde=date(2027, 1, 1),
+            hasta=date(2027, 1, 31),
+            estado="abierto",
+            version=1,
+        )
+        db.add(p_ene)
+        db.flush()
+
+        # Crear carga real en BD y guardar 1ra fila en dic 2026
+        carga = Carga(
+            tipo="biometrico",
+            estado="validando",
+            cargada_por=ids["hoteleria"],
+            cargada_en=datetime(2026, 12, 10, 12, 0, 0),
+            periodo_id=None,
+            tardia=False,
+            filas_leidas=3,
+            filas_validas=0,
+            filas_con_error=0,
+            filas_novedad=0,
+        )
+        db.add(carga)
+        db.flush()
+
+        ctx = ContextoCarga(
+            carga_id=carga.id,
+            tipo="biometrico",
+            subtipo=None,
+            cargada_por=ids["hoteleria"],
+            periodo_id=None,
+            tardia=False,
+        )
+
+        # Fila 1: fecha válida en dic 2026 → válida; la guardamos en BD como hace B2
+        f1 = _lector_mod.FilaLeida(
+            numero_fila=2,
+            datos={"documento": "0010987654", "fecha_hora": "2026-12-07T11:45:00"},
+        )
+        r1 = lector.validar(db, ctx, f1)
+        assert r1.estado_fila == "valida"
+        fc1 = FilaCarga(
+            carga_id=carga.id,
+            numero_fila=2,
+            datos_originales=dict(f1.datos),
+            estado="valida",
+            medico_id=r1.vinculos["medico_id"],
+            fecha=r1.vinculos["fecha"],
+            franja_id=None,
+            resultado="nuevo",
+        )
+        db.add(fc1)
+        db.flush()
+
+        # Fila 2: fecha sin periodo (2026-11-15) → fuera_del_periodo
+        f_sin_p = _lector_mod.FilaLeida(
+            numero_fila=3,
+            datos={"documento": "0010987654", "fecha_hora": "2026-11-15T12:30:00"},
+        )
+        r_sin_p = lector.validar(db, ctx, f_sin_p)
+        assert r_sin_p.estado_fila == "con_error"
+        assert r_sin_p.observaciones[0].tipo == "fuera_del_periodo"
+
+        # Fila 3: fecha en ene 2027 (mezcla con dic 2026 ya en BD) → fuera_del_periodo
+        f_mezcla = _lector_mod.FilaLeida(
+            numero_fila=4,
+            datos={"documento": "0010987654", "fecha_hora": "2027-01-05T12:30:00"},
+        )
+        r_mezcla = lector.validar(db, ctx, f_mezcla)
+        assert r_mezcla.estado_fila == "con_error"
+        assert r_mezcla.observaciones[0].tipo == "fuera_del_periodo"
+
+        # Aplicar fila 1 con corrección de `hora` (de 11:45 fuera de franja a 12:30 Almuerzo)
+        fila_corr = FilaParaAplicar(
+            id=fc1.id,
+            numero_fila=2,
+            datos={"documento": "0010987654", "fecha": "2026-12-07", "hora": "11:45:00"},
+            vinculos={"medico_id": r1.vinculos["medico_id"], "fecha": date(2026, 12, 7)},
+            resultado="nuevo",
+            correcciones={"hora": "12:30:00"},
+        )
+        res_corr = lector.aplicar(db, ctx, [fila_corr])
+        assert res_corr.filas_aplicadas == 1
+        marc_creada = db.scalar(select(Marcacion).where(Marcacion.fila_carga_id == fc1.id))
+        assert marc_creada is not None
+        assert marc_creada.franja_id == franjas["Almuerzo"]
+
+        # Revalidación en `aplicar`: si el periodo pasa a `cerrando`, omite la fila
+        periodo_dic = db.get(Periodo, ids["periodo_dic_id"])
+        assert periodo_dic is not None
+        periodo_dic.estado = "cerrando"
+        db.flush()
+
+        fila_cerrando = FilaParaAplicar(
+            id=fc1.id,
+            numero_fila=5,
+            datos={"documento": "0010987654", "fecha_hora": "2026-12-09T12:30:00"},
+            vinculos={
+                "medico_id": r1.vinculos["medico_id"],
+                "fecha": date(2026, 12, 9),
+                "franja_id": franjas["Almuerzo"],
+            },
+            resultado="nuevo",
+        )
+        res_cerr = lector.aplicar(db, ctx, [fila_cerrando])
+        assert res_cerr.filas_aplicadas == 0
+        assert res_cerr.filas_omitidas == 1
+        db.commit()
+
+
+def test_s17_e2e_post_cargas_biometrico_b2(app_consumos_medicos, sesion_de_p7, monkeypatch):
+    """Flujo E2E completo sobre B2 (`POST /api/v1/cargas` con `tipo=biometrico`, trabajo
+    `validar_carga` y trabajo `aplicar_carga`) usando un almacén S3 en memoria."""
+    _, ids, fabrica = app_consumos_medicos
+    franjas = ids["franjas"]
+    menus = ids["menus"]
+    m1 = ids["medicos"]["m1"]
+
+    almacen_mem: dict[str, bytes] = {}
+
+    class _AlmacenMemoria:
+        def comprobar_bucket(self) -> bool:
+            return True
+
+        def subir_objeto(
+            self, sha256_hex: str, flujo: io.BytesIO, tamano: int, content_type: str
+        ) -> None:
+            almacen_mem[sha256_hex] = flujo.read()
+
+        def descargar_a(self, sha256_hex: str, destino: io.BytesIO) -> None:
+            destino.write(almacen_mem[sha256_hex])
+
+        def iterar_objeto(self, sha256_hex: str, tamano_bloque: int = 64 * 1024):
+            yield almacen_mem[sha256_hex]
+
+        def eliminar_objeto(self, sha256_hex: str) -> None:
+            almacen_mem.pop(sha256_hex, None)
+
+    monkeypatch.setattr(archivos_almacenamiento, "_almacen", _AlmacenMemoria())
+    monkeypatch.setattr("sgda.core.trabajos.FabricaSesion", fabrica)
+
+    with fabrica() as db:
+        comida = ComidaMedico(
+            medico_id=m1,
+            fecha=date(2026, 12, 7),
+            franja_id=franjas["Almuerzo"],
+            menu_dieta_id=menus["AM"],
+            menu_de_convenio=True,
+            origen="sistema",
+            convenio_id=ids["convenios"]["c1"],
+            estado_convenio="dentro",
+            marcacion_id=None,
+            registrada_por=ids["hoteleria"],
+            registrada_en=datetime(2026, 12, 7, 17, 0, 0),
+            version=1,
+        )
+        db.add(comida)
+        db.flush()
+        comida_id = comida.id
+        db.commit()
+
+    app_b2 = FastAPI()
+    registrar_manejadores_error(app_b2)
+    app_b2.include_router(router_cargas, prefix="/api/v1")
+
+    def _sesion():
+        with fabrica() as db:
+            yield db
+
+    app_b2.dependency_overrides[sesion_bd] = _sesion
+
+    excel = _construir_excel_biometrico([["0010987654", "2026-12-07 12:30:00", "CARLOS"]])
+    with TestClient(app_b2) as cliente:
+        headers = sesion_de_p7(cliente, ids["hoteleria"])
+        r_post = cliente.post(
+            "/api/v1/cargas",
+            data={"tipo": "biometrico"},
+            files={
+                "archivo": (
+                    "biometrico_dic.xlsx",
+                    excel.getvalue(),
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+            headers={**headers, "Idempotency-Key": "e2e-bio-0001"},
+        )
+        assert r_post.status_code == 202, r_post.text
+        carga_id = int(r_post.json()["recurso"].rsplit("/", 1)[-1])
+
+    # Ejecutar trabajos B2 (validar y aplicar) vía el ciclo real de core.trabajos
+    from sgda.core import trabajos as core_trabajos
+
+    assert cargas_trabajos is not None  # asegura registro de manejadores B2
+    assert core_trabajos.procesar_uno("worker-test") is True
+
+    with fabrica() as db:
+        carga = db.get(Carga, carga_id)
+        assert carga is not None
+        assert carga.estado == "lista"
+
+    with TestClient(app_b2) as cliente:
+        headers = sesion_de_p7(cliente, ids["hoteleria"])
+        r_apl = cliente.post(
+            f"/api/v1/cargas/{carga_id}/aplicar",
+            headers={**headers, "Idempotency-Key": "e2e-bio-0002"},
+        )
+        assert r_apl.status_code == 202, r_apl.text
+
+    assert core_trabajos.procesar_uno("worker-test") is True
+
+    with fabrica() as db:
+        carga_fin = db.get(Carga, carga_id)
+        assert carga_fin is not None
+        assert carga_fin.estado == "incluida"
+        comida_act = db.get(ComidaMedico, comida_id)
+        assert comida_act is not None
+        assert comida_act.liquidable is True

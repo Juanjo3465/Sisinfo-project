@@ -37,6 +37,7 @@ from sgda.modulos.parametros.modelos import (
 _PERMISOS = (
     ("comidas_medicos.registrar", False),
     ("cargas.biometrico", False),
+    ("cargas.consultar", False),
     ("convenios.cargar", False),
 )
 
@@ -102,6 +103,10 @@ def app_consumos_medicos(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
                 RolPermiso(
                     rol_id=r_hot.id,
                     permiso_id=permisos_por_codigo["cargas.biometrico"].id,
+                ),
+                RolPermiso(
+                    rol_id=r_hot.id,
+                    permiso_id=permisos_por_codigo["cargas.consultar"].id,
                 ),
                 RolPermiso(
                     rol_id=r_doc.id,
