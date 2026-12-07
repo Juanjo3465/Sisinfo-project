@@ -25,3 +25,32 @@
   gap: var(--espacio-8);
   margin-block-end: var(--espacio-24);
 }
+
+.lista {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.fila {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-12);
+  padding-block: var(--espacio-12);
+  border-block-end: var(--borde-1) solid var(--borde-control);
+}
+
+.fila > * {
+  min-inline-size: 0;
+}
+
+.tablero {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+  gap: var(--espacio-12);
+  margin-block: var(--espacio-16);
+}

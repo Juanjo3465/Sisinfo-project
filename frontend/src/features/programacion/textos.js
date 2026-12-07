@@ -47,3 +47,35 @@ export function filaDieta(dieta, { conFecha = false } = {}) {
     estado: ESTADOS_DIETA[dieta.estado] ?? dieta.estado,
   };
 }
+
+export const RUTAS_DETALLE = {
+  nutricion: '/nutricion/dietas',
+  enfermeria: '/enfermeria/dietas',
+  hoteleria: '/hoteleria/dietas',
+};
+
+export const RUTAS_FICHA = {
+  nutricion: '/nutricion/pacientes',
+  enfermeria: '/enfermeria/pacientes',
+};
+
+export function rutaDetalleDe(rolBase) {
+  const base = RUTAS_DETALLE[rolBase];
+  return base ? (id) => `${base}/${id}` : undefined;
+}
+
+export const ESTADOS_TABLERO = {
+  sin_listas: { texto: 'Sin listas', tono: 'Neutro' },
+  por_corregir: { texto: 'Por corregir', tono: 'Atencion' },
+  lista_para_publicar: { texto: 'Lista para publicar', tono: 'Atencion' },
+  publicada: { texto: 'Publicada', tono: 'Exito' },
+  definitiva: { texto: 'Definitiva', tono: 'Exito' },
+  corte_pasado: { texto: 'Corte pasado sin publicar', tono: 'Error' },
+};
+
+export const TIPOS_EQUIVALENCIA = {
+  dieta: 'Dieta',
+  derivacion: 'Derivación',
+  adicional: 'Adicional',
+  franja: 'Franja',
+};

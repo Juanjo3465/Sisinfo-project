@@ -1,4 +1,4 @@
-import { Tabla } from '../../components/ui/index.js';
+import { AccionEnLinea, Tabla } from '../../components/ui/index.js';
 import { filaDieta } from './textos.js';
 
 export function TablaDietas({
@@ -7,6 +7,7 @@ export function TablaDietas({
   verSalud = true,
   paginacion,
   alCambiarPagina,
+  rutaDetalle,
 }) {
   const columnas = [
     ...(conFecha ? [{ clave: 'fecha', titulo: 'Fecha' }] : []),
@@ -24,6 +25,21 @@ export function TablaDietas({
       : []),
     { clave: 'cambio', titulo: 'Cambio' },
     { clave: 'estado', titulo: 'Estado' },
+    ...(rutaDetalle
+      ? [
+          {
+            clave: 'detalle',
+            titulo: 'Detalle',
+            render: (fila) => (
+              <AccionEnLinea
+                texto="Ver detalle"
+                a={rutaDetalle(fila.id)}
+                nombreAccesible={`Ver detalle de ${fila.paciente}`}
+              />
+            ),
+          },
+        ]
+      : []),
   ];
   return (
     <Tabla
@@ -35,6 +51,7 @@ export function TablaDietas({
         titulo: `${fila.cama} · ${fila.paciente}`,
         detalle: [fila.dieta, fila.adicionales, fila.prioridad].filter(Boolean).join(' · '),
         valor: fila.estado,
+        a: rutaDetalle ? rutaDetalle(fila.id) : undefined,
       })}
     />
   );

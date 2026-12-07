@@ -5,9 +5,10 @@ import { hoyLocal, useProgramacionDelDia } from './api.js';
 import { FiltroFechaFranja } from './FiltroFechaFranja.jsx';
 import { PantallaProgramacion } from './PantallaProgramacion.jsx';
 import { TablaDietas } from './TablaDietas.jsx';
+import { rutaDetalleDe } from './textos.js';
 import estilos from './Programacion.module.css';
 
-export function ListaDelDia({ consulta }) {
+export function ListaDelDia({ consulta, rolBase }) {
   const estado = useEstadoDeConsulta(consulta, {
     tituloVacio: 'Sin programación',
     detalleVacio: 'Todavía no hay una versión publicada para esta franja.',
@@ -40,7 +41,11 @@ export function ListaDelDia({ consulta }) {
             <h2 className="texto-subtitulo">
               Piso {servicio.piso} · {seccion.codigo} {seccion.nombre}
             </h2>
-            <TablaDietas dietas={seccion.dietas} verSalud={verSalud} />
+            <TablaDietas
+              dietas={seccion.dietas}
+              verSalud={verSalud}
+              rutaDetalle={rutaDetalleDe(rolBase)}
+            />
           </section>
         ))
       )}
@@ -52,11 +57,13 @@ export function DietasDelDiaPage({ propsPantalla }) {
   const [filtro, setFiltro] = useState({ fecha: hoyLocal(), franjaId: '' });
   const [prioritarias, setPrioritarias] = useState(false);
   const [conCambios, setConCambios] = useState(false);
+  const [conExtras, setConExtras] = useState(false);
   const consulta = useProgramacionDelDia({
     fecha: filtro.fecha,
     franja_id: filtro.franjaId,
     prioritaria: prioritarias ? true : undefined,
     con_cambios: conCambios ? true : undefined,
+    con_extras: conExtras ? true : undefined,
   });
   return (
     <PantallaProgramacion propsPantalla={propsPantalla} titulo={propsPantalla.titulo}>
@@ -72,9 +79,14 @@ export function DietasDelDiaPage({ propsPantalla }) {
           seleccionado={conCambios}
           alHacerClic={() => setConCambios(!conCambios)}
         />
+        <Chip
+          texto="Solo con extras"
+          seleccionado={conExtras}
+          alHacerClic={() => setConExtras(!conExtras)}
+        />
       </GrupoChipsFiltro>
       {filtro.franjaId ? (
-        <ListaDelDia consulta={consulta} />
+        <ListaDelDia consulta={consulta} rolBase={propsPantalla.rolBase} />
       ) : (
         <Aviso titulo="Elige una franja" detalle="Escoge la fecha y la comida que quieres ver." />
       )}
