@@ -939,8 +939,9 @@ def obtener_convenio_mes(db: Session, medico_id: int, mes: date) -> dict | None:
 
 def es_dia_habil(db: Session, fecha: date) -> bool:
     """Verdadero si `fecha` es lunes a viernes y no es un festivo activo en BD [MD 10]."""
-    festivos_activos = repositorio.fechas_festivos_activos_anio(db, fecha.year)
-    return dominio.es_dia_habil(fecha, festivos_activos)
+    if fecha.weekday() >= 5:
+        return False
+    return not repositorio.es_festivo_activo(db, fecha)
 
 
 def buscar_medico_por_documento(db: Session, documento: str) -> dict | None:

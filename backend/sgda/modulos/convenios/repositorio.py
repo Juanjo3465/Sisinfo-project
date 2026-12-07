@@ -215,6 +215,12 @@ def fechas_festivos_activos_anio(db: Session, anio: int) -> set[date]:
     return set(filas)
 
 
+def es_festivo_activo(db: Session, fecha: date) -> bool:
+    """Consulta puntual por PK `festivo.fecha` sin cargar todo el año."""
+    activo = db.scalar(select(Festivo.activo).where(Festivo.fecha == fecha))
+    return bool(activo)
+
+
 # --- Lecturas con bloqueo y escrituras [guía P6 T2] -----------------------------
 
 
@@ -228,8 +234,24 @@ def obtener_convenio_medico_mes(db: Session, medico_id: int, mes: date) -> Conve
     ).first()
 
 
+def bloquear_convenio_medico_mes(db: Session, medico_id: int, mes: date) -> Convenio | None:
+    return db.scalars(
+        select(Convenio)
+        .where(Convenio.medico_id == medico_id, Convenio.mes == mes)
+        .with_for_update()
+    ).first()
+
+
 def obtener_medico_por_documento(db: Session, documento: str) -> Medico | None:
     return db.scalars(select(Medico).where(Medico.documento == documento)).first()
+
+
+def medicos_por_documentos(db: Session, documentos: Sequence[str]) -> dict[str, Medico]:
+    limpios = {d.strip() for d in documentos if d and d.strip()}
+    if not limpios:
+        return {}
+    filas = db.scalars(select(Medico).where(Medico.documento.in_(limpios))).all()
+    return {m.documento: m for m in filas}
 
 
 def obtener_servicio_medico(db: Session, servicio_id: int) -> ServicioMedico | None:
@@ -331,3 +353,15 @@ def ultimos_cambios_convenio(db: Session, limite: int = 5) -> list[CambioConveni
             .limit(limite)
         ).all()
     )
+
+
+def contar_cambios_convenio_mes(db: Session, mes: date) -> int:
+    """Conteo total de cambios registrados para convenios del mes indicado."""
+    from sqlalchemy import func
+
+    total = db.scalar(
+        select(func.count(CambioConvenio.id))
+        .join(Convenio, Convenio.id == CambioConvenio.convenio_id)
+        .where(Convenio.mes == mes)
+    )
+    return int(total or 0)

@@ -138,16 +138,25 @@ _CONVENIOS_DEMO: tuple[dict, ...] = (
 
 
 def _franjas_medicos(db: Session) -> dict[str, int]:
+    import calendar
+
     from sgda.modulos.convenios import dominio
 
-    franjas = parametros_servicio.obtener_franjas_del_dia(
-        db, MES_PROTOTIPO, incluir_inactivas=False
+    ultimo = date(
+        MES_PROTOTIPO.year,
+        MES_PROTOTIPO.month,
+        calendar.monthrange(MES_PROTOTIPO.year, MES_PROTOTIPO.month)[1],
     )
-    return {
-        dominio.normalizar_texto_sin_tildes(str(f["nombre"])): int(f["id"])
-        for f in franjas
-        if f.get("tipo") == "normal" and f.get("aplica_a") in ("medicos", "ambos")
-    }
+    franjas = parametros_servicio.obtener_franjas_activas_en_rango(
+        db, MES_PROTOTIPO, ultimo, aplica_a="medicos"
+    )
+    mapa = {dominio.normalizar_texto_sin_tildes(str(f["nombre"])): int(f["id"]) for f in franjas}
+    # Alias obligatorio: en P2 la franja de médicos se llama "Comida" y en convenios/Excel "Cena".
+    if "comida" in mapa and "cena" not in mapa:
+        mapa["cena"] = mapa["comida"]
+    elif "cena" in mapa and "comida" not in mapa:
+        mapa["comida"] = mapa["cena"]
+    return mapa
 
 
 def sembrar(ctx: Contexto) -> None:
