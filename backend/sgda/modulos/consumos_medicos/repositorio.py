@@ -195,3 +195,42 @@ def cambios_de_comida(db: Session, comida_id: int) -> list[CambioComida]:
             .order_by(CambioComida.en.desc(), CambioComida.id.desc())
         ).all()
     )
+
+
+def existe_marcacion(db: Session, medico_id: int, marcada_en) -> bool:
+    return (
+        db.scalar(
+            select(Marcacion.id).where(
+                Marcacion.medico_id == medico_id,
+                Marcacion.marcada_en == marcada_en,
+            )
+        )
+        is not None
+    )
+
+
+def obtener_comida_sin_marcacion(
+    db: Session, medico_id: int, fecha: date, franja_id: int
+) -> ComidaMedico | None:
+    """Comida de médico sin marcación enlazada para `(medico_id, fecha, franja_id)` [CL-02]."""
+    return db.scalar(
+        select(ComidaMedico)
+        .where(
+            ComidaMedico.medico_id == medico_id,
+            ComidaMedico.fecha == fecha,
+            ComidaMedico.franja_id == franja_id,
+            ComidaMedico.marcacion_id.is_(None),
+        )
+        .with_for_update()
+    )
+
+
+def medicos_con_comidas_en_rango(db: Session, desde: date, hasta: date) -> list[int]:
+    """IDs distintos de médicos con comidas registradas en `[desde, hasta]`, ordenados."""
+    filas = db.scalars(
+        select(ComidaMedico.medico_id)
+        .where(ComidaMedico.fecha >= desde, ComidaMedico.fecha <= hasta)
+        .distinct()
+        .order_by(ComidaMedico.medico_id.asc())
+    ).all()
+    return [int(mid) for mid in filas]
