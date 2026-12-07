@@ -9,6 +9,12 @@ import {
   HistorialCargasPage,
   RevisarCargaPage,
 } from '../features/cargas/index.js';
+import {
+  DietasDelDiaPage,
+  HistorialDietasPage,
+  HistorialVersionesPage,
+  ProgramacionPage,
+} from '../features/programacion/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -22,4 +28,10 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/historiales/cargas': HistorialCargasPage,
   '/docencia/cargas/:id': RevisarCargaPage,
   '/docencia/historiales/cargas': HistorialCargasPage,
+  '/nutricion/programacion': ProgramacionPage,
+  '/nutricion/historiales/dietas': HistorialDietasPage,
+  '/nutricion/historiales/versiones': HistorialVersionesPage,
+  '/enfermeria/dietas': DietasDelDiaPage,
+  '/enfermeria/historiales/dietas': HistorialDietasPage,
+  '/hoteleria/historiales/dietas': HistorialDietasPage,
 };
