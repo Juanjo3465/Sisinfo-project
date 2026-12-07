@@ -30,6 +30,7 @@ _PERMISOS = (
 def app_convenios(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
     monkeypatch.setattr("sgda.core.idempotencia.FabricaSesion", fabrica_sesion_pruebas)
+    monkeypatch.setattr("sgda.modulos.auditoria.servicio.FabricaSesion", fabrica_sesion_pruebas)
     # Limpia el gancho D1 entre pruebas para evitar contaminación.
     monkeypatch.setattr(convenios_servicio, "_proveedor_uso_comidas", None)
 

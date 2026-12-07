@@ -65,5 +65,8 @@ GRANT DELETE ON `sgda`.`evento_pendiente` TO 'sgda_app'@'%';
 -- Excepción P1: `usuario_permiso` es tabla pivote de permisos otorgables sin
 -- borrado lógico; el historial completo queda en `cambio_usuario` y `bitacora`.
 GRANT DELETE ON `sgda`.`usuario_permiso` TO 'sgda_app'@'%';
+-- Excepción P6: `fecha_especial` es tabla pivote (convenio_id, fecha, franja_id)
+-- sin borrado lógico; el historial completo queda en `cambio_convenio` y `bitacora`.
+GRANT DELETE ON `sgda`.`fecha_especial` TO 'sgda_app'@'%';
 
 FLUSH PRIVILEGES;

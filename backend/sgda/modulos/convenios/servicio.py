@@ -12,22 +12,35 @@ from datetime import date, timedelta
 
 from sqlalchemy.orm import Session
 
-from sgda.core.errores import NoEncontrado, SinPermiso
+from sgda.core import bitacora, eventos
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado, SinPermiso
 from sgda.core.paginacion import paginar
-from sgda.core.seguridad import PERMISO_NEGADO, UsuarioActual, notificar_evento_seguridad
-from sgda.core.tiempo import a_iso_utc, inicio_del_dia_local
+from sgda.core.seguridad import (
+    PERMISO_NEGADO,
+    UsuarioActual,
+    exigir_permiso,
+    notificar_evento_seguridad,
+)
+from sgda.core.tiempo import a_iso_utc, ahora_utc, inicio_del_dia_local
 from sgda.modulos.acceso import servicio as acceso_servicio
 from sgda.modulos.convenios import dominio, repositorio
 from sgda.modulos.convenios.esquemas import (
+    ConvenioCrear,
+    ConvenioEditar,
+    CupoEntrada,
+    FechaEspecialEntrada,
+    FestivoCrear,
     FiltrosCambiosConvenio,
     FiltrosConvenios,
     FiltrosFestivos,
+    MotivoEntrada,
 )
 from sgda.modulos.convenios.modelos import (
     CambioConvenio,
     Convenio,
     CupoComida,
     FechaEspecial,
+    Festivo,
     Medico,
     ServicioMedico,
 )
@@ -35,6 +48,8 @@ from sgda.modulos.parametros import servicio as parametros_servicio
 
 _FAMILIAS_LECTURA = frozenset({"docencia", "hoteleria"})
 _FAMILIAS_DOCENCIA = frozenset({"docencia"})
+PERMISO_EDITAR = "convenios.editar"
+PERMISO_FESTIVOS = "festivos.editar"
 
 # --- Gancho entre niveles para uso de comidas [D1] ------------------------------
 
@@ -325,3 +340,515 @@ def listar_festivos(db: Session, usuario: UsuarioActual, filtros: FiltrosFestivo
             for f in festivos
         ],
     }
+
+
+# --- Helpers internos de escritura [guía P6 T2] ---------------------------------
+
+
+def _instante_naive():
+    return ahora_utc().replace(tzinfo=None)
+
+
+def _limpiar_motivo(valor: str) -> str:
+    motivo = valor.strip()
+    if len(motivo) < 3:
+        raise DatosInvalidos({"motivo": "El motivo es obligatorio (mínimo 3 caracteres)."})
+    return motivo
+
+
+def _franjas_medicos_activas(db: Session, mes: date) -> tuple[dict[int, str], int | None]:
+    franjas = parametros_servicio.obtener_franjas_del_dia(db, mes, incluir_inactivas=False)
+    validas = {
+        int(f["id"]): str(f["nombre"])
+        for f in franjas
+        if f.get("tipo") == "normal" and f.get("aplica_a") in ("medicos", "ambos")
+    }
+    clave_defecto = dominio.normalizar_texto_sin_tildes(dominio.FRANJA_FECHA_ESPECIAL_POR_DEFECTO)
+    por_defecto = next(
+        (
+            fid
+            for fid, nombre in validas.items()
+            if dominio.normalizar_texto_sin_tildes(nombre) == clave_defecto
+        ),
+        None,
+    )
+    return validas, por_defecto
+
+
+def _validar_cupos(cupos: list[CupoEntrada], franjas_validas: dict[int, str]) -> dict[int, int]:
+    resultado: dict[int, int] = {}
+    for item in cupos:
+        if item.franja_id in resultado:
+            raise DatosInvalidos({"cupos": "No puede repetir la misma franja en los cupos."})
+        if item.franja_id not in franjas_validas:
+            raise DatosInvalidos(
+                {"cupos": f"La franja {item.franja_id} no aplica a comidas de médicos."}
+            )
+        resultado[item.franja_id] = item.cantidad
+    return resultado
+
+
+def _validar_fechas_especiales(
+    fechas: list[FechaEspecialEntrada],
+    mes: date,
+    festivos_activos: set[date],
+    franjas_validas: dict[int, str],
+    franja_por_defecto: int | None,
+) -> set[tuple[date, int]]:
+    resultado: set[tuple[date, int]] = set()
+    for item in fechas:
+        franja_id = item.franja_id if item.franja_id is not None else franja_por_defecto
+        if franja_id is None or franja_id not in franjas_validas:
+            raise DatosInvalidos(
+                {"fechas_especiales": "La franja indicada para fecha especial no es válida."}
+            )
+        dominio.validar_fecha_especial(item.fecha, mes, festivos_activos)
+        par = (item.fecha, franja_id)
+        if par in resultado:
+            raise DatosInvalidos(
+                {"fechas_especiales": (f"Fecha especial duplicada para {item.fecha.isoformat()}.")}
+            )
+        resultado.add(par)
+    return resultado
+
+
+def _resolver_servicio_medico(
+    db: Session,
+    servicio_medico_id: int | None,
+    servicio_medico_nombre: str | None,
+) -> int | None:
+    if servicio_medico_id is not None and servicio_medico_nombre is not None:
+        raise DatosInvalidos(
+            {"servicio_medico": ("Indique solo servicio_medico_id o servicio_medico, no ambos.")}
+        )
+    if servicio_medico_id is not None:
+        srv = repositorio.obtener_servicio_medico(db, servicio_medico_id)
+        if srv is None:
+            raise DatosInvalidos({"servicio_medico_id": "La especialidad médica no existe."})
+        return srv.id
+    if servicio_medico_nombre is not None:
+        if not servicio_medico_nombre.strip():
+            return None
+        nombre = dominio.normalizar_nombre_servicio(servicio_medico_nombre)
+        existente = repositorio.obtener_servicio_medico_por_nombre(db, nombre)
+        if existente is not None:
+            return existente.id
+        nuevo = ServicioMedico(nombre=nombre)
+        db.add(nuevo)
+        db.flush()
+        return nuevo.id
+    return None
+
+
+def _snapshot_cupos(cupos: list[CupoComida]) -> dict[str, int]:
+    return {str(c.franja_id): int(c.cantidad) for c in cupos if c.cantidad > 0}
+
+
+def _snapshot_fechas(fechas: list[FechaEspecial]) -> list[dict]:
+    return [
+        {"fecha": fe.fecha.isoformat(), "franja_id": fe.franja_id}
+        for fe in sorted(fechas, key=lambda x: (x.fecha, x.franja_id))
+    ]
+
+
+def _publicar_convenio_actualizado(db: Session, convenio: Convenio) -> None:
+    """Publica `convenio_actualizado` solo con identificadores y fecha (sin PII) [API 17]."""
+    eventos.publicar(
+        db,
+        eventos.Evento.CONVENIO_ACTUALIZADO,
+        {
+            "convenio_id": convenio.id,
+            "medico_id": convenio.medico_id,
+            "fecha": convenio.mes.isoformat(),
+        },
+    )
+
+
+def _serializar_festivo(festivo: Festivo) -> dict:
+    return {
+        "fecha": festivo.fecha.isoformat(),
+        "nombre": festivo.nombre,
+        "activo": festivo.activo,
+        "registrado_por": festivo.registrado_por,
+        "registrado_en": a_iso_utc(festivo.registrado_en),
+    }
+
+
+# --- Escrituras por formulario y festivos [API 10], [guía P6 T2] ----------------
+
+
+def crear_convenio(db: Session, usuario: UsuarioActual, entrada: ConvenioCrear) -> dict:
+    """`POST /convenios` (solo líder de Docencia, con `motivo` e idempotencia)."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    motivo = _limpiar_motivo(entrada.motivo)
+    mes = dominio.normalizar_mes(entrada.mes)
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, mes)
+
+    documento = dominio.normalizar_documento(entrada.documento)
+    nombre_completo = dominio.normalizar_nombre_completo(entrada.nombre_completo)
+
+    franjas_validas, franja_defecto = _franjas_medicos_activas(db, mes)
+    cupos_map = _validar_cupos(entrada.cupos, franjas_validas)
+    festivos_activos = repositorio.fechas_festivos_activos_anio(db, mes.year)
+    fechas_set = _validar_fechas_especiales(
+        entrada.fechas_especiales, mes, festivos_activos, franjas_validas, franja_defecto
+    )
+
+    medico = repositorio.obtener_medico_por_documento(db, documento)
+    if medico is None:
+        medico = Medico(documento=documento, nombre_completo=nombre_completo)
+        db.add(medico)
+        db.flush()
+    elif medico.nombre_completo != nombre_completo:
+        medico.nombre_completo = nombre_completo
+
+    existente = repositorio.obtener_convenio_medico_mes(db, medico.id, mes)
+    if existente is not None:
+        raise Conflicto(
+            "Ya existe un convenio para ese médico en el mes indicado.",
+            codigo=Codigos.YA_EXISTE,
+        )
+
+    servicio_id = _resolver_servicio_medico(db, entrada.servicio_medico_id, entrada.servicio_medico)
+    observaciones = entrada.observaciones.strip() if entrada.observaciones else None
+
+    convenio = Convenio(
+        medico_id=medico.id,
+        mes=mes,
+        servicio_medico_id=servicio_id,
+        tipo_menu=entrada.tipo_menu,
+        observaciones=observaciones,
+        estado="vigente",
+    )
+    db.add(convenio)
+    db.flush()
+
+    repositorio.sincronizar_cupos(db, convenio.id, cupos_map)
+    repositorio.reemplazar_fechas_especiales(db, convenio.id, fechas_set)
+    db.flush()
+
+    ahora = _instante_naive()
+    despues_cambio = {
+        "mes": dominio.formatear_mes(mes),
+        "estado": "vigente",
+        "tipo_menu": convenio.tipo_menu,
+        "servicio_medico_id": servicio_id,
+        "cupos": {str(k): v for k, v in cupos_map.items() if v > 0},
+        "fechas_especiales": [
+            {"fecha": f.isoformat(), "franja_id": fid} for f, fid in sorted(fechas_set)
+        ],
+        "observaciones": observaciones,
+    }
+    db.add(
+        CambioConvenio(
+            convenio_id=convenio.id,
+            en=ahora,
+            cambio="creado",
+            antes=None,
+            despues=despues_cambio,
+            origen="formulario",
+            fila_carga_id=None,
+            usuario_id=usuario.id,
+            motivo=motivo,
+        )
+    )
+    bitacora.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="convenio",
+        registro_id=convenio.id,
+        antes=None,
+        despues={
+            "medico_id": medico.id,
+            "mes": dominio.formatear_mes(mes),
+            "tipo_menu": convenio.tipo_menu,
+            "estado": convenio.estado,
+            "motivo": motivo,
+        },
+    )
+    _publicar_convenio_actualizado(db, convenio)
+    db.flush()
+    return obtener_convenio(db, usuario, convenio.id)
+
+
+def editar_convenio(
+    db: Session, usuario: UsuarioActual, convenio_id: int, entrada: ConvenioEditar
+) -> dict:
+    """`PATCH /convenios/{id}` (solo líder de Docencia, `version` y `motivo`)."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    motivo = _limpiar_motivo(entrada.motivo)
+    convenio = repositorio.bloquear_convenio(db, convenio_id)
+    if convenio is None:
+        raise NoEncontrado("El convenio no existe.")
+    if convenio.version != entrada.version:
+        raise Conflicto(
+            "El convenio fue modificado por otra persona; recargue antes de guardar.",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
+        )
+    if convenio.estado == "terminado":
+        raise Conflicto(
+            "No se puede editar un convenio terminado.",
+            codigo=Codigos.OPERACION_NO_PERMITIDA,
+        )
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, convenio.mes)
+
+    campos = entrada.model_fields_set
+    ahora = _instante_naive()
+    cambios_registrados: list[tuple[str, dict | None, dict | None]] = []
+    toco_tabla_convenio = False
+
+    if "servicio_medico_id" in campos or "servicio_medico" in campos:
+        nuevo_srv = _resolver_servicio_medico(
+            db, entrada.servicio_medico_id, entrada.servicio_medico
+        )
+        if nuevo_srv != convenio.servicio_medico_id:
+            cambios_registrados.append(
+                (
+                    "servicio",
+                    {"servicio_medico_id": convenio.servicio_medico_id},
+                    {"servicio_medico_id": nuevo_srv},
+                )
+            )
+            convenio.servicio_medico_id = nuevo_srv
+            toco_tabla_convenio = True
+
+    if entrada.tipo_menu is not None and entrada.tipo_menu != convenio.tipo_menu:
+        cambios_registrados.append(
+            ("tipo_menu", {"tipo_menu": convenio.tipo_menu}, {"tipo_menu": entrada.tipo_menu})
+        )
+        convenio.tipo_menu = entrada.tipo_menu
+        toco_tabla_convenio = True
+
+    if "observaciones" in campos:
+        nueva_obs = entrada.observaciones.strip() if entrada.observaciones else None
+        if nueva_obs != convenio.observaciones:
+            cambios_registrados.append(
+                (
+                    "observaciones",
+                    {"observaciones": convenio.observaciones},
+                    {"observaciones": nueva_obs},
+                )
+            )
+            convenio.observaciones = nueva_obs
+            toco_tabla_convenio = True
+
+    if entrada.cupos is not None or entrada.fechas_especiales is not None:
+        franjas_validas, franja_defecto = _franjas_medicos_activas(db, convenio.mes)
+        if entrada.cupos is not None:
+            cupos_antes = _snapshot_cupos(
+                repositorio.cupos_por_convenios(db, [convenio.id]).get(convenio.id, [])
+            )
+            cupos_map = _validar_cupos(entrada.cupos, franjas_validas)
+            cupos_despues = {str(k): v for k, v in cupos_map.items() if v > 0}
+            if cupos_despues != cupos_antes:
+                repositorio.sincronizar_cupos(db, convenio.id, cupos_map)
+                cambios_registrados.append(("cupos", cupos_antes, cupos_despues))
+
+        if entrada.fechas_especiales is not None:
+            fechas_antes = _snapshot_fechas(
+                repositorio.fechas_especiales_por_convenios(db, [convenio.id]).get(convenio.id, [])
+            )
+            festivos_activos = repositorio.fechas_festivos_activos_anio(db, convenio.mes.year)
+            fechas_set = _validar_fechas_especiales(
+                entrada.fechas_especiales,
+                convenio.mes,
+                festivos_activos,
+                franjas_validas,
+                franja_defecto,
+            )
+            fechas_despues = [
+                {"fecha": f.isoformat(), "franja_id": fid} for f, fid in sorted(fechas_set)
+            ]
+            if fechas_despues != fechas_antes:
+                repositorio.reemplazar_fechas_especiales(db, convenio.id, fechas_set)
+                cambios_registrados.append(
+                    (
+                        "fechas_especiales",
+                        {"fechas_especiales": fechas_antes},
+                        {"fechas_especiales": fechas_despues},
+                    )
+                )
+
+    if cambios_registrados:
+        if not toco_tabla_convenio:
+            # Si solo cambiaron tablas hijas (`cupo_comida`/`fecha_especial`), avanzar
+            # `version` explícitamente para proteger la concurrencia optimista.
+            convenio.version += 1
+        for tipo_cambio, antes, despues in cambios_registrados:
+            db.add(
+                CambioConvenio(
+                    convenio_id=convenio.id,
+                    en=ahora,
+                    cambio=tipo_cambio,
+                    antes=antes,
+                    despues=despues,
+                    origen="formulario",
+                    fila_carga_id=None,
+                    usuario_id=usuario.id,
+                    motivo=motivo,
+                )
+            )
+        bitacora.registrar(
+            db,
+            usuario,
+            "editar",
+            tabla="convenio",
+            registro_id=convenio.id,
+            antes={"cambios": [c[0] for c in cambios_registrados]},
+            despues={"motivo": motivo},
+        )
+        _publicar_convenio_actualizado(db, convenio)
+        db.flush()
+
+    return obtener_convenio(db, usuario, convenio.id)
+
+
+def terminar_convenio(
+    db: Session, usuario: UsuarioActual, convenio_id: int, entrada: MotivoEntrada
+) -> dict:
+    """`POST /convenios/{id}/terminar` (solo líder de Docencia, `FOR UPDATE`, sin DELETE)."""
+    exigir_permiso(usuario, PERMISO_EDITAR)
+    motivo = _limpiar_motivo(entrada.motivo)
+    convenio = repositorio.bloquear_convenio(db, convenio_id)
+    if convenio is None:
+        raise NoEncontrado("El convenio no existe.")
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, convenio.mes)
+    if convenio.estado == "terminado":
+        raise Conflicto(
+            "El convenio ya se encuentra terminado.",
+            codigo=Codigos.OPERACION_NO_PERMITIDA,
+        )
+
+    convenio.estado = "terminado"
+    ahora = _instante_naive()
+    db.add(
+        CambioConvenio(
+            convenio_id=convenio.id,
+            en=ahora,
+            cambio="terminado",
+            antes={"estado": "vigente"},
+            despues={"estado": "terminado"},
+            origen="formulario",
+            fila_carga_id=None,
+            usuario_id=usuario.id,
+            motivo=motivo,
+        )
+    )
+    bitacora.registrar(
+        db,
+        usuario,
+        "terminar",
+        tabla="convenio",
+        registro_id=convenio.id,
+        antes={"estado": "vigente"},
+        despues={"estado": "terminado", "motivo": motivo},
+    )
+    _publicar_convenio_actualizado(db, convenio)
+    db.flush()
+    return obtener_convenio(db, usuario, convenio.id)
+
+
+def guardar_festivo(db: Session, usuario: UsuarioActual, entrada: FestivoCrear) -> dict:
+    """`POST /festivos` (solo líder de Docencia): crea, reactiva o corrige el nombre de
+    un festivo en `fecha` fija (nunca cambia `fecha`, bloquea en periodo aprobado) [D2, D3]."""
+    exigir_permiso(usuario, PERMISO_FESTIVOS)
+    motivo = _limpiar_motivo(entrada.motivo)
+    nombre = entrada.nombre.strip()
+    if len(nombre) < 2:
+        raise DatosInvalidos({"nombre": "El nombre del festivo es obligatorio."})
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, entrada.fecha)
+
+    ahora = _instante_naive()
+    existente = repositorio.bloquear_festivo(db, entrada.fecha)
+    if existente is None:
+        festivo = Festivo(
+            fecha=entrada.fecha,
+            nombre=nombre,
+            activo=True,
+            registrado_por=usuario.id,
+            registrado_en=ahora,
+        )
+        db.add(festivo)
+        accion = "crear"
+        antes = None
+    else:
+        antes = {
+            "fecha": existente.fecha.isoformat(),
+            "nombre": existente.nombre,
+            "activo": existente.activo,
+        }
+        existente.nombre = nombre
+        existente.activo = True
+        existente.registrado_por = usuario.id
+        existente.registrado_en = ahora
+        festivo = existente
+        accion = "editar"
+
+    bitacora.registrar(
+        db,
+        usuario,
+        accion,
+        tabla="festivo",
+        registro_id=None,
+        antes=antes,
+        despues={
+            "fecha": festivo.fecha.isoformat(),
+            "nombre": festivo.nombre,
+            "activo": True,
+            "motivo": motivo,
+        },
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.CONVENIO_ACTUALIZADO,
+        {"fecha": festivo.fecha.isoformat(), "es_festivo": True},
+    )
+    db.flush()
+    return _serializar_festivo(festivo)
+
+
+def deshabilitar_festivo(
+    db: Session, usuario: UsuarioActual, fecha: date, entrada: MotivoEntrada
+) -> dict:
+    """`POST /festivos/{fecha}/deshabilitar` (solo líder de Docencia): marca `activo = False`
+    sin `DELETE`, bloqueando si la fecha cae en un periodo aprobado [D2, D3]."""
+    exigir_permiso(usuario, PERMISO_FESTIVOS)
+    motivo = _limpiar_motivo(entrada.motivo)
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+
+    festivo = repositorio.bloquear_festivo(db, fecha)
+    if festivo is None:
+        raise NoEncontrado("El festivo no existe.")
+    if not festivo.activo:
+        raise Conflicto(
+            "El festivo ya está deshabilitado.",
+            codigo=Codigos.OPERACION_NO_PERMITIDA,
+        )
+
+    antes = {"fecha": festivo.fecha.isoformat(), "nombre": festivo.nombre, "activo": True}
+    festivo.activo = False
+    festivo.registrado_por = usuario.id
+    festivo.registrado_en = _instante_naive()
+
+    bitacora.registrar(
+        db,
+        usuario,
+        "deshabilitar",
+        tabla="festivo",
+        registro_id=None,
+        antes=antes,
+        despues={
+            "fecha": festivo.fecha.isoformat(),
+            "nombre": festivo.nombre,
+            "activo": False,
+            "motivo": motivo,
+        },
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.CONVENIO_ACTUALIZADO,
+        {"fecha": festivo.fecha.isoformat(), "es_festivo": True},
+    )
+    db.flush()
+    return _serializar_festivo(festivo)

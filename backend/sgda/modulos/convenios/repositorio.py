@@ -6,7 +6,7 @@ from collections import defaultdict
 from collections.abc import Sequence
 from datetime import date, datetime
 
-from sqlalchemy import Select, or_, select
+from sqlalchemy import Select, delete, or_, select
 from sqlalchemy.orm import Session
 
 from sgda.modulos.convenios.modelos import (
@@ -196,3 +196,74 @@ def fechas_festivos_activos_anio(db: Session, anio: int) -> set[date]:
         )
     ).all()
     return set(filas)
+
+
+# --- Lecturas con bloqueo y escrituras [guía P6 T2] -----------------------------
+
+
+def bloquear_convenio(db: Session, convenio_id: int) -> Convenio | None:
+    return db.scalars(select(Convenio).where(Convenio.id == convenio_id).with_for_update()).first()
+
+
+def obtener_convenio_medico_mes(db: Session, medico_id: int, mes: date) -> Convenio | None:
+    return db.scalars(
+        select(Convenio).where(Convenio.medico_id == medico_id, Convenio.mes == mes)
+    ).first()
+
+
+def obtener_medico_por_documento(db: Session, documento: str) -> Medico | None:
+    return db.scalars(select(Medico).where(Medico.documento == documento)).first()
+
+
+def obtener_servicio_medico(db: Session, servicio_id: int) -> ServicioMedico | None:
+    return db.get(ServicioMedico, servicio_id)
+
+
+def obtener_servicio_medico_por_nombre(db: Session, nombre: str) -> ServicioMedico | None:
+    return db.scalars(
+        select(ServicioMedico).where(ServicioMedico.nombre_normalizado == nombre.lower())
+    ).first()
+
+
+def bloquear_festivo(db: Session, fecha: date) -> Festivo | None:
+    return db.scalars(select(Festivo).where(Festivo.fecha == fecha).with_for_update()).first()
+
+
+def sincronizar_cupos(db: Session, convenio_id: int, nuevos: dict[int, int]) -> None:
+    """Actualiza o inserta `cupo_comida` sin `DELETE`: franjas omitidas pasan a 0 [LT 9.1]."""
+    existentes = {
+        c.franja_id: c
+        for c in db.scalars(select(CupoComida).where(CupoComida.convenio_id == convenio_id)).all()
+    }
+    for franja_id, cantidad in nuevos.items():
+        if franja_id in existentes:
+            existentes[franja_id].cantidad = cantidad
+        else:
+            db.add(CupoComida(convenio_id=convenio_id, franja_id=franja_id, cantidad=cantidad))
+    for franja_id, fila in existentes.items():
+        if franja_id not in nuevos:
+            fila.cantidad = 0
+
+
+def reemplazar_fechas_especiales(
+    db: Session, convenio_id: int, nuevas: set[tuple[date, int]]
+) -> None:
+    """Reemplaza el conjunto pivote `fecha_especial` de un convenio."""
+    existentes = set(
+        db.execute(
+            select(FechaEspecial.fecha, FechaEspecial.franja_id).where(
+                FechaEspecial.convenio_id == convenio_id
+            )
+        ).all()
+    )
+    a_quitar = existentes - nuevas
+    for fecha, franja_id in a_quitar:
+        db.execute(
+            delete(FechaEspecial).where(
+                FechaEspecial.convenio_id == convenio_id,
+                FechaEspecial.fecha == fecha,
+                FechaEspecial.franja_id == franja_id,
+            )
+        )
+    for fecha, franja_id in sorted(nuevas - existentes):
+        db.add(FechaEspecial(convenio_id=convenio_id, fecha=fecha, franja_id=franja_id))
