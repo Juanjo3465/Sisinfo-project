@@ -22,7 +22,7 @@ from sgda.modulos.cargas import servicio as cargas_servicio
 from sgda.modulos.cargas import trabajos as cargas_trabajos
 from sgda.modulos.cargas.api import router as router_cargas
 from sgda.modulos.cargas.modelos import Carga, FilaCarga
-from sgda.modulos.cargas.servicio import ArchivoIlegible, ContextoCarga, FilaParaAplicar
+from sgda.modulos.cargas.servicio import ArchivoIlegible, ContextoCarga, FilaLeida, FilaParaAplicar
 from sgda.modulos.consumos_medicos import lector as _lector_mod  # noqa: F401
 from sgda.modulos.consumos_medicos import manejadores
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico, Marcacion
@@ -717,3 +717,133 @@ def test_s17_e2e_post_cargas_biometrico_b2(app_consumos_medicos, sesion_de_p7, m
         comida_act = db.get(ComidaMedico, comida_id)
         assert comida_act is not None
         assert comida_act.liquidable is True
+
+
+def test_s17_correccion_solo_hora_am_pm_pegado_y_volumen_lineal(app_consumos_medicos):
+    """Verifica:
+    1. AM/PM pegado al dígito (`12:30p.m.`, `08:00AM`).
+    2. Corrección solo de `hora` en B2 manteniendo `fecha_hora` viejo: `validar()` recompone
+       desde `fecha + hora` y recalcula `franja_id`.
+    3. Carga de volumen moderado (40 filas) mantiene consultas SQL lineales O(N) sin
+       explosión O(N^2).
+    """
+    from sqlalchemy import event
+
+    _, ids, fabrica = app_consumos_medicos
+    franjas = ids["franjas"]
+    lector = cargas_servicio.obtener_lector("biometrico")
+
+    # 1) AM/PM pegado al dígito
+    csv_pegado = io.BytesIO(
+        b"Documento,Fecha y hora\n0010987654,2026-12-07 12:30p.m.\n0010987654,2026-12-07 08:00AM\n"
+    )
+    lectura = lector.leer(csv_pegado, "csv")
+    assert len(lectura.filas) == 2
+    assert lectura.filas[0].datos["fecha_hora"] == "2026-12-07T12:30:00"
+    assert lectura.filas[1].datos["fecha_hora"] == "2026-12-07T08:00:00"
+
+    # 2) Corrección solo de `hora` en B2 con `fecha_hora` obsoleto (fuera de franja -> Almuerzo)
+    with fabrica() as db:
+        carga_1 = Carga(
+            tipo="biometrico",
+            estado="por_corregir",
+            cargada_por=ids["hoteleria"],
+            cargada_en=datetime(2026, 12, 10, 12, 0, 0),
+            periodo_id=None,
+            tardia=False,
+            filas_leidas=0,
+            filas_validas=0,
+            filas_con_error=0,
+            filas_novedad=0,
+        )
+        db.add(carga_1)
+        db.flush()
+        ctx = ContextoCarga(carga_id=carga_1.id, tipo="biometrico", subtipo=None, cargada_por=1)
+        res_hora = lector.validar(
+            db,
+            ctx,
+            FilaLeida(
+                numero_fila=2,
+                datos={
+                    "documento": "0010987654",
+                    "fecha_hora": "2026-12-07T15:30:00",  # obsoleto (fuera de franja)
+                    "fecha": "2026-12-07",
+                    "hora": "12:30:00",  # corregido en B2 -> Almuerzo
+                },
+            ),
+        )
+        assert not res_hora.observaciones
+        assert res_hora.vinculos["franja_id"] == franjas["Almuerzo"]
+        db.commit()
+
+    # 3) Volumen moderado (40 filas distintas en la misma carga): crecimiento lineal O(N).
+    # Medimos las primeras 20 filas vs las siguientes 20: con O(N^2) la segunda mitad ~3x la
+    # primera; con O(N) ambas mitades hacen prácticamente el mismo número de consultas.
+    n_filas = 40
+    mitad = n_filas // 2
+    conteo_sql = {"primera_mitad": 0, "segunda_mitad": 0}
+    fase = {"actual": "primera_mitad"}
+
+    def _contar_sql(_conn, _cursor, _stmt, _params, _ctx, _executemany):
+        conteo_sql[fase["actual"]] += 1
+
+    with fabrica() as db:
+        carga_vol = Carga(
+            tipo="biometrico",
+            estado="validando",
+            cargada_por=ids["hoteleria"],
+            cargada_en=datetime(2026, 12, 10, 12, 0, 0),
+            periodo_id=None,
+            tardia=False,
+            filas_leidas=0,
+            filas_validas=0,
+            filas_con_error=0,
+            filas_novedad=0,
+        )
+        db.add(carga_vol)
+        db.flush()
+        ctx_vol = ContextoCarga(
+            carga_id=carga_vol.id, tipo="biometrico", subtipo=None, cargada_por=1
+        )
+        motor = db.get_bind()
+        event.listen(motor, "before_cursor_execute", _contar_sql)
+        try:
+            for i in range(n_filas):
+                if i == mitad:
+                    fase["actual"] = "segunda_mitad"
+                # Distintas horas en el mismo periodo abierto (2026-12-01..15)
+                dia = 1 + (i % 14)
+                minuto = i % 60
+                fh = f"2026-12-{dia:02d}T12:{minuto:02d}:00"
+                fila = FilaLeida(
+                    numero_fila=i + 2,
+                    datos={
+                        "documento": "0010987654",
+                        "fecha_hora": fh,
+                        "fecha": f"2026-12-{dia:02d}",
+                        "hora": f"12:{minuto:02d}:00",
+                    },
+                )
+                res = lector.validar(db, ctx_vol, fila)
+                assert not res.observaciones
+                db.add(
+                    FilaCarga(
+                        carga_id=carga_vol.id,
+                        numero_fila=fila.numero_fila,
+                        datos_originales=fila.datos,
+                        medico_id=res.vinculos.get("medico_id"),
+                        fecha=res.vinculos.get("fecha"),
+                        franja_id=res.vinculos.get("franja_id"),
+                        resultado=res.resultado,
+                        estado=res.estado_fila,
+                    )
+                )
+                db.flush()
+            db.commit()
+        finally:
+            event.remove(motor, "before_cursor_execute", _contar_sql)
+
+    assert conteo_sql["primera_mitad"] > 0
+    assert conteo_sql["segunda_mitad"] <= int(
+        conteo_sql["primera_mitad"] * 1.25
+    ), f"Posible regresión O(N^2): {conteo_sql}"

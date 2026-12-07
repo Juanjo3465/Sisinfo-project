@@ -146,38 +146,55 @@ def _recalcular_mes_medico(
     """
     desde = _primer_dia_mes(mes)
     hasta = _ultimo_dia_mes(mes)
-    # 1. Leer fechas sin lock para consultar/ordenar periodos antes de bloquear registros.
-    comidas_sin_lock = repositorio.comidas_de_medico_en_rango(
+    # 1. Bloquear los periodos del mes en orden determinista por ID antes de tocar
+    # `comida_medico` para cumplir `ORDEN_BLOQUEO` (`periodo -> registros`) [CL-05].
+    periodos_mes = parametros_servicio.bloquear_periodos_en_rango(db, desde, hasta)
+
+    def _estado_periodo(fecha: date) -> str | None:
+        for p in periodos_mes:
+            if p.desde <= fecha <= p.hasta:
+                return p.estado
+        return None
+
+    # 2. Leer las comidas del mes sin lock para separar congeladas (`aprobado`/`cerrando`)
+    # de editables y calcular `usadas_iniciales` sin bloquear filas congeladas.
+    comidas_mes = repositorio.comidas_de_medico_en_rango(
         db, medico_id, desde, hasta, bloquear=False
     )
-    if not comidas_sin_lock:
+    if not comidas_mes:
         return []
 
-    estados_periodo: dict[date, str | None] = {}
-    for f in sorted({c.fecha for c in comidas_sin_lock}):
-        estados_periodo[f] = parametros_servicio.estado_periodo_de_fecha(db, f)
+    elegibles_ids: list[int] = []
+    congeladas: list[ComidaMedico] = []
+    for c in comidas_mes:
+        if _estado_periodo(c.fecha) in ("aprobado", "cerrando"):
+            congeladas.append(c)
+        else:
+            elegibles_ids.append(c.id)
 
-    # 2. Ahora bloquear las filas de `comida_medico` en orden determinista.
-    comidas = repositorio.comidas_de_medico_en_rango(db, medico_id, desde, hasta, bloquear=True)
-    elegibles: list[ComidaMedico] = []
-    for c in comidas:
-        if c.fecha not in estados_periodo:
-            estados_periodo[c.fecha] = parametros_servicio.estado_periodo_de_fecha(db, c.fecha)
-        if estados_periodo[c.fecha] not in ("aprobado", "cerrando"):
-            elegibles.append(c)
-
-    if not elegibles:
+    if not elegibles_ids:
         return []
 
     convenio = convenios_servicio.obtener_convenio_mes(db, medico_id, desde)
     festivos = convenios_servicio.obtener_festivos_mes(db, desde)
 
-    # Evaluar sobre todas las comidas del mes para preservar los cupos ya consumidos en
-    # subperiodos `aprobado`/`cerrando`, pero escribir SOLO en las `elegibles`.
-    datos = [{"id": c.id, "fecha": c.fecha, "franja_id": c.franja_id} for c in comidas]
+    # 3. Calcular `usadas_iniciales` desde las comidas congeladas (aprobado/cerrando) que
+    # ya consumieron cupo hábil, y bloquear únicamente las comidas elegibles.
+    usadas_iniciales: dict[int, int] = {}
+    for c in congeladas:
+        if c.fecha.weekday() < 5 and c.fecha not in festivos and c.estado_convenio == "dentro":
+            usadas_iniciales[c.franja_id] = usadas_iniciales.get(c.franja_id, 0) + 1
+
+    elegibles = repositorio.comidas_por_ids(db, elegibles_ids, bloquear=True)
+    datos_elegibles = [{"id": c.id, "fecha": c.fecha, "franja_id": c.franja_id} for c in elegibles]
     recalculados = {
         cid: (est, conv_id)
-        for cid, est, conv_id in dominio.recalcular_estados_mes(datos, convenio, festivos)
+        for cid, est, conv_id in dominio.recalcular_estados_mes(
+            datos_elegibles,
+            convenio,
+            festivos,
+            usadas_iniciales=usadas_iniciales,
+        )
     }
 
     modificadas: list[ComidaMedico] = []
@@ -586,12 +603,14 @@ def registrar_comida(db: Session, usuario: UsuarioActual, entrada: ComidaMedicoC
         menu_enviado, franja, convenio, catalogo_franja
     )
 
-    # 4. Evaluar estado frente al convenio [CL-01, S-01..S-03, S-07].
+    # 4. Evaluar estado frente al convenio considerando la posición cronológica
+    # (`fecha <= entrada.fecha`) para que una inserción retroactiva nazca con su estado
+    # definitivo y `version = 1` [CL-01, S-01..S-03, S-07].
     es_habil = convenios_servicio.es_dia_habil(db, entrada.fecha)
     festivos_mes = convenios_servicio.obtener_festivos_mes(db, mes)
     usadas = (
         repositorio.comidas_habiles_usadas_por_medicos(
-            db, mes, _ultimo_dia_mes(mes), [entrada.medico_id], festivos_mes
+            db, mes, entrada.fecha, [entrada.medico_id], festivos_mes
         )
         .get(entrada.medico_id, {})
         .get(entrada.franja_id, 0)

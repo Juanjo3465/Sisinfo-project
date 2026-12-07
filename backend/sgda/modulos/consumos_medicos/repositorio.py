@@ -120,6 +120,27 @@ def comidas_de_medico_en_rango(
     return list(db.scalars(consulta).all())
 
 
+def comidas_por_ids(
+    db: Session,
+    comida_ids: Sequence[int],
+    *,
+    bloquear: bool = False,
+) -> list[ComidaMedico]:
+    """Comidas indicadas en orden determinista `(fecha ASC, id ASC)`, opcionalmente con
+    `FOR UPDATE` (evita bloquear comidas congeladas de periodos `aprobado`/`cerrando`)."""
+    ids = sorted(set(comida_ids))
+    if not ids:
+        return []
+    consulta = (
+        select(ComidaMedico)
+        .where(ComidaMedico.id.in_(ids))
+        .order_by(ComidaMedico.fecha.asc(), ComidaMedico.id.asc())
+    )
+    if bloquear:
+        consulta = consulta.with_for_update()
+    return list(db.scalars(consulta).all())
+
+
 def comidas_habiles_usadas_por_medicos(
     db: Session,
     desde: date,
