@@ -1051,3 +1051,5 @@ Resueltos con el cliente el 29 nov: adicionales en franjas intermedias (todos; d
 Resueltos también el 29 nov: envío tardío hasta el inicio de la siguiente franja normal; cancelar dietas con un permiso que se otorga al crear el usuario; la contingencia de envíos la sube el contratista.
 
 No quedan puntos abiertos con el cliente sobre el modelo. Cancelar dietas: hasta el corte de la franja y solo usuarios de Nutrición (29 nov). Lo que falta confirmar (archivo digital de las listas, columna «Espacio Servicio de Alimentos», quién configura el corte) está en `docs/supuestos-por-confirmar.md`.
+
+**Mejora técnica futura (post-MVP):** evaluar agregar una columna explícita `tipo_menu` (`normal` / `vegetariano`, nullable para dietas/adicionales) en `menu_dieta` para reemplazar la detección por subcadena (`RAIZ_MENU_VEGETARIANO = "vegetarian"`) en `consumos_medicos/dominio.py` (`S-06`).

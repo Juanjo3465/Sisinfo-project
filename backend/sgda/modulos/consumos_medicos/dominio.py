@@ -11,8 +11,11 @@ import unicodedata
 from collections.abc import Collection, Mapping, Sequence
 from datetime import date, datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sgda.core.errores import DatosInvalidos
+
+_ZONA_BOGOTA = ZoneInfo("America/Bogota")
 
 # --- Supuestos configurables [SUP S-01, S-06, S-40, S-41] -----------------------
 
@@ -68,20 +71,47 @@ def _a_segundos(hora: time) -> float:
     return hora.hour * 3600 + hora.minute * 60 + hora.second + hora.microsecond / 1_000_000
 
 
+def _validar_mes_convenio(fecha: date, convenio: Mapping[str, Any]) -> None:
+    mes_conv = convenio.get("mes")
+    if mes_conv is None:
+        return
+    if isinstance(mes_conv, datetime):
+        mes_date = mes_conv.date()
+    elif isinstance(mes_conv, date):
+        mes_date = mes_conv
+    elif isinstance(mes_conv, str):
+        partes = mes_conv.strip().split("-")
+        if len(partes) >= 2:
+            mes_date = date(int(partes[0]), int(partes[1]), 1)
+        else:
+            raise ValueError(f"Mes de convenio no válido: {mes_conv!r}")
+    else:
+        raise ValueError(f"Mes de convenio no válido: {mes_conv!r}")
+
+    if (mes_date.year, mes_date.month) != (fecha.year, fecha.month):
+        raise ValueError(
+            f"El convenio del mes {mes_date.year:04d}-{mes_date.month:02d} "
+            f"no corresponde a la fecha {fecha.isoformat()}."
+        )
+
+
 # --- Reglas de franja y calendario [MD 6], [MD 10], [SUP S-07, S-08] ------------
 
 
 def es_franja_de_medicos(franja: Mapping[str, Any] | None) -> bool:
-    """Verdadero si la franja es normal y aplica a médicos (`medicos` o `ambos`) [CL-07, S-08]."""
+    """Verdadero si la franja es normal, está activa y aplica a médicos (`medicos` o `ambos`)
+    [CL-07, S-08]."""
     if franja is None:
         return False
     if franja.get("tipo", "normal") != "normal":
+        return False
+    if not franja.get("activa", True):
         return False
     return franja.get("aplica_a") in APLICA_A_MEDICOS
 
 
 def exigir_franja_de_medicos(franja: Mapping[str, Any] | None, *, campo: str = "franja_id") -> None:
-    """Exige que la franja sea una franja normal aplicable a médicos [CL-07, S-08]."""
+    """Exige que la franja sea normal, activa y aplicable a médicos [CL-07, S-08]."""
     if not es_franja_de_medicos(franja):
         raise DatosInvalidos({campo: "La franja seleccionada no aplica a comidas de médicos."})
 
@@ -104,29 +134,50 @@ def evaluar_estado_convenio(
     """Evalúa `(estado_convenio, convenio_id)` para una comida de médico [CL-01].
 
     - Sin convenio del mes o convenio `terminado` → `("sin_convenio", None)`.
+    - Si `convenio["mes"]` viene informado y no coincide con `(fecha.year, fecha.month)`,
+      lanza `ValueError`.
     - Día hábil: `usadas_habiles_mes < cupo` → `"dentro"`; si no → `"sobre_limite"`.
-    - Sábado, domingo o festivo: `"dentro"` solo si `(fecha, franja_id)` está en
-      `fechas_especiales` del convenio; si no → `"fuera_de_fecha"` (S-01: no consume
-      el cupo de días hábiles).
+    - Sábado, domingo o festivo: si `(fecha, franja_id)` no está en `fechas_especiales`
+      → `"fuera_de_fecha"`; si sí está: `"dentro"` cuando `FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO`
+      es `True` (S-01), o verifica `usadas_habiles_mes < cupo` cuando es `False`.
     """
-    if convenio is None or convenio.get("estado") != "vigente":
+    if convenio is None:
+        return ("sin_convenio", None)
+
+    _validar_mes_convenio(fecha, convenio)
+
+    if convenio.get("estado") != "vigente":
         return ("sin_convenio", None)
 
     convenio_id = int(convenio["id"])
+    cupos: Mapping[int, int] = convenio.get("cupos") or {}
+    cupo = int(cupos.get(franja_id, 0))
+
     if es_habil:
-        cupos: Mapping[int, int] = convenio.get("cupos") or {}
-        cupo = int(cupos.get(franja_id, 0))
         if usadas_habiles_mes < cupo:
             return ("dentro", convenio_id)
         return ("sobre_limite", convenio_id)
 
     fechas_especiales = {(f, int(fid)) for f, fid in (convenio.get("fechas_especiales") or ())}
-    if (fecha, franja_id) in fechas_especiales:
+    if (fecha, franja_id) not in fechas_especiales:
+        return ("fuera_de_fecha", convenio_id)
+
+    if FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO:
         return ("dentro", convenio_id)
-    return ("fuera_de_fecha", convenio_id)
+    if usadas_habiles_mes < cupo:
+        return ("dentro", convenio_id)
+    return ("sobre_limite", convenio_id)
 
 
 # --- Resolución del menú [API 11], [CL-06, S-06, S-40] --------------------------
+
+
+def _menu_es_valido(item: Mapping[str, Any]) -> bool:
+    return (
+        item.get("categoria") == CATEGORIA_MENU_MEDICO
+        and not item.get("sin_servicio", False)
+        and bool(item.get("activo", True))
+    )
 
 
 def resolver_menu_comida(
@@ -139,30 +190,24 @@ def resolver_menu_comida(
 ) -> tuple[int, bool]:
     """Resuelve `(menu_dieta_id, menu_de_convenio)` para una comida de médico [CL-06].
 
-    - Valida que `franja` aplique a médicos (CL-07).
-    - Si `menu_enviado` viene informado: exige `categoria == 'menu_medico'` (sin servicio
-      prohibido) y que esté disponible en `catalogo_medicos_franja`; devuelve
+    - Valida que `franja` sea normal, activa y aplique a médicos (CL-07).
+    - Si `menu_enviado` viene informado: exige `categoria == 'menu_medico'`, `activo=True`,
+      `sin_servicio=False` y pertenencia a `catalogo_medicos_franja`; devuelve
       `(menu_enviado["id"], False)`.
     - Si `menu_enviado` es `None`:
       - Sin convenio vigente y `EXIGIR_MENU_SIN_CONVENIO` (S-40): lanza `DatosInvalidos`.
-      - Con convenio vigente: elige el ítem `menu_medico` de la franja acorde a
+      - Con convenio vigente: elige el ítem `menu_medico` activo de la franja acorde a
         `convenio["tipo_menu"]` (`vegetariano` si existe variante vegetariana en la franja,
         si no cae al menú normal de esa franja; S-06) y devuelve `(id, True)`.
     """
     exigir_franja_de_medicos(franja)
 
-    disponibles = [
-        item
-        for item in catalogo_medicos_franja
-        if item.get("categoria") == CATEGORIA_MENU_MEDICO and not item.get("sin_servicio", False)
-    ]
+    disponibles = [item for item in catalogo_medicos_franja if _menu_es_valido(item)]
 
     if menu_enviado is not None:
-        if menu_enviado.get("categoria") != CATEGORIA_MENU_MEDICO or menu_enviado.get(
-            "sin_servicio", False
-        ):
+        if not _menu_es_valido(menu_enviado):
             raise DatosInvalidos(
-                {campo: "El ítem seleccionado no corresponde a un menú de médicos."}
+                {campo: "El ítem seleccionado no corresponde a un menú de médicos activo."}
             )
         menu_id = int(menu_enviado["id"])
         ids_disponibles = {int(item["id"]) for item in disponibles}
@@ -225,17 +270,25 @@ def franja_de_marcacion(
 ) -> int | None:
     """Determina la `franja_id` de médicos correspondiente a la hora local de marcación.
 
+    - Si `instante_local` es un `datetime` con zona horaria (`tzinfo is not None`), lo
+      convierte primero a hora local de Colombia (`America/Bogota`).
     - Ignora franjas que no aplican a médicos, intermedias o inactivas (CL-07, S-08).
     - Coincidencia exacta dentro de `[desde, hasta]`; si no coincide y `tolerancia_min > 0`,
       evalúa `[desde - tolerancia, hasta + tolerancia]` eligiendo el borde más cercano.
     - Si queda fuera de todas las franjas, devuelve `None` (CL-04, S-41).
     """
-    hora = instante_local.time() if isinstance(instante_local, datetime) else instante_local
+    if isinstance(instante_local, datetime):
+        if instante_local.tzinfo is not None:
+            hora = instante_local.astimezone(_ZONA_BOGOTA).time()
+        else:
+            hora = instante_local.time()
+    else:
+        hora = instante_local
     seg_hora = _a_segundos(hora)
 
     candidatas: list[tuple[float, float, int, int]] = []
     for franja in franjas_medicos:
-        if not es_franja_de_medicos(franja) or not franja.get("activa", True):
+        if not es_franja_de_medicos(franja):
             continue
         desde_raw = franja.get("desde")
         hasta_raw = franja.get("hasta")
@@ -275,15 +328,20 @@ def recalcular_estados_mes(
     comidas_ordenadas: Sequence[Mapping[str, Any]],
     convenio: Mapping[str, Any] | None,
     festivos: Collection[date],
+    *,
+    usadas_iniciales: Mapping[int, int] | None = None,
 ) -> list[tuple[int, str, int | None]]:
     """Recalcula `(comida_id, estado_convenio, convenio_id)` para todas las comidas de un
     médico en un mes en orden determinista `(fecha ASC, id ASC)` [CL-05].
 
-    Solo las comidas en días hábiles consumen cupo del mes (S-01). El llamador es
-    responsable de excluir periodos `aprobado` antes de invocar esta función.
+    `usadas_iniciales` permite inyectar cupos ya consumidos en subperiodos `aprobado` del
+    mismo mes (p. ej. quincenas aprobadas) para no perder ese consumo al recalcular solo
+    las comidas en periodos abiertos o en revisión.
     """
     ordenadas = sorted(comidas_ordenadas, key=lambda c: (c["fecha"], int(c["id"])))
-    usadas_habiles_por_franja: dict[int, int] = {}
+    usadas_por_franja: dict[int, int] = {
+        int(fid): int(cant) for fid, cant in (usadas_iniciales or {}).items()
+    }
     resultado: list[tuple[int, str, int | None]] = []
 
     for comida in ordenadas:
@@ -291,7 +349,7 @@ def recalcular_estados_mes(
         fecha: date = comida["fecha"]
         franja_id = int(comida["franja_id"])
         habil = es_dia_habil(fecha, festivos)
-        usadas = usadas_habiles_por_franja.get(franja_id, 0)
+        usadas = usadas_por_franja.get(franja_id, 0)
 
         estado, convenio_id = evaluar_estado_convenio(
             fecha=fecha,
@@ -300,8 +358,8 @@ def recalcular_estados_mes(
             es_habil=habil,
             usadas_habiles_mes=usadas,
         )
-        if habil or not FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO:
-            usadas_habiles_por_franja[franja_id] = usadas + 1
+        if habil or (not FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO and estado == "dentro"):
+            usadas_por_franja[franja_id] = usadas + 1
 
         resultado.append((comida_id, estado, convenio_id))
 
