@@ -235,6 +235,12 @@ export function ProgramacionPage({ propsPantalla }) {
             ocupado={publicar.isPending || retirar.isPending}
           />
           <Seccion titulo="Lo que está publicado">
+            {publicado.data?.version ? (
+              <AccionEnLinea
+                texto="Ver versión"
+                a={`/nutricion/programacion/versiones/${publicado.data.version.id}`}
+              />
+            ) : null}
             <ListaDelDia consulta={publicado} rolBase={propsPantalla.rolBase} />
           </Seccion>
         </>

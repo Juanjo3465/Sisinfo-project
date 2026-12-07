@@ -32,15 +32,15 @@ Construir el módulo `programacion`: lectores de censo y de listas de Dinámica 
 | T1 | Servicios, secciones, criterios de prioridad (orden, activación, asignación de secciones con `cambio_prioridad`) y equivalencias con separación líder/general (`test_s10`) | Implementado |
 | T2 | Lector de censos de hospitalización y urgencias, totales de control, cero diagnósticos guardados (`test_s09`, `test_s11`, `test_s12`, `test_s18`) | Implementado |
 | T3 | Lector de listas de Dinámica: combinaciones por mayor costo, NVO, varios registros, adicionales y onces por observación, comparación con el censo y guardar equivalencia al corregir (`test_s19`, `test_s21`, `test_s28` a `test_s37`) | Implementado |
-| T4 | `GET /programacion/hoy`, borrador con diferencias, publicar, retirar, versiones tardías, tarea `marcar_versiones_definitivas` (TP-04) y verificador de corte para B2; concurrencia en publicar | Implementado |
-| T5 | `GET /programacion`, historial y detalle de dietas, cancelación con `dietas.cancelar` (`test_s13`), pacientes, ficha y consumos; concurrencia en retirar y cancelar | Implementado |
+| T4 | `GET /programacion/hoy`, borrador con diferencias, publicar, retirar, versiones tardías (nacen `definitiva`, publican `datos_tardios_incluidos` para P9 y no reemplazan secciones con envíos), tarea `marcar_versiones_definitivas` (TP-04) y verificador de corte para B2; concurrencia en publicar | Implementado |
+| T5 | `GET /programacion` (incluye `corte`: desde cuándo puede enviar la cocina), historial y detalle de dietas, cancelación con `dietas.cancelar` (`test_s13`), pacientes, ficha y consumos; `EXPLAIN` verificado sobre los índices de `dieta_programada`; concurrencia en retirar y cancelar | Implementado |
 | T6 | Servicios internos para P4/P5/P8, resumen de Inicio y semillas `python -m sgda.semillas.programacion` | Implementado |
-| T7 | Programación de hoy (tablero por franja, borrador, publicar, retirar), Versiones publicadas, Equivalencias de textos y Prioridad | Implementado |
-| T8 | Dietas del piso (filtros prioritaria, con cambios, con extras), Detalle de la dieta, Historial de dietas (Nutrición, Enfermería, Hotelería) y Ficha del paciente con Historial de consumo | Implementado |
+| T7 | Programación de hoy (tablero por franja, borrador, publicar, retirar), Versiones publicadas, Versión publicada, Equivalencias de textos y Prioridad | Implementado |
+| T8 | Dietas del piso (filtros prioritaria, con cambios, con extras), Detalle de la dieta, Historial de dietas (Nutrición, Enfermería, Hotelería) y Ficha del paciente con Historial de consumo; piezas reutilizables `ConsultaDietas`, `DetalleDieta`, `FichaPaciente`, `VersionPublicada` y los hooks de `api.js` exportados en `features/programacion` | Implementado |
 
 ## Pendiente fuera de P3
 
-- `EXPLAIN` de las consultas de dietas en el PR de `paquete/p3` a `main`.
+- Copiar al PR de `paquete/p3` a `main` el resultado de `test_explain_dietas_t5.py` (índices `fecha_franja_estado`, `seccion_fecha_franja`, `servicio_fecha` y `paciente_fecha`).
 - Registrar el grupo `programacion` en el CLI de semillas de B1 cuando B1 lo autorice (hoy corre con `python -m sgda.semillas.programacion`).
 
 ## Verificación

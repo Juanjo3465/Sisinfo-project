@@ -9,7 +9,7 @@ import { servidor } from '../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
 import { ProveedorDialogos, ProveedorNotificaciones } from '../../../components/ui/index.js';
 import { RutasSgda } from '../../../rutas/RutasSgda.jsx';
-import { registrarAccionDieta } from '../index.js';
+import { ConsultaDietas, DetalleDieta, FichaPaciente, registrarAccionDieta } from '../index.js';
 
 const NUTRICION = {
   ...USUARIOS_SEMILLA.nutricion,
@@ -216,6 +216,28 @@ const HOY = {
       version: { id: 8, numero: 1, estado: 'vigente', tardia: false, publicada_en: null },
     },
   ],
+};
+
+const VERSION = {
+  id: 7,
+  fecha: '2026-12-07',
+  franja_id: 2,
+  numero: 2,
+  estado: 'retirada',
+  tardia: false,
+  version_anterior_id: 6,
+  publicada_por: 1,
+  publicada_en: '2026-12-07T13:30:00Z',
+  definitiva_en: null,
+  retirada_por: 1,
+  retirada_en: '2026-12-07T13:45:00Z',
+  motivo_retiro: 'Se cargó la lista de otro día',
+  vista_por_cocina_en: null,
+  cargas: [51],
+  secciones: [{ id: 4, codigo: '5A', nombre: 'Medicina interna', dietas: 12 }],
+  dietas: 12,
+  cambios: { ingreso: 1, cambio: 3 },
+  version: 2,
 };
 
 function VisorRuta() {
@@ -571,6 +593,79 @@ describe('Tablero de Programación de hoy', () => {
   });
 });
 
+describe('Versión publicada', () => {
+  it('se abre desde Versiones publicadas y muestra el retiro', async () => {
+    const usuarioEv = userEvent.setup();
+    servidor.use(
+      http.get('/api/v1/versiones-programacion', () =>
+        HttpResponse.json({ elementos: [VERSION], total: 1, pagina: 1, tamano: 25 })
+      ),
+      http.get('/api/v1/versiones-programacion/7', () => HttpResponse.json(VERSION))
+    );
+    renderizarRuta('/nutricion/historiales/versiones', NUTRICION);
+    const enlace = await screen.findByRole('link', { name: /Ver versión 2 del/ });
+    await usuarioEv.click(enlace);
+    expect(await screen.findByText('Se cargó la lista de otro día')).toBeTruthy();
+    expect(screen.getByTestId('ruta-actual').textContent).toBe(
+      '/nutricion/programacion/versiones/7'
+    );
+    expect(screen.getAllByText('Medicina interna').length).toBeGreaterThan(0);
+    expect(screen.getByRole('link', { name: 'Carga 51' }).getAttribute('href')).toBe(
+      '/nutricion/cargas/51'
+    );
+  });
+
+  it('Enfermería no entra a las versiones', async () => {
+    renderizarRuta('/enfermeria/programacion/versiones/7', ENFERMERIA);
+    expect(await screen.findByText(/No encontrado|no existe/i)).toBeTruthy();
+  });
+});
+
+describe('Piezas reutilizables para otros paquetes', () => {
+  function montar(elemento) {
+    servidor.use(http.get('/api/v1/franjas', () => HttpResponse.json(FRANJAS)));
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>{elemento}</MemoryRouter>
+      </QueryClientProvider>
+    );
+  }
+
+  it('ConsultaDietas aplica los filtros fijos del paquete que la monta', async () => {
+    const pedidas = [];
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(NUTRICION)),
+      http.get('/api/v1/dietas-programadas', ({ request }) => {
+        pedidas.push(new URL(request.url));
+        return HttpResponse.json({ elementos: [DIETA], total: 1, pagina: 1, tamano: 25 });
+      })
+    );
+    montar(<ConsultaDietas rolBase="nutricion" filtrosFijos={{ seccion_id: 4 }} />);
+    expect((await screen.findAllByText('Rosa Elena Pardo')).length).toBeGreaterThan(0);
+    expect(pedidas[0].searchParams.get('seccion_id')).toBe('4');
+  });
+
+  it('DetalleDieta y FichaPaciente se muestran fuera de sus pantallas', async () => {
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(NUTRICION)),
+      http.get('/api/v1/dietas-programadas/31', () => HttpResponse.json(DIETA)),
+      http.get('/api/v1/pacientes/11', () => HttpResponse.json(FICHA)),
+      http.get('/api/v1/pacientes/11/consumos', () =>
+        HttpResponse.json({ elementos: [], peticiones: [], total: 0, pagina: 1, tamano: 25 })
+      )
+    );
+    montar(
+      <>
+        <DetalleDieta dietaId="31" rolBase="nutricion" />
+        <FichaPaciente pacienteId="11" rolBase="nutricion" />
+      </>
+    );
+    expect((await screen.findAllByText('Alérgica al maní')).length).toBeGreaterThan(0);
+    expect(await screen.findByRole('heading', { name: 'Rosa Elena Pardo' })).toBeTruthy();
+  });
+});
+
 describe('Accesibilidad de las pantallas nuevas en escritorio y celular', () => {
   const casos = [
     ['Detalle de la dieta', '/nutricion/dietas/31', NUTRICION_CANCELA, 'Alérgica al maní'],
@@ -582,6 +677,7 @@ describe('Accesibilidad de las pantallas nuevas en escritorio y celular', () => 
       'Nueva equivalencia',
     ],
     ['Prioridad', '/nutricion/configuracion/prioridad', NUTRICION_LIDER, 'Criterios en orden'],
+    ['Versión publicada', '/nutricion/programacion/versiones/7', NUTRICION, 'Listas incluidas'],
   ];
 
   for (const ancho of [1440, 390]) {
@@ -604,7 +700,8 @@ describe('Accesibilidad de las pantallas nuevas en escritorio y celular', () => 
             HttpResponse.json({ elementos: [EQUIVALENCIA], total: 1, pagina: 1, tamano: 25 })
           ),
           http.get('/api/v1/criterios-prioridad', () => HttpResponse.json(CRITERIOS)),
-          http.get('/api/v1/servicios', () => HttpResponse.json(SERVICIOS))
+          http.get('/api/v1/servicios', () => HttpResponse.json(SERVICIOS)),
+          http.get('/api/v1/versiones-programacion/7', () => HttpResponse.json(VERSION))
         );
         const { container } = renderizarRuta(ruta, usuario);
         expect((await screen.findAllByText(texto)).length).toBeGreaterThan(0);

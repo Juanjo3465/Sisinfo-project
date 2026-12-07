@@ -112,68 +112,62 @@ function HistorialConsumo({ pacienteId, franjas }) {
   );
 }
 
-export function FichaPacientePage({ propsPantalla }) {
-  const { id } = useParams();
-  const navegar = useNavigate();
-  const consulta = usePaciente(id);
+export function FichaPaciente({ pacienteId, rolBase }) {
+  const consulta = usePaciente(pacienteId);
   const franjasConsulta = useFranjasPacientes();
   const franjas = Object.fromEntries((franjasConsulta.data ?? []).map((f) => [f.id, f.nombre]));
   const estado = useEstadoDeConsulta(consulta, {
     tituloNoEncontrado: 'Paciente no encontrado',
     detalleNoEncontrado: 'El paciente no existe o ya no está disponible.',
   });
+  if (!estado.listo) return estado.elemento;
   const ficha = consulta.data;
+  return (
+    <>
+      <Seccion titulo={ficha.nombre}>
+        <ParesClaveValor
+          pares={[
+            { clave: 'Historia clínica', valor: ficha.historia_clinica },
+            { clave: 'Edad', valor: ficha.edad ?? '—' },
+            {
+              clave: 'Prioridad',
+              valor: ficha.prioridad ? ficha.prioridad.criterio : 'Sin prioridad',
+            },
+            { clave: 'Piso', valor: ficha.servicio?.piso ?? '—' },
+            {
+              clave: 'Sección',
+              valor: ficha.seccion?.codigo
+                ? `${ficha.seccion.codigo} · ${ficha.seccion.nombre}`
+                : '—',
+            },
+            { clave: 'Cama', valor: ficha.cama ?? '—' },
+            {
+              clave: 'Según el censo de',
+              valor: ficha.censo_generado_en ? formatearFechaHora(ficha.censo_generado_en) : '—',
+            },
+          ]}
+        />
+      </Seccion>
+      <Seccion titulo="Dieta y restricciones de hoy" descripcion={formatearFechaCorta(ficha.fecha)}>
+        <DietasDeHoy ficha={ficha} franjas={franjas} rutaDetalle={rutaDetalleDe(rolBase)} />
+      </Seccion>
+      <Seccion titulo="Historial de consumo">
+        <HistorialConsumo pacienteId={pacienteId} franjas={franjas} />
+      </Seccion>
+    </>
+  );
+}
+
+export function FichaPacientePage({ propsPantalla }) {
+  const { id } = useParams();
+  const navegar = useNavigate();
   return (
     <PantallaProgramacion
       propsPantalla={propsPantalla}
       titulo="Ficha del paciente"
       alVolver={() => navegar(-1)}
     >
-      {estado.listo ? (
-        <>
-          <Seccion titulo={ficha.nombre}>
-            <ParesClaveValor
-              pares={[
-                { clave: 'Historia clínica', valor: ficha.historia_clinica },
-                { clave: 'Edad', valor: ficha.edad ?? '—' },
-                {
-                  clave: 'Prioridad',
-                  valor: ficha.prioridad ? ficha.prioridad.criterio : 'Sin prioridad',
-                },
-                { clave: 'Piso', valor: ficha.servicio?.piso ?? '—' },
-                {
-                  clave: 'Sección',
-                  valor: ficha.seccion?.codigo
-                    ? `${ficha.seccion.codigo} · ${ficha.seccion.nombre}`
-                    : '—',
-                },
-                { clave: 'Cama', valor: ficha.cama ?? '—' },
-                {
-                  clave: 'Según el censo de',
-                  valor: ficha.censo_generado_en
-                    ? formatearFechaHora(ficha.censo_generado_en)
-                    : '—',
-                },
-              ]}
-            />
-          </Seccion>
-          <Seccion
-            titulo="Dieta y restricciones de hoy"
-            descripcion={formatearFechaCorta(ficha.fecha)}
-          >
-            <DietasDeHoy
-              ficha={ficha}
-              franjas={franjas}
-              rutaDetalle={rutaDetalleDe(propsPantalla.rolBase)}
-            />
-          </Seccion>
-          <Seccion titulo="Historial de consumo">
-            <HistorialConsumo pacienteId={id} franjas={franjas} />
-          </Seccion>
-        </>
-      ) : (
-        estado.elemento
-      )}
+      <FichaPaciente pacienteId={id} rolBase={propsPantalla.rolBase} />
     </PantallaProgramacion>
   );
 }

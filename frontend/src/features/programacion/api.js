@@ -230,3 +230,11 @@ export function useEditarSeccion() {
     cuerpo,
   }));
 }
+
+export function useVersion(versionId) {
+  return useQuery({
+    queryKey: [RAIZ, 'version', String(versionId)],
+    queryFn: () => api(`/versiones-programacion/${versionId}`),
+    enabled: Boolean(versionId),
+  });
+}

@@ -1,5 +1,11 @@
 import { useState } from 'react';
-import { CampoTexto, Selector, Tabla, useEstadoDeConsulta } from '../../components/ui/index.js';
+import {
+  AccionEnLinea,
+  CampoTexto,
+  Selector,
+  Tabla,
+  useEstadoDeConsulta,
+} from '../../components/ui/index.js';
 import { formatearFechaCorta, formatearFechaHora } from '../../formato.js';
 import { useFranjasPacientes, useVersiones } from './api.js';
 import { PantallaProgramacion } from './PantallaProgramacion.jsx';
@@ -33,6 +39,17 @@ function Resultados({ consulta, franjas, pagina, alCambiarPagina }) {
         { clave: 'estado', titulo: 'Estado' },
         { clave: 'tardia', titulo: 'Tardía' },
         { clave: 'publicada_en', titulo: 'Publicada' },
+        {
+          clave: 'ver',
+          titulo: 'Detalle',
+          render: (fila) => (
+            <AccionEnLinea
+              texto="Ver versión"
+              a={`/nutricion/programacion/versiones/${fila.id}`}
+              nombreAccesible={`Ver ${fila.numero.toLowerCase()} del ${fila.fecha}`}
+            />
+          ),
+        },
       ]}
       filas={filas}
       paginacion={{
@@ -45,6 +62,7 @@ function Resultados({ consulta, franjas, pagina, alCambiarPagina }) {
         titulo: `${fila.fecha} · ${fila.franja}`,
         detalle: `${fila.numero} · ${fila.estado}`,
         valor: fila.publicada_en,
+        a: `/nutricion/programacion/versiones/${fila.id}`,
       })}
     />
   );

@@ -1214,6 +1214,18 @@ def publicar_version(
             "tardia": tardia,
         },
     )
+    if tardia:
+        periodo = parametros.periodo_de_fecha(db, version.fecha)
+        eventos.publicar(
+            db,
+            eventos.Evento.DATOS_TARDIOS_INCLUIDOS,
+            {
+                "version_id": version.id,
+                "fecha": version.fecha.isoformat(),
+                "franja_id": version.franja_id,
+                **({"periodo_id": periodo.id} if periodo is not None else {}),
+            },
+        )
     return _version(db, version)
 
 
@@ -1613,10 +1625,12 @@ def _orden_de_lista(dieta: DietaProgramada, nombres: _Nombres) -> tuple:
 def programacion_del_dia(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
     exigir_permiso(usuario, PERMISO_CONSULTAR_DIETAS)
     version = repositorio.version_activa(db, filtros.fecha, filtros.franja_id)
+    corte = _iso(corte_de_franja(db, filtros.franja_id, filtros.fecha))
     if version is None:
         return {
             "version": None,
             "definitiva": False,
+            "corte": corte,
             "servicios": [],
         }
     dietas = repositorio.dietas_para_lista(db, version.id, filtros.servicio_id, filtros.seccion_id)
@@ -1662,6 +1676,7 @@ def programacion_del_dia(db: Session, usuario: UsuarioActual, filtros: Any) -> d
             "vista_por_cocina_en": _iso(version.vista_por_cocina_en),
         },
         "definitiva": version.estado == "definitiva",
+        "corte": corte,
         "servicios": sorted(servicios.values(), key=lambda s: s["piso"]),
     }
 
