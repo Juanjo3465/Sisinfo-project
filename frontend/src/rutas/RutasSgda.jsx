@@ -27,6 +27,11 @@ import {
   CargarExcelConveniosPage,
   DetalleEditarConvenioPage,
 } from '../features/convenios/index.js';
+import {
+  ComidasDelMedicoPage,
+  DetalleEditarComidaMedicoPage,
+  RegistrarComidaMedicoPage,
+} from '../features/consumos_medicos/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -457,6 +462,77 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                   tema={tema}
                   alCambiarTema={alCambiarTema}
                   soloLectura
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/hoteleria/medicos/comidas/nueva"
+            element={
+              <ConPermiso
+                codigo="comidas_medicos.registrar"
+                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <RegistrarComidaMedicoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/hoteleria/medicos/comidas/:id"
+            element={
+              <ConPermiso
+                codigo="comidas_medicos.registrar"
+                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <DetalleEditarComidaMedicoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/hoteleria/medicos/:id/comidas"
+            element={
+              <ConPermiso
+                codigo="comidas_medicos.registrar"
+                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <ComidasDelMedicoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/docencia/medicos/:id/comidas"
+            element={
+              rolBase === 'docencia' ? (
+                <ComidasDelMedicoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
                 />
               ) : (
                 <SinPermiso rutaInicio={rutaInicio} />
