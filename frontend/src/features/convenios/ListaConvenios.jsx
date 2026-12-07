@@ -179,7 +179,10 @@ export function ListaConvenios({
           etiqueta="Mes"
           tipo="month"
           valor={mes}
-          alCambiar={alCambiarFiltro(setMes)}
+          alCambiar={(valor) => {
+            setMes(valor || mesActualIso());
+            setPagina(1);
+          }}
           nombre="mes"
         />
         <CampoTexto
