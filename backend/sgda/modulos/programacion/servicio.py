@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Any
 
 from sqlalchemy.orm import Session
 
@@ -686,3 +688,73 @@ def registrar_censo_de_carga(db: Session, carga_id: int, area_codigo: str) -> in
                 registrar_fila_censo(db, area_codigo, {**fila.datos, **fila.correcciones}, fila.id)
                 registradas += 1
         ultimo = filas[-1].id
+
+
+LIMITE_COINCIDENCIAS = 500
+_ganchos: dict[str, Callable[..., Any]] = {}
+
+
+def ubicacion_actual(db: Session, paciente_id: int) -> dominio.Ubicacion:
+    encontrado = repositorio.ultimo_registro_de_paciente(db, paciente_id)
+    if encontrado is not None:
+        registro, seccion, servicio_piso, area, cama = encontrado
+        if repositorio.ultimos_censos(db).get(area.id) == registro.generado_en:
+            return dominio.Ubicacion(
+                paciente_id=paciente_id,
+                area_id=area.id,
+                area_codigo=area.codigo,
+                servicio_id=servicio_piso.id,
+                piso=servicio_piso.piso,
+                seccion_id=seccion.id,
+                seccion_codigo=seccion.codigo,
+                seccion_nombre=seccion.nombre,
+                cama_id=cama.id if cama else None,
+                cama_codigo=cama.codigo if cama else None,
+                edad=registro.edad,
+                generado_en=registro.generado_en,
+            )
+    raise NoEncontrado("El paciente no está en el último censo.")
+
+
+def prioridad_de(db: Session, paciente_id: int) -> tuple[int, int] | None:
+    ubicacion = ubicacion_actual(db, paciente_id)
+    return prioridad_para(db, ubicacion.edad, ubicacion.seccion_id)
+
+
+def pacientes_que_coinciden(
+    db: Session,
+    q: str,
+    *,
+    servicio_id: int | None = None,
+    seccion_id: int | None = None,
+    limite: int = LIMITE_COINCIDENCIAS,
+) -> list[int]:
+    texto = " ".join(q.split())
+    if not texto:
+        return []
+    return repositorio.pacientes_en_ultimo_censo(
+        db, repositorio.ultimos_censos(db), texto, servicio_id, seccion_id, limite
+    )
+
+
+def _registrar_gancho(nombre: str, funcion: Callable[..., Any]) -> None:
+    actual = _ganchos.get(nombre)
+    if actual is not None and actual is not funcion:
+        raise ValueError(f"Ya hay una función registrada para {nombre!r}.")
+    _ganchos[nombre] = funcion
+
+
+def registrar_enriquecedor_peticiones(funcion: Callable[..., Any]) -> None:
+    _registrar_gancho("enriquecedor_peticiones", funcion)
+
+
+def registrar_enriquecedor_envios(funcion: Callable[..., Any]) -> None:
+    _registrar_gancho("enriquecedor_envios", funcion)
+
+
+def registrar_proveedor_consumos_peticiones(funcion: Callable[..., Any]) -> None:
+    _registrar_gancho("proveedor_consumos_peticiones", funcion)
+
+
+def gancho(nombre: str) -> Callable[..., Any] | None:
+    return _ganchos.get(nombre)

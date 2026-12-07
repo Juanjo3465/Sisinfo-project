@@ -401,3 +401,19 @@ def fecha_de_orden(texto: str) -> datetime | None:
         return datetime(int(anio), int(mes), int(dia), int(hora or 0), int(minuto or 0))
     except ValueError:
         return None
+
+
+@dataclass(frozen=True)
+class Ubicacion:
+    paciente_id: int
+    area_id: int
+    area_codigo: str
+    servicio_id: int
+    piso: int
+    seccion_id: int
+    seccion_codigo: str
+    seccion_nombre: str
+    cama_id: int | None
+    cama_codigo: str | None
+    edad: int | None
+    generado_en: datetime
