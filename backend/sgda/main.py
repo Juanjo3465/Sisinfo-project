@@ -113,6 +113,27 @@ def _verificar_rutas_unicas(declaradas: list[tuple[str, APIRoute]]) -> None:
             vistas.add(clave)
 
 
+def _conectar_verificador_periodo() -> None:
+    """Conecta `parametros.periodo_de_fecha` con el gancho de `cargas` sin acoplar
+    los dos módulos de nivel 2 [guía P2 §2.2]."""
+    if (
+        find_spec("sgda.modulos.cargas.servicio") is None
+        or find_spec("sgda.modulos.parametros.servicio") is None
+    ):
+        return
+    from sgda.modulos.cargas import servicio as cargas_servicio
+    from sgda.modulos.parametros import servicio as parametros_servicio
+
+    def _verificador(db, fecha):
+        p = parametros_servicio.periodo_de_fecha(db, fecha)
+        return None if p is None else cargas_servicio.PeriodoInfo(id=p.id, estado=p.estado)
+
+    try:
+        cargas_servicio.registrar_verificador_periodo(_verificador)
+    except ValueError:
+        pass
+
+
 def crear_app() -> FastAPI:
     _validar_config()
     app = FastAPI(
@@ -130,6 +151,7 @@ def crear_app() -> FastAPI:
     registrar_manejadores_error(app)
 
     routers = [*_ROUTERS_CORE, *_cargar_modulos()]
+    _conectar_verificador_periodo()
     declaradas = rutas_declaradas(routers)
     _verificar_rutas_unicas(declaradas)
     for router in routers:

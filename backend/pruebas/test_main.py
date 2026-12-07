@@ -140,6 +140,12 @@ def test_produccion_exige_credenciales_s3(monkeypatch):
         main._validar_config()
 
 
+# Rutas POST de consulta pura sin efectos (no persisten nada) [guía P2 §2.11].
+_POST_SIN_EFECTOS = {
+    "/api/v1/incrementos-precio/previsualizar",
+}
+
+
 def test_toda_ruta_post_fuera_de_auth_tiene_idempotencia():
     """Red de seguridad [LT 14, Restricción #28]: todo POST de acción fuera de /auth/*
     debe llevar `@con_idempotencia`."""
@@ -149,6 +155,7 @@ def test_toda_ruta_post_fuera_de_auth_tiene_idempotencia():
         for path, ruta in app.state.rutas_sgda
         if "POST" in (ruta.methods or set())
         and not path.startswith("/api/v1/auth/")
+        and path not in _POST_SIN_EFECTOS
         and not getattr(ruta.endpoint, "_sgda_con_idempotencia", False)
     ]
     assert sin_idempotencia == []

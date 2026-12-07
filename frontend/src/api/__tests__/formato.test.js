@@ -13,6 +13,7 @@ describe('Formato en hora de Bogotá y es-CO (T6)', () => {
     expect(formatearFechaCorta(fecha)).toBe('8 nov');
     expect(formatearFechaHora(fecha)).toBe('8 nov · 12:41');
     expect(formatearFechaLarga(fecha)).toBe('8 nov 2026');
+    expect(formatearFechaLarga('2026-12-01')).toBe('1 dic 2026');
   });
 
   it('maneja DATE puro sin retroceder día, UTC sin sufijo Z y valores nulos', () => {
