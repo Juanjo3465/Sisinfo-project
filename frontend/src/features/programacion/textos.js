@@ -79,3 +79,25 @@ export const TIPOS_EQUIVALENCIA = {
   adicional: 'Adicional',
   franja: 'Franja',
 };
+
+export function opcionesPisos(serviciosData) {
+  return (serviciosData?.areas ?? []).flatMap((area) =>
+    area.servicios.map((servicio) => ({
+      valor: String(servicio.id),
+      etiqueta: `Piso ${servicio.piso} · ${servicio.nombre}`,
+    }))
+  );
+}
+
+export function opcionesSecciones(serviciosData, servicioId) {
+  return (serviciosData?.areas ?? []).flatMap((area) =>
+    area.servicios
+      .filter((servicio) => !servicioId || String(servicio.id) === String(servicioId))
+      .flatMap((servicio) =>
+        servicio.secciones.map((seccion) => ({
+          valor: String(seccion.id),
+          etiqueta: `${seccion.codigo} · ${seccion.nombre}`,
+        }))
+      )
+  );
+}

@@ -8,6 +8,7 @@ import {
   DialogoConfirmacion,
   ParesClaveValor,
   Seccion,
+  Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
 import { useClaveIdempotencia } from '../../api/ayudas.js';
@@ -21,6 +22,7 @@ import estilos from './Programacion.module.css';
 
 function DialogoCancelar({ abierto, alConfirmar, alCancelar }) {
   const [motivo, setMotivo] = useState('');
+  const [intentado, setIntentado] = useState(false);
   const valido = motivo.trim().length >= 3;
   return (
     <DialogoConfirmacion
@@ -30,14 +32,20 @@ function DialogoCancelar({ abierto, alConfirmar, alCancelar }) {
       textoConfirmar="Sí, cancelar dieta"
       textoCancelar="No, volver"
       tipoConfirmar="Alerta"
-      alConfirmar={() => valido && alConfirmar(motivo.trim())}
+      alConfirmar={() => {
+        if (!valido) {
+          setIntentado(true);
+          return;
+        }
+        alConfirmar(motivo.trim());
+      }}
       alCancelar={alCancelar}
     >
       <CampoTexto
         etiqueta="Motivo"
         valor={motivo}
         alCambiar={setMotivo}
-        mensajeError={motivo && !valido ? 'Escribe al menos 3 caracteres.' : undefined}
+        mensajeError={(motivo || intentado) && !valido ? 'Escribe al menos 3 caracteres.' : undefined}
         ayuda="Por ejemplo: paciente en ayuno para cirugía."
       />
     </DialogoConfirmacion>
@@ -111,6 +119,38 @@ function Contenido({ consulta, rolBase, puedeCancelar, alCancelar }) {
                 valor: dieta.ordenada_en ? formatearFechaHora(dieta.ordenada_en) : '—',
               },
             ]}
+          />
+        </Seccion>
+      ) : null}
+      {dieta.envio || dieta.envio_id != null ? (
+        <Seccion titulo="Envío">
+          <ParesClaveValor
+            pares={[
+              { clave: 'Envío', valor: `#${dieta.envio?.id ?? dieta.envio_id}` },
+              ...(dieta.envio?.estado ? [{ clave: 'Estado', valor: dieta.envio.estado }] : []),
+            ]}
+          />
+        </Seccion>
+      ) : null}
+      {dieta.peticiones?.length ? (
+        <Seccion titulo="Peticiones extra">
+          <Tabla
+            columnas={[
+              { clave: 'tipo', titulo: 'Tipo' },
+              { clave: 'detalle', titulo: 'Detalle' },
+              { clave: 'estado', titulo: 'Estado' },
+            ]}
+            filas={dieta.peticiones.map((p, indice) => ({
+              id: p.id ?? indice,
+              tipo: p.tipo ?? 'Petición',
+              detalle: p.detalle ?? p.observacion ?? p.dieta ?? '—',
+              estado: p.estado ?? '—',
+            }))}
+            mapearAMovil={(p) => ({
+              titulo: p.tipo,
+              detalle: p.detalle,
+              valor: p.estado,
+            })}
           />
         </Seccion>
       ) : null}
