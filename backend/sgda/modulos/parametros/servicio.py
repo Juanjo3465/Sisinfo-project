@@ -669,6 +669,18 @@ def obtener_franja(db: Session, franja_id: int) -> Franja:
     return franja
 
 
+def items_vigentes_para_programacion(db: Session, fecha: date | None = None) -> list[MenuDieta]:
+    """Ítems vigentes de `dieta` y `adicional` del contrato vigente (público para P3)."""
+    dia = fecha or fecha_hoy()
+    contrato = repositorio.contrato_vigente_en(db, dia) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        return []
+    consulta = repositorio.consulta_items(db, contrato.id, vigente=True, hoy=dia).where(
+        MenuDieta.categoria.in_(("dieta", "adicional"))
+    )
+    return list(db.scalars(consulta))
+
+
 def _validar_franjas_del_contrato(
     db: Session,
     contrato_id: int,

@@ -457,6 +457,29 @@ def test_editar_inexistente_es_404(lider, datos):
     assert r.status_code == 404
 
 
+def test_lider_puede_desactivar_equivalencia_con_item_vencido(lider, datos, fabrica_sesion_pruebas):
+    with fabrica_sesion_pruebas() as db, db.begin():
+        eq = EquivalenciaTexto(
+            tipo="dieta",
+            texto_normalizado="DIETA VENCIDA",
+            texto_ejemplo="Dieta vencida",
+            menu_dieta_id=datos["vencida"],
+            activa=True,
+            creada_por=datos["lider"],
+            creada_en=datetime(2025, 6, 1, 12, 0),
+        )
+        db.add(eq)
+        db.flush()
+        eq_id = eq.id
+
+    r = lider.patch(
+        f"/equivalencias/{eq_id}",
+        json={"activa": False, "motivo": "Item vencido", "version": 1},
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["activa"] is False
+
+
 def test_nutricionista_no_lider_no_puede_editar(lider, nutri, datos):
     creada = _hipo(lider, datos)
     r = nutri.patch(

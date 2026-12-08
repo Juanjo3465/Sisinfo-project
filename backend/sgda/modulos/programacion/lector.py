@@ -114,8 +114,16 @@ def _leer_xlsx(contenido: bytes) -> list[list[Any]]:
 
 
 def _leer_csv(contenido: bytes) -> list[list[Any]]:
-    texto = contenido.decode("utf-8-sig")
-    return [[c if c != "" else None for c in fila] for fila in csv.reader(io.StringIO(texto))]
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = contenido.decode("latin-1")
+    primera = next((linea for linea in texto.splitlines() if linea.strip()), "")
+    delimitador = ";" if primera.count(";") > primera.count(",") else ","
+    return [
+        [c if c != "" else None for c in fila]
+        for fila in csv.reader(io.StringIO(texto), delimiter=delimitador)
+    ]
 
 
 def tabla_desde_bytes(contenido: bytes, nombre: str | None = None) -> list[list[Any]]:
@@ -591,7 +599,6 @@ class LectorDinamica:
     def __init__(self, tipo: str, area: str) -> None:
         self.tipo = tipo
         self.area = area
-        self._contexto: _ContextoLista | None = None
 
     def permiso_cargar(self, subtipo: str | None) -> str:
         return servicio.PERMISO_CARGAR
@@ -622,19 +629,22 @@ class LectorDinamica:
         )
 
     def _preparar(self, db: Session, carga: cargas.ContextoCarga) -> _ContextoLista:
-        if self._contexto is not None and self._contexto.carga_id == carga.carga_id:
-            return self._contexto
+        cache = db.info.setdefault("_contexto_dinamica", {})
+        clave = (self.tipo, carga.carga_id)
+        if clave in cache:
+            return cache[clave]
         fecha = carga.fecha_servicio or carga.campos.get("fecha_servicio")
         franja_id = carga.franja_id or carga.campos.get("franja_id")
         corte = servicio.corte_de_franja(db, franja_id, fecha)
-        self._contexto = _ContextoLista(
+        contexto = _ContextoLista(
             carga_id=carga.carga_id,
             fecha=fecha,
             franja_id=franja_id,
-            diccionario=dominio.diccionario_de(servicio.diccionario_activo(db)),
+            diccionario=dominio.diccionario_de(servicio.diccionario_activo(db, fecha)),
             censo=servicio.censo_de_referencia(db, self.area, corte),
         )
-        return self._contexto
+        cache[clave] = contexto
+        return contexto
 
     def validar(
         self, db: Session, carga: cargas.ContextoCarga, fila: cargas.FilaLeida
@@ -733,7 +743,33 @@ class LectorDinamica:
         return cargas.ResultadoAplicacion(filas_aplicadas=0)
 
     def resumen(self, db: Session, carga_id: int) -> Mapping[str, Any]:
-        return {}
+        filas = cargas.listar_filas_validas(db, carga_id, limite=5000)
+        if not filas:
+            return {}
+        fecha = next((f.vinculos.get("fecha") for f in filas if f.vinculos.get("fecha")), None)
+        franja_id = next(
+            (f.vinculos.get("franja_id") for f in filas if f.vinculos.get("franja_id")), None
+        )
+        if fecha is None or franja_id is None:
+            return {}
+        corte = servicio.corte_de_franja(db, franja_id, fecha)
+        censo = servicio.censo_de_referencia(db, self.area, corte)
+        if censo is None:
+            return {}
+        secciones = {f.datos.get("seccion_codigo") for f in filas if f.datos.get("seccion_codigo")}
+        camas_lista = {
+            (f.datos.get("seccion_codigo") or "", f.datos.get("cama") or "")
+            for f in filas
+            if f.datos.get("cama")
+        }
+        faltantes = sum(
+            1
+            for candidatas in censo.camas.values()
+            for cama in candidatas
+            if cama.seccion_codigo in secciones
+            and (cama.seccion_codigo, cama.cama) not in camas_lista
+        )
+        return {"camas_censo_faltantes": faltantes}
 
     def al_corregir_observacion(
         self, db: Session, observacion: cargas.ObservacionCorregida
@@ -748,7 +784,7 @@ class LectorDinamica:
         servicio.guardar_equivalencia_desde_carga(
             db, observacion.valor_archivo, dieta, observacion.corregida_por
         )
-        self._contexto = None
+        db.info.pop("_contexto_dinamica", None)
 
 
 LECTORES_DINAMICA = (

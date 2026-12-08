@@ -208,6 +208,7 @@ class ParteObservacion:
 
 
 _SEPARADOR = "/"
+_SEPARADORES_TEXTO = re.compile(r"[,.;()+]+")
 _CANTIDAD_ANTES = re.compile(r"(\d+)\s*(?:X\s*)?$")
 _LARGO_MAXIMO_TERMINO = 8
 
@@ -217,8 +218,9 @@ def diccionario_de(terminos: list[Termino]) -> dict[str, Termino]:
 
 
 def _palabras(texto: str) -> list[str]:
-    limpio = normalizar_texto(texto.replace("/", f" {_SEPARADOR} ").replace("+", " "))
-    return limpio.split(" ") if limpio else []
+    limpio = _SEPARADORES_TEXTO.sub(" ", texto.replace("/", f" {_SEPARADOR} "))
+    normalizado = normalizar_texto(limpio)
+    return normalizado.split(" ") if normalizado else []
 
 
 def _sugerencia(texto: str, diccionario: dict[str, Termino]) -> str | None:
