@@ -759,7 +759,7 @@ Un convenio es **médico + mes**: cuántas comidas de cada tipo tiene en el mes 
 | `convenio` | `id`, `medico_id` FK, `mes` DATE (primer día del mes; UK con `medico_id`), `servicio_medico_id` FK N, `tipo_menu` CK `normal`, `vegetariano`, `observaciones` TEXT N, `estado` CK `vigente`, `terminado`, `version` | Uno por médico y mes. `terminado`: lo quitó Docencia (formulario del líder, o un archivo en modo reemplazar en el que ya no aparece) |
 | `cupo_comida` | `convenio_id` PK FK, `franja_id` PK FK (desayuno, almuerzo, cena, refrigerio), `cantidad` SMALLINT | Comidas del mes en días hábiles. 0 = no tiene esa comida |
 | `fecha_especial` | `convenio_id` PK FK, `fecha` PK, `franja_id` PK FK (almuerzo) | Sábados, domingos y festivos en que tiene la comida (las «SI» del archivo de novedades). Fuera del cupo de días hábiles |
-| `festivo` | `fecha` PK, `nombre`, `registrado_por`, `registrado_en` | Calendario de festivos de Colombia: viene con las semillas (los festivos oficiales de cada año) y lo mantiene el **líder de Docencia**. Define qué es día hábil para los cupos |
+| `festivo` | `fecha` PK, `nombre`, `activo` BOOLEAN (por defecto `TRUE`), `registrado_por`, `registrado_en` | Calendario de festivos de Colombia: viene con las semillas (los festivos oficiales de cada año) y lo mantiene el **líder de Docencia**. La fecha es inmutable y nunca se usa `DELETE` (se deshabilita con `activo = FALSE`). Define qué es día hábil para los cupos |
 | `cambio_convenio` | `id`, `convenio_id` FK, `en`, `cambio` CK `creado`, `cupos`, `fechas_especiales`, `tipo_menu`, `servicio`, `observaciones`, `terminado`, `antes` JSON N, `despues` JSON N, `origen` CK `formulario`, `excel`, `fila_carga_id` N, `usuario_id`, `motivo` N (obligatorio en formulario) | Historial |
 
 Índices: `convenio (mes, estado)`; `fecha_especial (fecha)`; `cambio_convenio (convenio_id, en)`.
@@ -810,7 +810,8 @@ Dos formatos .xlsx, una hoja cada uno, encabezado en las filas 1 a 3 con celdas 
 | `fila_carga_id` | BIGINT | N | FK `fila_carga` |
 | `convenio_id` | INT | N | FK `convenio` |
 | `estado_convenio` | VARCHAR(20) | | CK `dentro`, `sin_convenio`, `sobre_limite`, `fuera_de_fecha` (fin de semana o festivo sin fecha especial) |
-| `marcacion_id` | BIGINT | N | FK `marcacion` |
+| `marcacion_id` | BIGINT | N | FK `marcacion`, UK (`uq_comida_medico_marcacion`, relación 1-a-1; permite múltiples `NULL`) |
+| `anulada` | BOOLEAN | | `FALSE` por defecto. Anulación lógica (sin `DELETE`): excluye la comida de cupos, recálculo (`CONVENIO_ACTUALIZADO`), enlace biométrico y cruce P9 |
 | `liquidable` | BOOLEAN | | Generada: `estado_convenio = 'dentro' AND marcacion_id IS NOT NULL` |
 | `registrada_por` | INT | | FK `usuario`. Cualquier usuario de hotelería |
 | `registrada_en` | DATETIME(6) | | |
@@ -1051,3 +1052,5 @@ Resueltos con el cliente el 29 nov: adicionales en franjas intermedias (todos; d
 Resueltos también el 29 nov: envío tardío hasta el inicio de la siguiente franja normal; cancelar dietas con un permiso que se otorga al crear el usuario; la contingencia de envíos la sube el contratista.
 
 No quedan puntos abiertos con el cliente sobre el modelo. Cancelar dietas: hasta el corte de la franja y solo usuarios de Nutrición (29 nov). Lo que falta confirmar (archivo digital de las listas, columna «Espacio Servicio de Alimentos», quién configura el corte) está en `docs/supuestos-por-confirmar.md`.
+
+**Mejora técnica futura (post-MVP):** evaluar agregar una columna explícita `tipo_menu` (`normal` / `vegetariano`, nullable para dietas/adicionales) en `menu_dieta` para reemplazar la detección por subcadena (`RAIZ_MENU_VEGETARIANO = "vegetarian"`) en `consumos_medicos/dominio.py` (`S-06`).

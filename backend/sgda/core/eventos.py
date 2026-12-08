@@ -82,8 +82,8 @@ CATALOGO: frozenset[str] = frozenset(
     v for k, v in vars(Evento).items() if not k.startswith("_") and isinstance(v, str)
 )
 
-# Claves de `datos` que esperan un instante/fecha en texto ISO.
-_CLAVES_FECHA = frozenset({"fecha", "desde", "hasta"})
+# Claves de `datos` que esperan un instante/fecha o mes en texto ISO.
+_CLAVES_FECHA = frozenset({"fecha", "desde", "hasta", "mes"})
 _MAX_TEXTO = 100
 
 

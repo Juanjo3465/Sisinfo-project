@@ -1,0 +1,119 @@
+/* Estilos del módulo Convenios (P6). Exclusivamente tokens del sistema de diseño. */
+
+.barraAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-12);
+  justify-content: flex-end;
+  margin-bottom: var(--espacio-16);
+}
+
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--espacio-12);
+  align-items: end;
+  margin-bottom: var(--espacio-16);
+}
+
+@media (max-width: 1024px) {
+  .filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .filtros {
+    grid-template-columns: 1fr;
+  }
+}
+
+.listaCompacta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-4) var(--espacio-12);
+}
+
+.etiquetaDato {
+  white-space: nowrap;
+}
+
+.subtexto {
+  display: block;
+  color: var(--texto-tinta-2);
+}
+
+.estadoVigente {
+  color: var(--estado-ok-texto);
+}
+
+.estadoTerminado {
+  color: var(--estado-alerta-texto);
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.rejilla {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espacio-16);
+}
+
+.rejillaCupos {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--espacio-12);
+}
+
+@media (max-width: 767px) {
+  .rejilla,
+  .rejillaCupos {
+    grid-template-columns: 1fr;
+  }
+}
+
+.filaAgregarFecha {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--espacio-12);
+  align-items: end;
+}
+
+.listaFechas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+  margin-top: var(--espacio-8);
+}
+
+.etiquetaFecha {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  padding: var(--espacio-4) var(--espacio-12);
+  border: 1px solid var(--borde-suave);
+  border-radius: var(--radio-pill);
+  background: var(--superficie-2);
+}
+
+.filaBotones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-12);
+  margin-top: var(--espacio-16);
+}
+
+.accionesCelda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+}
+
+.enlaceAccion {
+  color: var(--acento-primario);
+  text-decoration: underline;
+}

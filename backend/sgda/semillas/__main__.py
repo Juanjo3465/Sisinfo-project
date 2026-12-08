@@ -36,7 +36,15 @@ def principal(argumentos: list[str] | None = None) -> int:
     analizador = argparse.ArgumentParser(prog="python -m sgda.semillas")
     analizador.add_argument(
         "--grupo",
-        choices=("core", "acceso", "parametros", "programacion", "todo"),
+        choices=(
+            "core",
+            "acceso",
+            "parametros",
+            "programacion",
+            "convenios",
+            "consumos_medicos",
+            "todo",
+        ),
         default="todo",
     )
     analizador.add_argument("--volumen", action="store_true", help="datos ficticios de volumen")
@@ -45,7 +53,9 @@ def principal(argumentos: list[str] | None = None) -> int:
     configurar_registro()
 
     grupos = (
-        ["core", "acceso", "parametros", "programacion"] if args.grupo == "todo" else [args.grupo]
+        ["core", "acceso", "parametros", "programacion", "convenios", "consumos_medicos"]
+        if args.grupo == "todo"
+        else [args.grupo]
     )
     # La contraseña solo hace falta si se crean usuarios de demostración.
     necesita_clave = "acceso" in grupos and ajustes.entorno != "produccion"

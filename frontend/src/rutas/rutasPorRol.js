@@ -264,7 +264,6 @@ export const RUTAS_POR_ROL = {
       titulo: 'Festivos',
       paquete: 'P6',
       horario: 'NoAplica',
-      permiso: 'festivos.editar',
     },
     {
       ruta: '/docencia/historiales/convenios',

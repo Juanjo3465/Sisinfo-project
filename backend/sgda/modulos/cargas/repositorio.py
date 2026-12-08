@@ -84,22 +84,71 @@ def hay_cargas_en_estado(db: Session, estado: str, periodo_id: int | None) -> bo
 
 
 def filas_aplicables(
-    db: Session, carga_id: int, *, despues_de_id: int, limite: int
+    db: Session,
+    carga_id: int,
+    *,
+    despues_de_id: int,
+    limite: int,
+    incluir_incluidas: bool = False,
 ) -> list[FilaCarga]:
     """Filas por aplicar (válidas, corregidas o de novedad) con `id` mayor al dado, en
-    orden de `id` (índice `carga_estado_id`)."""
+    orden de `id` (índice `carga_estado_id`). Con `incluir_incluidas=True` incluye
+    también las ya aplicadas en lotes anteriores (útil para cierre reanudable)."""
+    estados = (*ESTADOS_FILA_APLICABLE, "incluida") if incluir_incluidas else ESTADOS_FILA_APLICABLE
     return list(
         db.scalars(
             select(FilaCarga)
             .where(
                 FilaCarga.carga_id == carga_id,
-                FilaCarga.estado.in_(ESTADOS_FILA_APLICABLE),
+                FilaCarga.estado.in_(estados),
                 FilaCarga.id > despues_de_id,
             )
             .order_by(FilaCarga.id)
             .limit(limite)
         )
     )
+
+
+def rango_fechas_validas_carga(
+    db: Session,
+    carga_id: int,
+    *,
+    excluir_numero_fila: int | None = None,
+) -> tuple[date | None, date | None]:
+    """Devuelve `(min_fecha, max_fecha)` de las filas aplicables/incluidas de la carga en una
+    sola consulta agregada (O(1) para detectar mezcla de periodos sin cargar filas)."""
+    estados = (*ESTADOS_FILA_APLICABLE, "incluida")
+    consulta = select(func.min(FilaCarga.fecha), func.max(FilaCarga.fecha)).where(
+        FilaCarga.carga_id == carga_id,
+        FilaCarga.estado.in_(estados),
+        FilaCarga.fecha.is_not(None),
+    )
+    if excluir_numero_fila is not None:
+        consulta = consulta.where(FilaCarga.numero_fila != excluir_numero_fila)
+    fila = db.execute(consulta).one()
+    return fila[0], fila[1]
+
+
+def filas_de_carga_por_medico_fecha(
+    db: Session,
+    carga_id: int,
+    medico_id: int,
+    fecha: date,
+    *,
+    excluir_numero_fila: int | None = None,
+) -> list[FilaCarga]:
+    """Consulta puntual de filas aplicables/incluidas de la carga para un `(medico_id, fecha)`
+    específico (evita barridos O(N^2) al detectar duplicados intra-archivo)."""
+    estados = (*ESTADOS_FILA_APLICABLE, "incluida")
+    consulta = select(FilaCarga).where(
+        FilaCarga.carga_id == carga_id,
+        FilaCarga.estado.in_(estados),
+        FilaCarga.medico_id == medico_id,
+        FilaCarga.fecha == fecha,
+    )
+    if excluir_numero_fila is not None:
+        consulta = consulta.where(FilaCarga.numero_fila != excluir_numero_fila)
+    return list(db.scalars(consulta.order_by(FilaCarga.id)))
 
 
 def correcciones_por_fila(db: Session, fila_ids: Iterable[int]) -> dict[int, dict[str, str]]:
@@ -481,7 +530,9 @@ def descartar_filas(db: Session, carga_id: int) -> None:
 __all__ = [
     "correcciones_por_fila",
     "filas_aplicables",
+    "filas_de_carga_por_medico_fecha",
     "hay_cargas_en_estado",
+    "rango_fechas_validas_carga",
     "marcar_filas_incluidas",
     "obtener_bloqueadas",
     "descartar_filas",
