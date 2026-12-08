@@ -14,8 +14,8 @@ from sgda.core.errores import DatosInvalidos, SinPermiso
 from sgda.core.seguridad import UsuarioActual
 from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cargas.modelos import FilaCarga
+from sgda.modulos.cierre import contingencia_envios
 from sgda.modulos.cierre import lector as modulo_lector
-from sgda.modulos.cierre import puertos
 from sgda.modulos.cierre.lector import LECTOR
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico
 from sgda.modulos.convenios.modelos import Medico
@@ -386,9 +386,9 @@ class _EnviosFalsos:
 @pytest.fixture
 def envios_falsos():
     falsos = _EnviosFalsos()
-    puertos.usar_envios(falsos)
+    contingencia_envios.usar_envios(falsos)
     yield falsos
-    puertos.usar_envios(None)
+    contingencia_envios.usar_envios(None)
 
 
 def test_s17_pc02_sin_modulo_de_envios(fabrica_sesion_pruebas, base):
