@@ -234,7 +234,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Hooks de TanStack Query en `api.js` para todo [API 7].
 - `ProgramacionHoyPage` (`programacion-hoy.md`), integrando `FormularioCarga` y `PanelRevisarCarga` de B2 para `inconsistencias.md` y `comparacion-censo.md`.
 - Flujo «Revisar y publicar» (`versiones-publicadas.md`, `version-publicada.md`) con diálogos de Publicar y Retirar publicación (`motivo`).
-- `EquivalenciasTextosPage` (`equivalencias-textos.md`) y `ConfiguracionPrioridadPage` (`docs/prototipo/p2/configuracion-prioridad.md`, reordenamiento + asignación de secciones, solo líder de Nutrición).
+- `EquivalenciasTextosPage` (`equivalencias-textos.md`) y `ConfiguracionPrioridadPage` (`docs/prototipo/p2/configuracion-prioridad.md`, reordenamiento + asignación de secciones, solo líder de Nutrición; `patron_nombre` sin comodines `%`/`_` se evalúa como subcadena).
 
 **Aceptación**
 - Pruebas Vitest + MSW para Nutrición general y Nutrición líder (verificando que solo el líder edita prioridad y equivalencias); `axe` en verde en 1440 y 390 px.
@@ -275,7 +275,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 |---|---|---|
 | `programacion.servicio` | `ubicacion_actual`, `prioridad_de`, `pacientes_que_coinciden`, `obtener_version_definitiva`, `obtener_dieta_para_peticion`, `reemplazar_dieta_por_peticion` | Integración síncrona con P4 (`peticiones`) en la misma transacción y filtro `q` |
 | `programacion.servicio` | `marcar_enviadas`, `marcar_entrega` | Integración síncrona con P5 (`envios`) en la misma transacción |
-| `programacion.servicio` | `crear_dieta_contingencia` | Integración con P8 (contingencia `pc01`) |
+| `programacion.servicio` | `crear_dieta_contingencia` | Integración con P8 (contingencia `pc01`): valida periodo no aprobado/cerrando, soporta pacientes dados de alta (último `RegistroCenso` histórico o `seccion_id`/`cama_id` opcionales) y guarda `fila_carga_id` opcional |
 | `programacion.servicio` | `registrar_enriquecedor_peticiones`, `registrar_enriquecedor_envios`, `registrar_proveedor_consumos_peticiones` | Enriquecimiento desacoplado de consultas sin violar niveles (D1–D2) |
 | `frontend/src/features/programacion/` | `ConsultaDietas`, `DetalleDieta`, `FichaPaciente`, hooks de `api.js` | Reutilización por P4, P5 y P8 |
 

@@ -2116,6 +2116,7 @@ def reemplazar_dieta_por_peticion(
     }
     if version is None:
         return efectos
+    repositorio.bloquear_version(db, version.id)
     dietas = repositorio.dietas_de_paciente_en_version(db, version.id, paciente_id, bloquear=True)
     activas = [d for d in dietas if d.estado not in ("cancelada", "reemplazada")]
     for dieta in activas:
@@ -2185,6 +2186,36 @@ def marcar_entrega(
     return {"dietas": len(dietas), "observaciones": len(observaciones)}
 
 
+def _ubicacion_para_contingencia(
+    db: Session,
+    paciente_id: int,
+    seccion_id: int | None,
+    cama_id: int | None,
+) -> tuple[int, int, int | None, int | None]:
+    try:
+        ubicacion = ubicacion_actual(db, paciente_id)
+        return (ubicacion.servicio_id, ubicacion.seccion_id, ubicacion.cama_id, ubicacion.edad)
+    except NoEncontrado as error:
+        paciente = db.get(Paciente, paciente_id)
+        if paciente is None:
+            raise NoEncontrado("El paciente no existe.") from error
+        if seccion_id is not None:
+            seccion = db.get(Seccion, seccion_id)
+            if seccion is None:
+                raise NoEncontrado("La sección no existe.") from error
+            return (seccion.servicio_id, seccion.id, cama_id, paciente.edad)
+        historico = repositorio.ultimo_registro_de_paciente(db, paciente_id)
+        if historico is None:
+            raise NoEncontrado("El paciente no tiene ubicación registrada.") from error
+        registro, seccion, servicio_piso, _area, cama = historico
+        return (
+            servicio_piso.id,
+            seccion.id,
+            cama.id if cama else None,
+            registro.edad if registro.edad is not None else paciente.edad,
+        )
+
+
 def crear_dieta_contingencia(
     db: Session,
     *,
@@ -2194,10 +2225,18 @@ def crear_dieta_contingencia(
     menu_dieta_id: int | None,
     usuario_id: int,
     observaciones: str | None = None,
+    seccion_id: int | None = None,
+    cama_id: int | None = None,
+    fila_carga_id: int | None = None,
     ahora: datetime | None = None,
 ) -> int:
     momento = _utc_sin_zona(ahora or ahora_utc())
-    ubicacion = ubicacion_actual(db, paciente_id)
+    parametros.validar_fecha_no_en_periodo_aprobado(db, fecha)
+    if parametros.estado_periodo_de_fecha(db, fecha) == "cerrando":
+        raise Conflicto("El periodo de esa fecha se está cerrando.", Codigos.TAREA_EN_CURSO)
+    servicio_id, seccion_resuelta_id, cama_resuelta_id, edad = _ubicacion_para_contingencia(
+        db, paciente_id, seccion_id, cama_id
+    )
     version = repositorio.version_activa(db, fecha, franja_id)
     if version is None:
         version = VersionProgramacion(
@@ -2214,16 +2253,16 @@ def crear_dieta_contingencia(
     else:
         repositorio.bloquear_version(db, version.id)
     existentes = repositorio.dietas_de_paciente_en_version(db, version.id, paciente_id)
-    prioridad = prioridad_para(db, ubicacion.edad, ubicacion.seccion_id)
+    prioridad = prioridad_para(db, edad, seccion_resuelta_id)
     dieta = DietaProgramada(
         version_id=version.id,
         fecha=fecha,
         franja_id=franja_id,
         paciente_id=paciente_id,
         registro=max((d.registro for d in existentes), default=0) + 1,
-        servicio_id=ubicacion.servicio_id,
-        seccion_id=ubicacion.seccion_id,
-        cama_id=ubicacion.cama_id,
+        servicio_id=servicio_id,
+        seccion_id=seccion_resuelta_id,
+        cama_id=cama_resuelta_id,
         menu_dieta_id=menu_dieta_id,
         sin_dieta=menu_dieta_id is None,
         observaciones=observaciones,
@@ -2231,14 +2270,18 @@ def crear_dieta_contingencia(
         criterio_prioridad_id=prioridad[1] if prioridad else None,
         cambio="ingreso",
         estado="programada",
+        fila_carga_id=fila_carga_id,
     )
     db.add(dieta)
     db.flush()
     return dieta.id
 
 
-def resumen_nutricion(db: Session, usuario: Any, hoy: date | None = None) -> list[dict]:
+def resumen_nutricion(
+    db: Session, usuario: Any, hoy: date | None = None, ahora: datetime | None = None
+) -> list[dict]:
     dia = hoy or parametros.fecha_hoy()
+    momento = _utc_sin_zona(ahora or ahora_utc())
     franjas = [
         f
         for f in parametros.obtener_franjas_del_dia(db, dia)
@@ -2246,6 +2289,12 @@ def resumen_nutricion(db: Session, usuario: Any, hoy: date | None = None) -> lis
     ]
     publicadas = [f for f in franjas if repositorio.version_activa(db, dia, f["id"])]
     pendientes = [f for f in franjas if f not in publicadas]
+    proximos_cortes = [
+        f
+        for f in pendientes
+        if (corte := corte_de_franja(db, f["id"], dia)) is None or corte > momento
+    ]
+    proximo = proximos_cortes[0] if proximos_cortes else None
     pacientes = repositorio.contar_pacientes_en_censo(db, repositorio.ultimos_censos(db))
     return [
         {
@@ -2261,8 +2310,8 @@ def resumen_nutricion(db: Session, usuario: Any, hoy: date | None = None) -> lis
         {
             "id": "proximo_corte",
             "titulo": "Próximo corte",
-            "valor": pendientes[0]["corte"] if pendientes else "—",
-            "detalle": pendientes[0]["nombre"] if pendientes else "Sin cortes pendientes",
+            "valor": proximo["corte"] if proximo else "—",
+            "detalle": proximo["nombre"] if proximo else "Sin cortes pendientes",
             "tono": "neutro",
         },
         {

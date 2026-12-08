@@ -382,6 +382,111 @@ describe('Programación de hoy (Nutrición)', () => {
     await elegirFranja(usuarioEv);
     expect(await screen.findByText('El período de esa fecha ya está aprobado.')).toBeTruthy();
   });
+
+  it('oculta publicar y retirar sin el permiso programacion.publicar', async () => {
+    const usuarioEv = userEvent.setup();
+    const sinPublicar = {
+      ...NUTRICION,
+      permisos: ['programacion.cargar', 'dietas.consultar', 'cargas.consultar'],
+    };
+    servidor.use(
+      http.get('/api/v1/versiones-programacion/borrador', () => HttpResponse.json(BORRADOR)),
+      http.get('/api/v1/programacion', () => HttpResponse.json(PROGRAMACION))
+    );
+    renderizarRuta('/nutricion/programacion', sinPublicar);
+    await elegirFranja(usuarioEv);
+    await screen.findByText('Borrador · versión 3');
+    expect(screen.queryByRole('button', { name: /Publicar versión/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Retirar versión publicada' })).toBeNull();
+  });
+
+  it('oculta retirar cuando la versión publicada ya es definitiva', async () => {
+    const usuarioEv = userEvent.setup();
+    servidor.use(
+      http.get('/api/v1/versiones-programacion/borrador', () => HttpResponse.json(BORRADOR)),
+      http.get('/api/v1/programacion', () =>
+        HttpResponse.json({ ...PROGRAMACION, definitiva: true })
+      )
+    );
+    renderizarRuta('/nutricion/programacion', NUTRICION);
+    await elegirFranja(usuarioEv);
+    await screen.findByRole('button', { name: /Publicar versión/ });
+    expect(screen.queryByRole('button', { name: 'Retirar versión publicada' })).toBeNull();
+  });
+});
+
+describe('Equivalencias de textos (derivación sin destino)', () => {
+  it('permite crear y editar una derivación sin elegir ítem del catálogo', async () => {
+    const usuarioEv = userEvent.setup();
+    const lider = {
+      ...NUTRICION,
+      permisos: [...NUTRICION.permisos, 'equivalencias.editar'],
+    };
+    let creada;
+    let editada;
+    servidor.use(
+      http.get('/api/v1/equivalencias', () =>
+        HttpResponse.json({
+          elementos: [
+            {
+              id: 91,
+              tipo: 'derivacion',
+              texto: 'TODO COCIDO',
+              menu_dieta_id: null,
+              franja_id: null,
+              activa: true,
+              creada_en: '2026-12-07T10:00:00Z',
+              version: 1,
+            },
+          ],
+          total: 1,
+          pagina: 1,
+          tamano: 25,
+        })
+      ),
+      http.get('/api/v1/menus-dietas', () =>
+        HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 25 })
+      ),
+      http.post('/api/v1/equivalencias', async ({ request }) => {
+        creada = await request.json();
+        return HttpResponse.json({ id: 92, ...creada, activa: true, version: 1 }, { status: 201 });
+      }),
+      http.patch('/api/v1/equivalencias/91', async ({ request }) => {
+        editada = await request.json();
+        return HttpResponse.json({ id: 91, tipo: 'derivacion', texto: 'TODO COCIDO', ...editada });
+      })
+    );
+
+    renderizarRuta('/nutricion/configuracion/equivalencias', lider);
+    await usuarioEv.click(await screen.findByRole('button', { name: 'Nueva equivalencia' }));
+    const nueva = screen.getByRole('heading', { name: 'Nueva equivalencia' }).closest('section');
+    await usuarioEv.selectOptions(within(nueva).getByLabelText('Tipo'), 'derivacion');
+    expect(within(nueva).queryByLabelText('Equivale a')).toBeNull();
+    await usuarioEv.type(within(nueva).getByLabelText('Texto como llega en la lista'), 'SIN SAL');
+    await usuarioEv.click(within(nueva).getByRole('button', { name: 'Guardar equivalencia' }));
+    await waitFor(() =>
+      expect(creada).toEqual({
+        tipo: 'derivacion',
+        texto: 'SIN SAL',
+        menu_dieta_id: null,
+        franja_id: null,
+      })
+    );
+
+    await usuarioEv.click(screen.getByRole('button', { name: 'Editar TODO COCIDO' }));
+    expect(screen.queryByLabelText('Equivale a')).toBeNull();
+    await usuarioEv.type(screen.getByLabelText('Motivo del cambio'), 'Ya no aplica');
+    await usuarioEv.click(screen.getByRole('button', { name: 'Guardar cambios' }));
+    await waitFor(() =>
+      expect(editada).toEqual({
+        menu_dieta_id: null,
+        franja_id: null,
+        activa: true,
+        motivo: 'Ya no aplica',
+        version: 1,
+      })
+    );
+  });
 });
 
 describe('Accesibilidad de las pantallas de P3', () => {
