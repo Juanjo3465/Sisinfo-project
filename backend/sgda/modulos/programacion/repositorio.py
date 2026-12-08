@@ -305,6 +305,36 @@ def ultimo_registro_de_paciente(
     return tuple(fila) if fila else None
 
 
+def ultimos_registros_de_pacientes(
+    db: Session, paciente_ids: list[int], ultimos: dict[int, datetime]
+) -> dict[int, tuple[RegistroCenso, Seccion, Servicio, Area, Cama | None]]:
+    if not paciente_ids or not ultimos:
+        return {}
+    filas = db.execute(
+        select(RegistroCenso, Seccion, Servicio, Area, Cama)
+        .join(Seccion, Seccion.id == RegistroCenso.seccion_id)
+        .join(Servicio, Servicio.id == Seccion.servicio_id)
+        .join(Area, Area.id == Servicio.area_id)
+        .outerjoin(Cama, Cama.id == RegistroCenso.cama_id)
+        .where(
+            RegistroCenso.paciente_id.in_(paciente_ids),
+            or_(
+                *(
+                    and_(Servicio.area_id == area_id, RegistroCenso.generado_en == generado_en)
+                    for area_id, generado_en in ultimos.items()
+                )
+            ),
+        )
+        .order_by(RegistroCenso.generado_en.desc(), RegistroCenso.id.desc())
+    ).all()
+    resultado: dict[int, tuple[RegistroCenso, Seccion, Servicio, Area, Cama | None]] = {}
+    for fila in filas:
+        registro = fila[0]
+        if registro.paciente_id not in resultado:
+            resultado[registro.paciente_id] = tuple(fila)
+    return resultado
+
+
 def pacientes_en_ultimo_censo(
     db: Session,
     ultimos: dict[int, datetime],
@@ -424,7 +454,10 @@ def siguiente_numero(db: Session, fecha: date, franja_id: int) -> int:
 
 def bloquear_version(db: Session, version_id: int) -> VersionProgramacion | None:
     return db.scalar(
-        select(VersionProgramacion).where(VersionProgramacion.id == version_id).with_for_update()
+        select(VersionProgramacion)
+        .where(VersionProgramacion.id == version_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
 
@@ -589,7 +622,10 @@ def dietas_para_lista(
 
 def bloquear_dieta(db: Session, dieta_id: int) -> DietaProgramada | None:
     return db.scalar(
-        select(DietaProgramada).where(DietaProgramada.id == dieta_id).with_for_update()
+        select(DietaProgramada)
+        .where(DietaProgramada.id == dieta_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     )
 
 

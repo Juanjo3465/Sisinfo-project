@@ -272,3 +272,76 @@ def test_api_de_consultas(fabrica_sesion_pruebas, publicada):
         headers={"Idempotency-Key": "cancelar-0001"},
     )
     assert r.status_code == 400
+
+
+def test_ficha_paciente_dado_de_alta(fabrica_sesion_pruebas, publicada):
+    from sgda.modulos.programacion.modelos import Paciente
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        egresado = Paciente(
+            historia_clinica="9999000011",
+            nombre="PACIENTE EGRESADO",
+        )
+        db.add(egresado)
+        db.flush()
+        egresado_id = egresado.id
+
+    with fabrica_sesion_pruebas() as db:
+        ficha = servicio.ficha_paciente(db, _usuario(publicada, NUTRICION), egresado_id, hoy=FECHA)
+        assert ficha["id"] == egresado_id
+        assert ficha["activo_en_censo"] is False
+        assert ficha["area"] is None
+        assert ficha["servicio"] is None
+        assert ficha["seccion"] is None
+        assert ficha["cama"] is None
+        assert ficha["dietas_de_hoy"] == []
+
+
+def test_cancelar_en_periodo_cerrando_da_409_tarea_en_curso(fabrica_sesion_pruebas, publicada):
+    from datetime import date
+
+    from sgda.modulos.parametros.modelos import Contrato, Periodo
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        contrato_id = db.scalar(select(Contrato.id))
+        db.add(
+            Periodo(
+                contrato_id=contrato_id,
+                nombre="Diciembre 2026",
+                tipo="mensual",
+                desde=date(2026, 12, 1),
+                hasta=date(2026, 12, 31),
+                estado="cerrando",
+            )
+        )
+
+    with fabrica_sesion_pruebas() as db:
+        with pytest.raises(Conflicto) as error:
+            servicio.cancelar_dieta(
+                db,
+                _usuario(publicada, NUTRICION | {"dietas.cancelar"}),
+                publicada["dietas"][publicada["ana"]],
+                "Cierre en curso",
+                ahora=ANTES_DEL_CORTE,
+            )
+        assert error.value.codigo == Codigos.TAREA_EN_CURSO
+
+
+def test_gancho_enriquecedor_envios_y_campos_salud(fabrica_sesion_pruebas, publicada, monkeypatch):
+    from sgda.modulos.programacion import servicio as srv
+
+    def _enriquecer(_db, dieta_ids):
+        return {did: {"id": 500 + did, "estado": "enviada"} for did in dieta_ids}
+
+    monkeypatch.setitem(srv._ganchos, "enriquecedor_envios", _enriquecer)
+    with fabrica_sesion_pruebas() as db:
+        dieta_id = publicada["dietas"][publicada["ana"]]
+        detalle = srv.obtener_dieta(db, _usuario(publicada, NUTRICION), dieta_id)
+        assert detalle["envio"] == {"id": 500 + dieta_id, "estado": "enviada"}
+        assert "numero_ingreso" in detalle
+        assert "dietas_reconocidas" in detalle
+
+        detalle_hot = srv.obtener_dieta(db, _usuario(publicada, HOTELERIA), dieta_id)
+        assert detalle_hot["envio"] == {"id": 500 + dieta_id, "estado": "enviada"}
+        assert "numero_ingreso" not in detalle_hot
+        assert "dietas_reconocidas" not in detalle_hot

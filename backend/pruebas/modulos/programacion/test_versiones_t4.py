@@ -578,3 +578,50 @@ def test_api_borrador_y_permisos(fabrica_sesion_pruebas, base):
     assert r.status_code == 404
     r = cliente.get(f"/versiones-programacion/borrador?fecha={FECHA}&franja_id=99999")
     assert r.status_code == 400
+
+
+def test_publicar_y_retirar_en_periodo_cerrando_dan_409_tarea_en_curso(
+    fabrica_sesion_pruebas, base
+):
+    from sgda.modulos.parametros.modelos import Contrato, Periodo
+
+    _lista(fabrica_sesion_pruebas, base, [_fila("05C", "50501", "ANA PRUEBA UNO", "BLANDA")])
+    with fabrica_sesion_pruebas() as db, db.begin():
+        borrador = servicio.ver_borrador(db, _usuario(base), FECHA, base["almuerzo"])
+        contrato_id = db.scalar(select(Contrato.id))
+        periodo = Periodo(
+            contrato_id=contrato_id,
+            nombre="Diciembre 2026",
+            tipo="mensual",
+            desde=date(2026, 12, 1),
+            hasta=date(2026, 12, 31),
+            estado="cerrando",
+        )
+        db.add(periodo)
+        db.flush()
+        periodo_id = periodo.id
+
+    with fabrica_sesion_pruebas() as db:
+        with pytest.raises(Conflicto) as error:
+            servicio.publicar_version(db, _usuario(base), borrador["id"], ahora=ANTES_DEL_CORTE)
+        assert error.value.codigo == Codigos.TAREA_EN_CURSO
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        db.get(Periodo, periodo_id).estado = "abierto"
+    with fabrica_sesion_pruebas() as db, db.begin():
+        publicada = servicio.publicar_version(
+            db, _usuario(base), borrador["id"], ahora=ANTES_DEL_CORTE
+        )
+    with fabrica_sesion_pruebas() as db, db.begin():
+        db.get(Periodo, periodo_id).estado = "cerrando"
+
+    with fabrica_sesion_pruebas() as db:
+        with pytest.raises(Conflicto) as error_retiro:
+            servicio.retirar_version(
+                db,
+                _usuario(base),
+                publicada["id"],
+                "Cierre en curso",
+                ahora=ANTES_DEL_CORTE,
+            )
+        assert error_retiro.value.codigo == Codigos.TAREA_EN_CURSO

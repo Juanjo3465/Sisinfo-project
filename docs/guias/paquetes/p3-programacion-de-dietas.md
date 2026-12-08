@@ -190,10 +190,10 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - `GET /programacion/hoy` (`nutricion`): estado por franja normal de hoy (cargas, inconsistencias, censo usado, borrador, versión vigente/definitiva, hora de corte).
 - `GET /versiones-programacion/borrador?fecha=&franja_id=` (`nutricion`): arma el resumen del borrador desde cargas en `lista` y muestra diff (ingresos, altas, cambios de dieta) frente a la versión vigente.
 - `POST /versiones-programacion/{id}/publicar` (`programacion.publicar`, `Idempotency-Key`):
-  - Bloquea `periodo` y versión con `FOR UPDATE` [LT 7.4].
+  - Bloquea `periodo` (`FOR SHARE`, rechazando `cerrando` con `409 tarea_en_curso` y `aprobado` con `409 periodo_aprobado`) y luego las versiones involucradas en orden ascendente de `id` con `FOR UPDATE` [LT 7.4].
   - Valida que no haya observaciones abiertas en las cargas (`409 observaciones_abiertas`), que no haya pasado el corte (`409 corte_pasado`, salvo `periodo.estado == 'en_revision'` donde nace `definitiva` y `tardia` respetando D4), y concurrencia (`409 version_no_vigente`).
   - Copia dietas de secciones sin cambios desde la versión anterior, inserta las de las secciones nuevas con `prioridad_orden`, `criterio_prioridad_id`, `cambio` y `observacion_dieta`; marca la anterior `reemplazada` y las cargas `publicada` vía `cargas.servicio.marcar_publicadas`; publica `version_publicada` (y `datos_tardios_incluidos` si tardía).
-- `POST /versiones-programacion/{id}/retirar` (`programacion.publicar`, `Idempotency-Key`, `motivo`): solo versión vigente antes del corte; restaura la anterior a `vigente`; publica `version_retirada`.
+- `POST /versiones-programacion/{id}/retirar` (`programacion.publicar`, `Idempotency-Key`, `motivo`): exige periodo abierto (`409 tarea_en_curso` si `cerrando`, `409 periodo_en_revision` si `en_revision`, `409 periodo_aprobado` si `aprobado`), bloquea versión y versión anterior en orden ascendente de `id`; solo versión vigente antes del corte; restaura la anterior a `vigente`; publica `version_retirada`.
 - `GET /versiones-programacion`, `GET /versiones-programacion/{id}`, `POST /versiones-programacion/{id}/vista` (`contratista`).
 - Registrar en `core.tareas` la tarea programada `marcar_versiones_definitivas` (TP-04) y en `cargas` el gancho `registrar_verificador_corte` (B2 D1).
 
@@ -208,8 +208,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - `GET /programacion?fecha=&franja_id=&servicio_id=&seccion_id=` (`contratista`, `enfermeria`, `nutricion`, `hoteleria`; filtros `prioritaria`, `con_cambios`, `con_extras`): programación vigente o definitiva agrupada por servicio y sección, ordenada por `prioridad_orden`. Para `contratista`, incluir `definitiva` y desde cuándo puede enviar.
 - `GET /dietas-programadas` (paginado, lista blanca de filtros de [API 7], `EXPLAIN` verificado en índices de `dieta_programada`).
 - `GET /dietas-programadas/{id}`: respuesta completa de [API 7], omitiendo `dieta_texto`, `observaciones_texto` y `restricciones` cuando el usuario es `hoteleria`.
-- `POST /dietas-programadas/{id}/cancelar` (`exigir_permiso("dietas.cancelar")`, `Idempotency-Key`, `motivo`): bloquea con `FOR UPDATE`; valida versión no definitiva (`409 edicion_vencida`) y dieta no enviada/marcada (`409 ya_enviado`); marca dieta y sus `observacion_dieta` como `cancelada` (deja intactas las peticiones, S-13), registra bitácora y publica `dieta_cancelada`.
-- `GET /pacientes?q=`, `GET /pacientes/{id}`, `GET /pacientes/{id}/consumos` (`nutricion`, `enfermeria`; D2).
+- `POST /dietas-programadas/{id}/cancelar` (`exigir_permiso("dietas.cancelar")`, `Idempotency-Key`, `motivo`): exige periodo abierto (`409 tarea_en_curso` si `cerrando`, `409 periodo_en_revision` si `en_revision`, `409 periodo_aprobado` si `aprobado`) y bloquea versión y dieta en orden de `ORDEN_BLOQUEO` con `FOR UPDATE`; valida versión no definitiva (`409 edicion_vencida`) y dieta no enviada/marcada (`409 ya_enviado`); marca dieta y sus `observacion_dieta` como `cancelada` (deja intactas las peticiones, S-13), registra bitácora y publica `dieta_cancelada`.
+- `GET /pacientes?q=`, `GET /pacientes/{id}`, `GET /pacientes/{id}/consumos` (`nutricion`, `enfermeria`; D2): si un paciente existente ya fue dado de alta (no figura en el último censo), `GET /pacientes/{id}` responde `200` con `activo_en_censo: false`, ubicación en `null` y sus `dietas_de_hoy`.
 
 **Aceptación**
 - Pruebas: `hoteleria` no recibe textos clínicos; cancelar sin `dietas.cancelar` → 403; cancelar tras corte → 409 `edicion_vencida`; cancelar ya enviada → 409 `ya_enviado`; `test_s13_…`; `EXPLAIN` documentado en el PR.
