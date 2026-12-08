@@ -32,6 +32,12 @@ import {
   DetalleEditarComidaMedicoPage,
   RegistrarComidaMedicoPage,
 } from '../features/consumos_medicos/index.js';
+import {
+  AprobacionCierrePage,
+  BandejaNovedadesPage,
+  DetallePeriodoPage,
+  DetalleResolverNovedadPage,
+} from '../features/cierre/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -540,6 +546,82 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
               </ConPermiso>
             }
           />
+          {/* P9 · Cierre, novedades y ajustes */}
+          <Route
+            path="/hoteleria/periodos/:id"
+            element={
+              rolBase === 'hoteleria' ? (
+                <DetallePeriodoPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/hoteleria/periodos/:id/aprobar"
+            element={
+              <ConPermiso
+                codigo="periodos.aprobar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <AprobacionCierrePage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          {['hoteleria', 'nutricion', 'enfermeria', 'contratista', 'docencia'].map((rol) => (
+            <Route
+              key={`nov-${rol}`}
+              path={`/${rol}/novedades`}
+              element={
+                rolBase === rol ? (
+                  <BandejaNovedadesPage
+                    sesion={sesionTexto}
+                    rolBase={rolBase}
+                    menu={menu}
+                    alSalir={alSalir}
+                    tema={tema}
+                    alCambiarTema={alCambiarTema}
+                  />
+                ) : (
+                  <SinPermiso rutaInicio={rutaInicio} />
+                )
+              }
+            />
+          ))}
+          {['hoteleria', 'nutricion', 'enfermeria', 'contratista', 'docencia'].map((rol) => (
+            <Route
+              key={`novd-${rol}`}
+              path={`/${rol}/novedades/:id`}
+              element={
+                rolBase === rol ? (
+                  <DetalleResolverNovedadPage
+                    sesion={sesionTexto}
+                    rolBase={rolBase}
+                    menu={menu}
+                    alSalir={alSalir}
+                    tema={tema}
+                    alCambiarTema={alCambiarTema}
+                  />
+                ) : (
+                  <SinPermiso rutaInicio={rutaInicio} />
+                )
+              }
+            />
+          ))}
           {rutasRol
             .filter((r) => r.paquete !== 'P1' && r.paquete !== 'P2')
             .map((r) => {
