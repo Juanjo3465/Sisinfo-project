@@ -205,7 +205,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 **Hacer** en `frontend/src/features/consumos_medicos/` siguiendo `docs/prototipo/p7/` (`comidas-medicos.md`, `registrar-comida-medico.md`, `detalle-editar-comida-medico.md`) y `docs/prototipo/b2/cargar-biometrico.md`:
 - `api.js`: hooks TanStack Query con claves `['consumos_medicos', ...]` invalidando también `['convenios']`.
 - `ConsultaComidasMedicos` (componente compartido para Comidas de médicos y `Datos del periodo · Comidas` de P8) con `Selector`, `CampoTexto`, `Tabla`/`FilaLista`, `src/formato.js`, `src/preferencias.js` y `useEstadoDeConsulta`.
-- `RegistrarComidaMedicoPage`: buscador de médico (`GET /medicos?q=`) mostrando **antes de guardar** su convenio del mes, cupo usado/restante y aviso si quedará `sin_convenio`, `sobre_limite` o `fuera_de_fecha`; manejo explícito de `409 periodo_en_revision` / `periodo_aprobado` (remitiendo a contingencia PC-03 o ajuste); `erroresDeCampo` y `SalirSinGuardar`.
+- `RegistrarComidaMedicoPage`: buscador de médico (`GET /medicos?q=`) y consulta de festivos (`GET /festivos?anio=`, P6) mostrando **antes de guardar** su convenio del mes, cupo usado/restante y aviso si quedará `sin_convenio`, `sobre_limite` o `fuera_de_fecha` (incluyendo festivos entre semana, S-07); regenera la `Idempotency-Key` ante cambios del formulario; manejo explícito de `409 periodo_en_revision` / `periodo_aprobado` / `tarea_en_curso` (remitiendo a contingencia PC-03 o ajuste); `erroresDeCampo` y `SalirSinGuardar`.
 - `DetalleEditarComidaMedicoPage`: detalle con estado de marcación, tabla de `cambio_comida` y edición con `version` y `motivo`.
 - `ComidasDelMedicoPage` (montada en Hotelería y Docencia) y `ConsultaMarcaciones` (reutilizable en `Datos del periodo · Marcaciones` de P8).
 - Registrar rutas en `src/rutas/` alineadas con `frontend/src/rutas/menus.js`: Hotelería (`/hoteleria/medicos/comidas`, `/hoteleria/medicos/comidas/nueva`, `/hoteleria/medicos/comidas/:id`, `/hoteleria/medicos/:id/comidas`) y Docencia (`/docencia/medicos/:id/comidas`).
@@ -230,8 +230,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | Módulo | Función o pieza | Para qué |
 |---|---|---|
 | `consumos_medicos.servicio` | `crear_comida_contingencia(db, ...)` | P8 (`cierre`, PC-03) crea comidas de médicos en contingencia |
-| `consumos_medicos.servicio` | `comidas_del_periodo_para_cruce(db, desde, hasta)` | P9 (`cierre`) detecta `comida_sin_convenio`, `comida_sobre_limite` y `diferencia_biometrico` |
-| `consumos_medicos.servicio` | `aplicar_ajuste_comida(db, ...)` | P9 (`cierre`) anula/modifica/añade comidas desde `POST /ajustes` en la misma transacción |
+| `consumos_medicos.servicio` | `comidas_del_periodo_para_cruce(db, desde, hasta)` | P9 (`cierre`) detecta `comida_sin_convenio`, `comida_sobre_limite` y `diferencia_biometrico` (excluye comidas con `anulada = True`) |
+| `consumos_medicos.servicio` | `aplicar_ajuste_comida(db, ...)` | P9 (`cierre`) anula (`anulada = True`, excluida de cupos, `CONVENIO_ACTUALIZADO`, biométrico y cruce P9), modifica (incl. `desvincular_marcacion=True`) o añade comidas desde `POST /ajustes` en la misma transacción |
 | `consumos_medicos.servicio` | `obtener_comida_para_liquidacion(db, comida_medico_id)` | P10 (`liquidacion`) arma la fila de `servicio_prestado` al escuchar `COMIDA_REGISTRADA`/`COMIDA_MODIFICADA` |
 | `frontend/src/features/consumos_medicos/` | `ConsultaComidasMedicos`, `ConsultaMarcaciones`, `ComidasDelMedicoPage` | Montaje en `Datos del periodo` (P8) y consulta desde Docencia (P6) |
 

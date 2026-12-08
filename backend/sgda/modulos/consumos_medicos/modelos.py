@@ -9,7 +9,16 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Boolean, CheckConstraint, Computed, Date, Index, String, UniqueConstraint
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    Computed,
+    Date,
+    Index,
+    String,
+    UniqueConstraint,
+    false,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from sgda.core.db import Base
@@ -46,7 +55,11 @@ class ComidaMedico(Base):
     convenio_id: Mapped[int | None] = fk("convenio.id")
     estado_convenio: Mapped[str] = mapped_column(String(20))
     marcacion_id: Mapped[int | None] = fk("marcacion.id", grande=True)
-    # Generada: liquidable si está dentro del convenio y tiene marcación.
+    anulada: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false()
+    )
+    # Generada: liquidable si está dentro del convenio y tiene marcación (una comida anulada
+    # siempre limpia `marcacion_id` y `convenio_id`, y se excluye de recálculos y cruces).
     liquidable: Mapped[bool] = mapped_column(
         Boolean,
         Computed("estado_convenio = 'dentro' and marcacion_id is not null", persisted=True),

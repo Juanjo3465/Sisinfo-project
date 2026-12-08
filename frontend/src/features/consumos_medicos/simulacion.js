@@ -260,6 +260,12 @@ export const manejadoresConsumosMedicos = [
 
   http.get('/api/v1/franjas', () => HttpResponse.json({ elementos: FRANJAS_MEDICOS_EJEMPLO })),
 
+  http.get('/api/v1/festivos', () =>
+    HttpResponse.json({
+      elementos: [{ fecha: '2026-12-08', nombre: 'Inmaculada Concepción', activo: true }],
+    })
+  ),
+
   http.get('/api/v1/menus-dietas', ({ request }) => {
     const url = new URL(request.url);
     const fid = url.searchParams.get('franja_id');

@@ -470,9 +470,12 @@ def test_s17_csv_delimitadores_fecha_hora_separadas_am_pm_y_rechazo_xls():
     filas_semi = list(lector.leer(csv_semi, "csv").filas)
     assert len(filas_semi) == 2
     assert filas_semi[0].datos["documento"] == "0010987654"
-    assert filas_semi[0].datos["fecha_hora"] == "2026-12-07T12:30:00"
+    assert filas_semi[0].datos["fecha"] == "2026-12-07"
+    assert filas_semi[0].datos["hora"] == "12:30:00"
+    assert "fecha_hora" not in filas_semi[0].datos
     assert filas_semi[0].datos["nombre"] == "CARLOS ALBERTO GÓMEZ"
-    assert filas_semi[1].datos["fecha_hora"] == "2026-12-07T08:15:00"
+    assert filas_semi[1].datos["fecha"] == "2026-12-07"
+    assert filas_semi[1].datos["hora"] == "08:15:00"
 
     # 2) CSV con coma y timestamp ISO con zona UTC (17:30Z == 12:30 Bogotá)
     csv_coma = io.BytesIO(b"Documento,Fecha y hora\n0010987654,2026-12-07T17:30:00Z\n")
@@ -847,3 +850,17 @@ def test_s17_correccion_solo_hora_am_pm_pegado_y_volumen_lineal(app_consumos_med
     assert conteo_sql["segunda_mitad"] <= int(
         conteo_sql["primera_mitad"] * 1.25
     ), f"Posible regresión O(N^2): {conteo_sql}"
+
+    # 4) Archivo con columna combinada `Fecha y hora`: no duplica `fecha`/`hora` en `datos`,
+    # de modo que una corrección de `fecha_hora` en B2 no es sobrescrita por valores viejos.
+    assert "fecha" not in lectura.filas[0].datos
+    assert "hora" not in lectura.filas[0].datos
+    with fabrica() as db:
+        datos_corregidos = {**lectura.filas[0].datos, "fecha_hora": "2026-12-07T07:30:00"}
+        res_fh = lector.validar(
+            db,
+            ctx_vol,
+            FilaLeida(numero_fila=999, datos=datos_corregidos),
+        )
+        assert not res_fh.observaciones
+        assert res_fh.vinculos["franja_id"] == franjas["Desayuno"]

@@ -212,7 +212,8 @@ def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(app_consumos_
         assert para_liq["liquidable"] is True
         assert para_liq["menu_dieta_id"] == menus["AM"]
 
-        # P9: `anular` saca la comida de liquidación sin DELETE
+        # P9: `anular` marca `anulada=True`, saca la comida de liquidación sin DELETE y
+        # garantiza que `CONVENIO_ACTUALIZADO` no la resucita ni cuenta en cupos ni en cruce P9.
         res_anul = consumos_servicio.aplicar_ajuste_comida(
             db,
             usuario=usuario,
@@ -221,7 +222,36 @@ def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(app_consumos_
             motivo="Anulada por duplicidad en soporte físico",
         )
         assert res_anul["liquidable"] is False
-        assert db.get(ComidaMedico, c_alm["id"]) is not None
+        assert res_anul["despues"]["anulada"] is True
+        comida_bd = db.get(ComidaMedico, c_alm["id"])
+        assert comida_bd is not None
+        assert comida_bd.anulada is True
+
+        # Recalcular por `CONVENIO_ACTUALIZADO` NO debe resucitar la comida anulada
+        consumos_servicio.recalcular_comidas_mes(db, date(2026, 12, 1), medico_id=m1)
+        db.refresh(comida_bd)
+        assert comida_bd.anulada is True
+        assert comida_bd.estado_convenio == "sin_convenio"
+        assert comida_bd.liquidable is False
+
+        # No cuenta en uso de cupos ni aparece en cruce P9
+        uso_post = consumos_servicio.uso_comidas_mes_por_medicos(db, date(2026, 12, 1), [m1])
+        assert uso_post.get(m1, {}).get(franjas["Almuerzo"], 0) == 0
+        cruce_post = consumos_servicio.comidas_del_periodo_para_cruce(
+            db, date(2026, 12, 1), date(2026, 12, 15)
+        )
+        assert all(c["id"] != c_alm["id"] for c in cruce_post["comidas"])
+
+        # No admite modificación posterior ni ajustes si el periodo está en `cerrando`
+        with pytest.raises(Conflicto):
+            consumos_servicio.aplicar_ajuste_comida(
+                db,
+                usuario=usuario,
+                accion="modificar",
+                comida_medico_id=c_alm["id"],
+                menu_dieta_id=menus["AM"],
+                motivo="Intento sobre anulada",
+            )
         db.commit()
 
 

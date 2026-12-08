@@ -16,6 +16,7 @@ import {
   claveIdempotenciaAleatoria,
   hoyBogotaIso,
   useBuscarMedicos,
+  useFestivosAnio,
   useFranjasMedicosDia,
   useMenusMedicosCatalogo,
   useRegistrarComidaMedico,
@@ -28,7 +29,7 @@ function esFinDeSemanaIso(fechaIso) {
   return dia === 0 || dia === 6;
 }
 
-function evaluarAvisoPrevio(medico, fechaIso, franjaId) {
+function evaluarAvisoPrevio(medico, fechaIso, franjaId, festivosSet) {
   if (!medico) return null;
   const conv = medico.convenio;
   if (!conv || conv.estado !== 'vigente') {
@@ -41,14 +42,17 @@ function evaluarAvisoPrevio(medico, fechaIso, franjaId) {
   }
   if (!franjaId) return null;
   const fid = Number(franjaId);
-  if (esFinDeSemanaIso(fechaIso)) {
+  const esFestivo = Boolean(fechaIso && festivosSet?.has(fechaIso));
+  if (esFinDeSemanaIso(fechaIso) || esFestivo) {
     const autorizada = (conv.fechas_especiales ?? []).some(
       (fe) => fe.fecha === fechaIso && Number(fe.franja_id) === fid
     );
     if (!autorizada) {
       return {
         tipo: 'Atencion',
-        titulo: 'Fecha fuera de convenio (fin de semana sin fecha especial)',
+        titulo: esFestivo
+          ? 'Fecha fuera de convenio (festivo sin fecha especial)'
+          : 'Fecha fuera de convenio (fin de semana sin fecha especial)',
         detalle:
           'Esta fecha no está autorizada como fecha especial para la franja elegida. Se guardará como «Fuera de fecha» y no consumirá cupo hábil.',
       };
@@ -88,14 +92,20 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
   const refMenu = useRef(null);
 
   const mesConsulta = fecha && /^\d{4}-\d{2}/.test(fecha) ? fecha.slice(0, 7) : undefined;
+  const anioConsulta = fecha && /^\d{4}/.test(fecha) ? Number(fecha.slice(0, 4)) : undefined;
   const consultaMedicos = useBuscarMedicos({
     q: busqueda.trim() || undefined,
     mes: mesConsulta,
     limite: 20,
   });
   const consultaFranjas = useFranjasMedicosDia(fecha);
+  const consultaFestivos = useFestivosAnio(anioConsulta);
   const consultaMenus = useMenusMedicosCatalogo(franjaId ? Number(franjaId) : undefined);
   const mutCrear = useRegistrarComidaMedico();
+
+  const renovarClaveIdempotencia = () => {
+    claveIdemRef.current = claveIdempotenciaAleatoria('comida-medico');
+  };
 
   useEffect(() => {
     if (guardadoId) {
@@ -110,7 +120,7 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
   }, [medicoSeleccionado, consultaMedicos.data]);
 
   const convenioVigente = medicoActual?.convenio?.estado === 'vigente';
-  const avisoPrevio = evaluarAvisoPrevio(medicoActual, fecha, franjaId);
+  const avisoPrevio = evaluarAvisoPrevio(medicoActual, fecha, franjaId, consultaFestivos.data);
 
   const opcionesFranjas = (consultaFranjas.data ?? []).map((f) => ({
     valor: String(f.id),
@@ -244,6 +254,7 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
                     setMedicoSeleccionado(med);
                     setErrores((prev) => ({ ...prev, medico_id: undefined }));
                     setHayCambios(true);
+                    renovarClaveIdempotencia();
                   }}
                 />
               );
@@ -270,6 +281,7 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
               alCambiar={(v) => {
                 setFecha(v);
                 setHayCambios(true);
+                renovarClaveIdempotencia();
               }}
             />
             <Selector
@@ -283,6 +295,7 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
                 setFranjaId(v);
                 setMenuDietaId('');
                 setHayCambios(true);
+                renovarClaveIdempotencia();
               }}
             />
             <Selector
@@ -302,6 +315,7 @@ export function RegistrarComidaMedicoPage({ sesion, rolBase, menu, alSalir, tema
               alCambiar={(v) => {
                 setMenuDietaId(v);
                 setHayCambios(true);
+                renovarClaveIdempotencia();
               }}
             />
           </div>

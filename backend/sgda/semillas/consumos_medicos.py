@@ -70,6 +70,7 @@ def sembrar(ctx: Contexto) -> None:
     conv_bajo_id = int(conv_bajo["id"]) if conv_bajo is not None else None
 
     # Carga biométrica semilla para respaldar FK `marcacion.fila_carga_id`.
+    periodo_dic = parametros_servicio.periodo_de_fecha(ctx.db, MES_PROTOTIPO)
     carga, _ = crear_si_falta(
         ctx,
         Carga,
@@ -77,6 +78,7 @@ def sembrar(ctx: Contexto) -> None:
         {
             "cargada_por": ID_SISTEMA,
             "cargada_en": datetime(2026, 12, 10, 18, 0, 0),
+            "periodo_id": periodo_dic.id if periodo_dic is not None else None,
             "tardia": False,
             "filas_leidas": 2,
             "filas_validas": 2,

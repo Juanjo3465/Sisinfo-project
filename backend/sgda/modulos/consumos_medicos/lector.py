@@ -271,11 +271,10 @@ def _fecha_hora_de_fila_aplicar(fila: FilaParaAplicar) -> datetime | None:
     fh_raw = fila.correcciones.get("fecha_hora", fila.datos.get("fecha_hora"))
     f_raw = fila.correcciones.get("fecha", fila.datos.get("fecha"))
     h_raw = fila.correcciones.get("hora", fila.datos.get("hora"))
-    # Si solo se corrigió `fecha` o `hora`, recomponer desde ambas en vez del `fecha_hora` viejo.
-    if ("fecha" in fila.correcciones or "hora" in fila.correcciones) and (
-        "fecha_hora" not in fila.correcciones
+    if "fecha_hora" in fila.correcciones and (
+        "fecha" not in fila.correcciones and "hora" not in fila.correcciones
     ):
-        return _parsear_fecha_hora_local(None, f_raw, h_raw)
+        return _parsear_fecha_hora_local(fh_raw, None, None)
     return _parsear_fecha_hora_local(fh_raw, f_raw, h_raw)
 
 
@@ -327,18 +326,23 @@ class LectorBiometrico:
             val_nombre = _celda("nombre")
             dt_local = _parsear_fecha_hora_local(val_fh, val_f, val_h)
 
-            datos: dict[str, Any] = {
-                "documento": doc,
-                "fecha_hora": dt_local.strftime("%Y-%m-%dT%H:%M:%S")
-                if dt_local is not None
-                else (str(val_fh).strip() if val_fh is not None else ""),
-            }
-            if dt_local is not None:
-                datos["fecha"] = dt_local.date().isoformat()
-                datos["hora"] = dt_local.time().strftime("%H:%M:%S")
+            datos: dict[str, Any] = {"documento": doc}
+            if "fecha_hora" in mapa:
+                # Columna combinada: no duplicar `fecha`/`hora` para que una corrección de
+                # `fecha_hora` en B2 no sea sobrescrita por `fecha + hora` viejos.
+                datos["fecha_hora"] = (
+                    dt_local.strftime("%Y-%m-%dT%H:%M:%S")
+                    if dt_local is not None
+                    else (str(val_fh).strip() if val_fh is not None else "")
+                )
             else:
-                datos["fecha"] = str(val_f).strip() if val_f is not None else ""
-                datos["hora"] = str(val_h).strip() if val_h is not None else ""
+                # Columnas separadas `Fecha` + `Hora`: preservar ambas sin duplicar `fecha_hora`.
+                if dt_local is not None:
+                    datos["fecha"] = dt_local.date().isoformat()
+                    datos["hora"] = dt_local.time().strftime("%H:%M:%S")
+                else:
+                    datos["fecha"] = str(val_f).strip() if val_f is not None else ""
+                    datos["hora"] = str(val_h).strip() if val_h is not None else ""
 
             # Columna `nombre` opcional solo en `datos_originales` para revisión en B2 (CL-10);
             # nunca se registra en logs, eventos ni mensajes de error.
