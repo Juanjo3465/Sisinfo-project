@@ -365,3 +365,36 @@ def contar_cambios_convenio_mes(db: Session, mes: date) -> int:
         .where(Convenio.mes == mes)
     )
     return int(total or 0)
+
+
+def buscar_medicos(db: Session, q: str | None = None, *, limite: int | None = 50) -> list[Medico]:
+    """Busca médicos por documento exacto (si `q` es numérico) o prefijo de nombre/documento.
+    Si `limite` es `None`, devuelve todas las coincidencias sin truncar."""
+    consulta = _aplicar_filtro_q_medico(select(Medico), q).order_by(
+        Medico.nombre_completo.asc(), Medico.id.asc()
+    )
+    if limite is not None:
+        consulta = consulta.limit(limite)
+    return list(db.scalars(consulta).all())
+
+
+def convenios_mes_por_medicos(
+    db: Session, mes: date, medico_ids: Sequence[int]
+) -> dict[int, Convenio]:
+    if not medico_ids:
+        return {}
+    filas = db.scalars(
+        select(Convenio).where(Convenio.mes == mes, Convenio.medico_id.in_(set(medico_ids)))
+    ).all()
+    return {c.medico_id: c for c in filas}
+
+
+def fechas_festivos_activos_en_rango(db: Session, desde: date, hasta: date) -> set[date]:
+    filas = db.scalars(
+        select(Festivo.fecha).where(
+            Festivo.fecha >= desde,
+            Festivo.fecha <= hasta,
+            Festivo.activo.is_(True),
+        )
+    ).all()
+    return set(filas)

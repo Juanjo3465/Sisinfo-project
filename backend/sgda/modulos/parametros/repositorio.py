@@ -322,6 +322,32 @@ def obtener_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
     return db.get(MenuDieta, menu_dieta_id)
 
 
+def items_por_ids(db: Session, item_ids: list[int]) -> list[MenuDieta]:
+    if not item_ids:
+        return []
+    return list(db.execute(select(MenuDieta).where(MenuDieta.id.in_(item_ids))).scalars().all())
+
+
+def menus_medicos_en_franja(db: Session, franja_id: int, fecha: date) -> list[MenuDieta]:
+    """Ítems `menu_medico` (con servicio) vigentes en `fecha` y asociados a `franja_id`."""
+    return list(
+        db.execute(
+            select(MenuDieta)
+            .join(MenuFranja, MenuFranja.menu_dieta_id == MenuDieta.id)
+            .where(
+                MenuFranja.franja_id == franja_id,
+                MenuDieta.categoria == "menu_medico",
+                MenuDieta.sin_servicio.is_(False),
+                MenuDieta.disponible_desde <= fecha,
+                (MenuDieta.disponible_hasta.is_(None)) | (MenuDieta.disponible_hasta >= fecha),
+            )
+            .order_by(MenuDieta.id.asc())
+        )
+        .scalars()
+        .all()
+    )
+
+
 def bloquear_item(db: Session, menu_dieta_id: int) -> MenuDieta | None:
     """Toma el ítem con `FOR UPDATE` para editarlo [LT 7.4]."""
     return db.execute(
@@ -720,3 +746,25 @@ def bloquear_periodo(db: Session, periodo_id: int) -> Periodo | None:
     return db.execute(
         select(Periodo).where(Periodo.id == periodo_id).with_for_update()
     ).scalar_one_or_none()
+
+
+def bloquear_periodos_en_rango(
+    db: Session,
+    desde: date,
+    hasta: date,
+    *,
+    bloqueo_compartido: bool = True,
+) -> list[Periodo]:
+    """Bloquea los periodos que traslapan `[desde, hasta]` en orden determinista por `id ASC`
+    para cumplir `ORDEN_BLOQUEO` (`periodo -> registros`) [LT 7.4].
+
+    Por defecto usa `FOR SHARE` (`bloqueo_compartido=True`) para serializar contra transiciones
+    de estado de P9 (`FOR UPDATE`) sin provocar deadlocks por upgrade `S -> X` con otras
+    escrituras concurrentes que ya tomaron `exigir_periodo_abierto` (`FOR SHARE`)."""
+    consulta = (
+        select(Periodo)
+        .where(Periodo.desde <= hasta, Periodo.hasta >= desde)
+        .order_by(Periodo.id.asc())
+        .with_for_update(read=bloqueo_compartido)
+    )
+    return list(db.scalars(consulta).all())

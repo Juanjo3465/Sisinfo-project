@@ -138,6 +138,20 @@ def estado_periodo_de_fecha(db: Session, fecha: date) -> str | None:
     return periodo.estado if periodo is not None else None
 
 
+def bloquear_periodos_en_rango(
+    db: Session,
+    desde: date,
+    hasta: date,
+    *,
+    bloqueo_compartido: bool = True,
+) -> list[Periodo]:
+    """Bloquea los periodos que traslapan `[desde, hasta]` en orden determinista por `id ASC`
+    (`ORDEN_BLOQUEO`: `periodo -> registros`) [LT 7.4]. Usa `FOR SHARE` por defecto."""
+    return repositorio.bloquear_periodos_en_rango(
+        db, desde, hasta, bloqueo_compartido=bloqueo_compartido
+    )
+
+
 def validar_fecha_no_en_periodo_aprobado(db: Session, fecha: date) -> None:
     """Lanza 409 `periodo_aprobado` si `fecha` cae en un periodo aprobado (con `FOR SHARE`).
     La usan las escrituras de P3–P9, el gancho de B2 y las propias escrituras de P2
@@ -659,6 +673,39 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
         if item.disponible_desde > vigente_en or (fin is not None and fin < vigente_en):
             raise NoEncontrado("El ítem no está vigente en esa fecha.")
     return item
+
+
+def obtener_items_por_ids(db: Session, item_ids) -> dict[int, dict]:
+    """Resuelve ítems del catálogo en lote por id (público para P7/P10)."""
+    ids_unicos = list({int(iid) for iid in item_ids})
+    if not ids_unicos:
+        return {}
+    return {
+        item.id: {
+            "id": item.id,
+            "categoria": item.categoria,
+            "nombre": item.nombre,
+            "codigo": item.codigo,
+            "sin_servicio": item.sin_servicio,
+        }
+        for item in repositorio.items_por_ids(db, ids_unicos)
+    }
+
+
+def obtener_menus_medicos_franja(db: Session, franja_id: int, fecha: date) -> list[dict]:
+    """Menús de médicos (`categoria == 'menu_medico'`) vigentes en `fecha` para `franja_id`
+    (público para P7 `consumos_medicos`)."""
+    items = repositorio.menus_medicos_en_franja(db, franja_id, fecha)
+    return [
+        {
+            "id": item.id,
+            "categoria": item.categoria,
+            "nombre": item.nombre,
+            "codigo": item.codigo,
+            "sin_servicio": item.sin_servicio,
+        }
+        for item in items
+    ]
 
 
 def _validar_franjas_del_contrato(

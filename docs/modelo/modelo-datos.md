@@ -810,7 +810,8 @@ Dos formatos .xlsx, una hoja cada uno, encabezado en las filas 1 a 3 con celdas 
 | `fila_carga_id` | BIGINT | N | FK `fila_carga` |
 | `convenio_id` | INT | N | FK `convenio` |
 | `estado_convenio` | VARCHAR(20) | | CK `dentro`, `sin_convenio`, `sobre_limite`, `fuera_de_fecha` (fin de semana o festivo sin fecha especial) |
-| `marcacion_id` | BIGINT | N | FK `marcacion` |
+| `marcacion_id` | BIGINT | N | FK `marcacion`, UK (`uq_comida_medico_marcacion`, relación 1-a-1; permite múltiples `NULL`) |
+| `anulada` | BOOLEAN | | `FALSE` por defecto. Anulación lógica (sin `DELETE`): excluye la comida de cupos, recálculo (`CONVENIO_ACTUALIZADO`), enlace biométrico y cruce P9 |
 | `liquidable` | BOOLEAN | | Generada: `estado_convenio = 'dentro' AND marcacion_id IS NOT NULL` |
 | `registrada_por` | INT | | FK `usuario`. Cualquier usuario de hotelería |
 | `registrada_en` | DATETIME(6) | | |
@@ -1051,3 +1052,5 @@ Resueltos con el cliente el 29 nov: adicionales en franjas intermedias (todos; d
 Resueltos también el 29 nov: envío tardío hasta el inicio de la siguiente franja normal; cancelar dietas con un permiso que se otorga al crear el usuario; la contingencia de envíos la sube el contratista.
 
 No quedan puntos abiertos con el cliente sobre el modelo. Cancelar dietas: hasta el corte de la franja y solo usuarios de Nutrición (29 nov). Lo que falta confirmar (archivo digital de las listas, columna «Espacio Servicio de Alimentos», quién configura el corte) está en `docs/supuestos-por-confirmar.md`.
+
+**Mejora técnica futura (post-MVP):** evaluar agregar una columna explícita `tipo_menu` (`normal` / `vegetariano`, nullable para dietas/adicionales) en `menu_dieta` para reemplazar la detección por subcadena (`RAIZ_MENU_VEGETARIANO = "vegetarian"`) en `consumos_medicos/dominio.py` (`S-06`).

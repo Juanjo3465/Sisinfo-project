@@ -142,7 +142,14 @@ export function ListaConvenios({
             >
               Ver comidas del médico
             </Link>
-          ) : null}
+          ) : (
+            <Link
+              to={`/docencia/medicos/${fila.medico.id}/comidas`}
+              className={estilos.enlaceAccion}
+            >
+              Ver comidas del médico
+            </Link>
+          )}
         </div>
       ),
     },
@@ -154,7 +161,9 @@ export function ListaConvenios({
   };
 
   return (
-    <Seccion titulo={modo === 'docencia' ? 'Listado de convenios' : 'Convenios vigentes y terminados'}>
+    <Seccion
+      titulo={modo === 'docencia' ? 'Listado de convenios' : 'Convenios vigentes y terminados'}
+    >
       {modo === 'docencia' ? (
         <div className={estilos.barraAcciones}>
           <ConPermiso codigo="convenios.cargar">
