@@ -1055,7 +1055,7 @@ def _prefijos_de_franja(terminos: list[dominio.Termino]) -> dict[str, int]:
 def _armar_dietas(
     db: Session, fecha: date, franja_id: int, carga_ids: list[int]
 ) -> tuple[list[DietaNueva], set[int]]:
-    terminos = diccionario_activo(db)
+    terminos = diccionario_activo(db, fecha)
     diccionario = dominio.diccionario_de(terminos)
     prefijos = _prefijos_de_franja(terminos)
     criterios = repositorio.listar_criterios(db)
@@ -1221,17 +1221,25 @@ def publicar_version(
 ) -> dict:
     exigir_permiso(usuario, PERMISO_PUBLICAR)
     momento = _utc_sin_zona(ahora or ahora_utc())
-    version = repositorio.bloquear_version(db, version_id)
+    version_previa = db.get(VersionProgramacion, version_id)
+    if version_previa is None:
+        raise NoEncontrado("La versión no existe.")
+    parametros.validar_fecha_no_en_periodo_aprobado(db, version_previa.fecha)
+    estado_periodo = parametros.estado_periodo_de_fecha(db, version_previa.fecha)
+    if estado_periodo == "cerrando":
+        raise Conflicto("El periodo de esa fecha se está cerrando.", Codigos.TAREA_EN_CURSO)
+    tardia = estado_periodo == "en_revision"
+
+    activa_previa = repositorio.version_activa(db, version_previa.fecha, version_previa.franja_id)
+    ids_a_bloquear = sorted(
+        {i for i in (version_id, activa_previa.id if activa_previa else None) if i is not None}
+    )
+    bloqueadas = {i: repositorio.bloquear_version(db, i) for i in ids_a_bloquear}
+    version = bloqueadas[version_id]
     if version is None:
         raise NoEncontrado("La versión no existe.")
     if version.estado != "borrador":
         raise Conflicto("Esta versión ya no es un borrador.", Codigos.VERSION_NO_VIGENTE)
-    estado_periodo = parametros.estado_periodo_de_fecha(db, version.fecha)
-    if estado_periodo == "aprobado":
-        raise Conflicto("El periodo de esa fecha ya está aprobado.", Codigos.PERIODO_APROBADO)
-    if estado_periodo == "cerrando":
-        raise Conflicto("El periodo de esa fecha se está cerrando.", Codigos.PERIODO_EN_REVISION)
-    tardia = estado_periodo == "en_revision"
     if not tardia:
         corte = corte_de_franja(db, version.franja_id, version.fecha)
         if corte is not None and momento >= corte:
@@ -1362,7 +1370,15 @@ def retirar_version(
 ) -> dict:
     exigir_permiso(usuario, PERMISO_PUBLICAR)
     momento = _utc_sin_zona(ahora or ahora_utc())
-    version = repositorio.bloquear_version(db, version_id)
+    version_previa = db.get(VersionProgramacion, version_id)
+    if version_previa is None:
+        raise NoEncontrado("La versión no existe.")
+    parametros.exigir_periodo_abierto(db, version_previa.fecha)
+    ids_a_bloquear = sorted(
+        {i for i in (version_id, version_previa.version_anterior_id) if i is not None}
+    )
+    bloqueadas = {i: repositorio.bloquear_version(db, i) for i in ids_a_bloquear}
+    version = bloqueadas[version_id]
     if version is None:
         raise NoEncontrado("La versión no existe.")
     if version.estado != "vigente":
@@ -1377,7 +1393,7 @@ def retirar_version(
     version.retirada_en = momento
     version.motivo_retiro = motivo
     if version.version_anterior_id:
-        anterior = repositorio.bloquear_version(db, version.version_anterior_id)
+        anterior = bloqueadas.get(version.version_anterior_id)
         if anterior is not None and anterior.estado == "reemplazada":
             anterior.estado = "vigente"
     db.flush()
@@ -1628,6 +1644,8 @@ class _Nombres:
             self.adicionales[obs.dieta_programada_id].append(obs)
         enriquecer = gancho("enriquecedor_peticiones")
         self.peticiones = enriquecer(db, [d.id for d in dietas]) if enriquecer else {}
+        enriquecer_envios = gancho("enriquecedor_envios")
+        self.envios = enriquecer_envios(db, [d.id for d in dietas]) if enriquecer_envios else {}
         self._items: dict[int, dict | None] = {}
 
     def item(self, menu_dieta_id: int | None) -> dict | None:
@@ -1674,6 +1692,9 @@ def _dieta_salida(dieta: DietaProgramada, nombres: _Nombres, salud: bool) -> dic
         "dieta_anterior": nombres.item(dieta.dieta_anterior_id),
         "estado": dieta.estado,
         "envio_id": dieta.envio_id,
+        "envio": nombres.envios.get(
+            dieta.id, {"id": dieta.envio_id} if dieta.envio_id is not None else None
+        ),
         "adicionales": [
             {
                 "id": obs.id,
@@ -1698,6 +1719,8 @@ def _dieta_salida(dieta: DietaProgramada, nombres: _Nombres, salud: bool) -> dic
             "dieta_texto": dieta.dieta_texto,
             "observaciones": dieta.observaciones,
             "restricciones": dieta.restricciones,
+            "numero_ingreso": dieta.numero_ingreso,
+            "dietas_reconocidas": dieta.dietas_reconocidas,
             "area_servicio": area.nombre if area else None,
             "ordenada_en": _iso(dieta.ordenada_en),
         }
@@ -1819,16 +1842,19 @@ def cancelar_dieta(
 ) -> dict:
     exigir_permiso(usuario, PERMISO_CANCELAR_DIETA)
     momento = _utc_sin_zona(ahora or ahora_utc())
+    dieta_previa = db.get(DietaProgramada, dieta_id)
+    if dieta_previa is None:
+        raise NoEncontrado("La dieta no existe.")
+    parametros.exigir_periodo_abierto(db, dieta_previa.fecha)
+    version = repositorio.bloquear_version(db, dieta_previa.version_id)
     dieta = repositorio.bloquear_dieta(db, dieta_id)
     if dieta is None:
         raise NoEncontrado("La dieta no existe.")
-    estado_periodo = parametros.estado_periodo_de_fecha(db, dieta.fecha)
-    if estado_periodo == "aprobado":
-        raise Conflicto("El periodo de esa fecha ya está aprobado.", Codigos.PERIODO_APROBADO)
-    if estado_periodo in ("cerrando", "en_revision"):
-        raise Conflicto("El periodo de esa fecha está en revisión.", Codigos.PERIODO_EN_REVISION)
-    version = repositorio.bloquear_version(db, dieta.version_id)
-    if version.estado != "vigente" or corte_ya_paso(db, dieta.fecha, dieta.franja_id, momento):
+    if (
+        version is None
+        or version.estado != "vigente"
+        or corte_ya_paso(db, dieta.fecha, dieta.franja_id, momento)
+    ):
         raise Conflicto(
             "Ya pasó el corte de esta franja; la dieta ya no se puede cancelar.",
             Codigos.EDICION_VENCIDA,
@@ -1876,6 +1902,38 @@ def cancelar_dieta(
     return obtener_dieta(db, usuario, dieta.id)
 
 
+def _paciente_desde_ubicacion(
+    paciente: Paciente,
+    registro: RegistroCenso,
+    seccion: Seccion,
+    servicio_piso: Servicio,
+    area: Area,
+    cama: Cama | None,
+    criterios: list[CriterioPrioridad],
+    criterios_id: dict[int, CriterioPrioridad],
+) -> dict:
+    prioridad = dominio.criterio_aplicable(registro.edad, seccion.criterio_prioridad_id, criterios)
+    return {
+        "id": paciente.id,
+        "nombre": paciente.nombre,
+        "historia_clinica": paciente.historia_clinica,
+        "activo_en_censo": True,
+        "edad": registro.edad,
+        "prioridad": {"orden": prioridad[0], "criterio": criterios_id[prioridad[1]].nombre}
+        if prioridad
+        else None,
+        "area": area.codigo,
+        "servicio": {"id": servicio_piso.id, "piso": servicio_piso.piso},
+        "seccion": {
+            "id": seccion.id,
+            "codigo": seccion.codigo,
+            "nombre": seccion.nombre,
+        },
+        "cama": cama.codigo if cama else None,
+        "censo_generado_en": _iso(registro.generado_en),
+    }
+
+
 def _paciente_salida(db: Session, paciente: Paciente) -> dict:
     ubicacion = ubicacion_actual(db, paciente.id)
     prioridad = prioridad_para(db, ubicacion.edad, ubicacion.seccion_id)
@@ -1884,6 +1942,7 @@ def _paciente_salida(db: Session, paciente: Paciente) -> dict:
         "id": paciente.id,
         "nombre": paciente.nombre,
         "historia_clinica": paciente.historia_clinica,
+        "activo_en_censo": True,
         "edad": ubicacion.edad,
         "prioridad": {"orden": prioridad[0], "criterio": criterios[prioridad[1]].nombre}
         if prioridad
@@ -1909,8 +1968,21 @@ def buscar_pacientes(db: Session, usuario: UsuarioActual, filtros: Any) -> dict:
         seccion_id=filtros.seccion_id,
         limite=LIMITE_PACIENTES,
     )
+    if not ids:
+        return {"elementos": []}
     pacientes = repositorio.por_ids(db, Paciente, set(ids))
-    return {"elementos": [_paciente_salida(db, pacientes[i]) for i in ids]}
+    ultimos = repositorio.ultimos_censos(db)
+    ubicaciones = repositorio.ultimos_registros_de_pacientes(db, ids, ultimos)
+    criterios = repositorio.listar_criterios(db)
+    criterios_id = {c.id: c for c in criterios}
+    elementos = []
+    for pid in ids:
+        reg = ubicaciones.get(pid)
+        if reg is not None:
+            elementos.append(
+                _paciente_desde_ubicacion(pacientes[pid], *reg, criterios, criterios_id)
+            )
+    return {"elementos": elementos}
 
 
 def ficha_paciente(
@@ -1920,7 +1992,22 @@ def ficha_paciente(
     paciente = db.get(Paciente, paciente_id)
     if paciente is None:
         raise NoEncontrado("El paciente no existe.")
-    ficha = _paciente_salida(db, paciente)
+    try:
+        ficha = _paciente_salida(db, paciente)
+    except NoEncontrado:
+        ficha = {
+            "id": paciente.id,
+            "nombre": paciente.nombre,
+            "historia_clinica": paciente.historia_clinica,
+            "activo_en_censo": False,
+            "edad": None,
+            "prioridad": None,
+            "area": None,
+            "servicio": None,
+            "seccion": None,
+            "cama": None,
+            "censo_generado_en": None,
+        }
     dia = hoy or parametros.fecha_hoy()
     dietas = list(
         db.scalars(
