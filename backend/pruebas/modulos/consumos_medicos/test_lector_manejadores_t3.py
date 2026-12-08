@@ -847,9 +847,8 @@ def test_s17_correccion_solo_hora_am_pm_pegado_y_volumen_lineal(app_consumos_med
             event.remove(motor, "before_cursor_execute", _contar_sql)
 
     assert conteo_sql["primera_mitad"] > 0
-    assert conteo_sql["segunda_mitad"] <= int(
-        conteo_sql["primera_mitad"] * 1.25
-    ), f"Posible regresión O(N^2): {conteo_sql}"
+    limite = int(conteo_sql["primera_mitad"] * 1.25)
+    assert conteo_sql["segunda_mitad"] <= limite, f"Posible regresión O(N^2): {conteo_sql}"
 
     # 4) Archivo con columna combinada `Fecha y hora`: no duplica `fecha`/`hora` en `datos`,
     # de modo que una corrección de `fecha_hora` en B2 no es sobrescrita por valores viejos.
