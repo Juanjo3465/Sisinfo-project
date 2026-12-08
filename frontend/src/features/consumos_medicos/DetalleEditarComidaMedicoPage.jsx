@@ -84,13 +84,20 @@ export function DetalleEditarComidaMedicoPage({
     setErrores({});
     setAvisoError(null);
     try {
-      await mutEditar.mutateAsync({
+      const cuerpo = {
         version: comida.version,
         motivo: motivo.trim(),
-        fecha: fecha || undefined,
-        franja_id: franjaId ? Number(franjaId) : undefined,
-        menu_dieta_id: menuDietaId ? Number(menuDietaId) : undefined,
-      });
+      };
+      if (fechaEditada !== null) {
+        cuerpo.fecha = fechaEditada || undefined;
+      }
+      if (franjaEditada !== null) {
+        cuerpo.franja_id = franjaEditada ? Number(franjaEditada) : undefined;
+      }
+      if (menuEditado !== null) {
+        cuerpo.menu_dieta_id = menuEditado ? Number(menuEditado) : undefined;
+      }
+      await mutEditar.mutateAsync(cuerpo);
       setFechaEditada(null);
       setFranjaEditada(null);
       setMenuEditado(null);
@@ -117,6 +124,17 @@ export function DetalleEditarComidaMedicoPage({
             codigo === 'periodo_aprobado'
               ? 'No se puede modificar una comida de un periodo aprobado.'
               : 'Con el periodo en revisión, los cambios deben realizarse por ajuste del líder de hotelería.',
+        });
+        return;
+      }
+      if (codigo === 'tarea_en_curso' || codigo === 'ya_existe') {
+        setAvisoError({
+          tipo: 'Atencion',
+          titulo:
+            codigo === 'tarea_en_curso'
+              ? 'Periodo en proceso de cierre'
+              : 'Ya existe una comida en esa fecha y franja',
+          detalle: err.message,
         });
         return;
       }

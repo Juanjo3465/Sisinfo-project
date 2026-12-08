@@ -525,7 +525,10 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
           <Route
             path="/docencia/medicos/:id/comidas"
             element={
-              rolBase === 'docencia' ? (
+              <ConPermiso
+                codigo="convenios.cargar"
+                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+              >
                 <ComidasDelMedicoPage
                   sesion={sesionTexto}
                   rolBase={rolBase}
@@ -534,9 +537,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                   tema={tema}
                   alCambiarTema={alCambiarTema}
                 />
-              ) : (
-                <SinPermiso rutaInicio={rutaInicio} />
-              )
+              </ConPermiso>
             }
           />
           {rutasRol

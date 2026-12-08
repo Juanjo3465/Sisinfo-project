@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Link, useParams } from 'react-router';
 import { Pantalla } from '../../components/layout/index.js';
 import {
+  Boton,
   CampoTexto,
   ParesClaveValor,
   Seccion,
@@ -31,14 +32,18 @@ export function ComidasDelMedicoPage({ sesion, rolBase, menu, alSalir, tema, alC
   const [desde, setDesde] = useState(haceDiasBogotaIso(30));
   const [hasta, setHasta] = useState(hoyBogotaIso());
   const [origen, setOrigen] = useState('');
+  const [pagina, setPagina] = useState(1);
 
   const consulta = useComidasDeMedico(id, {
     desde,
     hasta,
     origen: origen || undefined,
+    pagina,
+    tamano: 50,
   });
   const estadoConsulta = useEstadoDeConsulta(consulta);
   const datos = consulta.data;
+  const totalPaginas = datos ? Math.max(1, Math.ceil(datos.total / (datos.tamano || 50))) : 1;
 
   const rutaVolver = esHoteleria ? '/hoteleria/medicos/comidas' : '/docencia/convenios';
   const textoVolver = esHoteleria ? 'Comidas de médicos' : 'Convenios del mes';
@@ -141,26 +146,68 @@ export function ComidasDelMedicoPage({ sesion, rolBase, menu, alSalir, tema, alC
 
           <Seccion titulo="Historial de consumos">
             <div className={estilos.filtros}>
-              <CampoTexto etiqueta="Desde" tipo="date" valor={desde} alCambiar={setDesde} />
-              <CampoTexto etiqueta="Hasta" tipo="date" valor={hasta} alCambiar={setHasta} />
+              <CampoTexto
+                etiqueta="Desde"
+                tipo="date"
+                valor={desde}
+                alCambiar={(v) => {
+                  setDesde(v);
+                  setPagina(1);
+                }}
+              />
+              <CampoTexto
+                etiqueta="Hasta"
+                tipo="date"
+                valor={hasta}
+                alCambiar={(v) => {
+                  setHasta(v);
+                  setPagina(1);
+                }}
+              />
               <Selector
                 etiqueta="Origen"
                 valor={origen}
-                alCambiar={setOrigen}
+                alCambiar={(v) => {
+                  setOrigen(v);
+                  setPagina(1);
+                }}
                 opciones={OPCIONES_ORIGEN}
                 placeholder="Todos"
               />
             </div>
 
             {datos.elementos?.length ? (
-              <Tabla
-                columnas={columnas}
-                filas={datos.elementos}
-                mapearAMovil={(f) => ({
-                  titulo: `${formatearFechaLarga(f.fecha)} · ${f.franja_nombre ?? ''}`,
-                  subtitulo: `${f.menu_dieta_nombre ?? ''} · ${etiquetaEstadoConvenio(f.estado_convenio)}`,
-                })}
-              />
+              <>
+                <Tabla
+                  columnas={columnas}
+                  filas={datos.elementos}
+                  mapearAMovil={(f) => ({
+                    titulo: `${formatearFechaLarga(f.fecha)} · ${f.franja_nombre ?? ''}`,
+                    subtitulo: `${f.menu_dieta_nombre ?? ''} · ${etiquetaEstadoConvenio(f.estado_convenio)}`,
+                  })}
+                />
+                {totalPaginas > 1 ? (
+                  <div className={estilos.paginacion}>
+                    <span className="texto-leyenda">
+                      Página {datos.pagina ?? pagina} de {totalPaginas} ({datos.total} registros)
+                    </span>
+                    <div className={estilos.listaCompacta}>
+                      <Boton
+                        tipo="Secundario"
+                        texto="Anterior"
+                        deshabilitado={pagina <= 1}
+                        alHacerClic={() => setPagina((p) => Math.max(1, p - 1))}
+                      />
+                      <Boton
+                        tipo="Secundario"
+                        texto="Siguiente"
+                        deshabilitado={pagina >= totalPaginas}
+                        alHacerClic={() => setPagina((p) => Math.min(totalPaginas, p + 1))}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+              </>
             ) : (
               <p className="texto-leyenda">
                 No hay comidas registradas para este médico en el rango.

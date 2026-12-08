@@ -103,6 +103,7 @@ def comidas_de_medico_en_rango(
     franja_id: int | None = None,
     excluir_id: int | None = None,
     bloquear: bool = False,
+    incluir_anuladas: bool = False,
 ) -> list[ComidaMedico]:
     """Comidas de un médico en `[desde, hasta]` en orden `(fecha ASC, id ASC)`."""
     consulta = select(ComidaMedico).where(
@@ -110,6 +111,8 @@ def comidas_de_medico_en_rango(
         ComidaMedico.fecha >= desde,
         ComidaMedico.fecha <= hasta,
     )
+    if not incluir_anuladas:
+        consulta = consulta.where(ComidaMedico.anulada.is_(False))
     if franja_id is not None:
         consulta = consulta.where(ComidaMedico.franja_id == franja_id)
     if excluir_id is not None:
@@ -156,6 +159,7 @@ def comidas_habiles_usadas_por_medicos(
             ComidaMedico.medico_id.in_(set(medico_ids)),
             ComidaMedico.fecha >= desde,
             ComidaMedico.fecha <= hasta,
+            ComidaMedico.anulada.is_(False),
         )
     ).all()
     resultado: dict[int, dict[int, int]] = defaultdict(lambda: defaultdict(int))
@@ -233,7 +237,7 @@ def existe_marcacion(db: Session, medico_id: int, marcada_en) -> bool:
 def obtener_comida_sin_marcacion(
     db: Session, medico_id: int, fecha: date, franja_id: int
 ) -> ComidaMedico | None:
-    """Comida de médico sin marcación enlazada para `(medico_id, fecha, franja_id)` [CL-02]."""
+    """Comida de médico activa (no anulada) sin marcación enlazada para la clave [CL-02]."""
     return db.scalar(
         select(ComidaMedico)
         .where(
@@ -241,30 +245,39 @@ def obtener_comida_sin_marcacion(
             ComidaMedico.fecha == fecha,
             ComidaMedico.franja_id == franja_id,
             ComidaMedico.marcacion_id.is_(None),
+            ComidaMedico.anulada.is_(False),
         )
         .with_for_update()
     )
 
 
 def medicos_con_comidas_en_rango(db: Session, desde: date, hasta: date) -> list[int]:
-    """IDs distintos de médicos con comidas registradas en `[desde, hasta]`, ordenados."""
+    """IDs distintos de médicos con comidas activas registradas en `[desde, hasta]`, ordenados."""
     filas = db.scalars(
         select(ComidaMedico.medico_id)
-        .where(ComidaMedico.fecha >= desde, ComidaMedico.fecha <= hasta)
+        .where(
+            ComidaMedico.fecha >= desde,
+            ComidaMedico.fecha <= hasta,
+            ComidaMedico.anulada.is_(False),
+        )
         .distinct()
         .order_by(ComidaMedico.medico_id.asc())
     ).all()
     return [int(mid) for mid in filas]
 
 
-def comidas_en_rango(db: Session, desde: date, hasta: date) -> list[ComidaMedico]:
+def comidas_en_rango(
+    db: Session, desde: date, hasta: date, *, incluir_anuladas: bool = False
+) -> list[ComidaMedico]:
     """Todas las comidas del periodo `[desde, hasta]` en orden determinista (para P9)."""
+    consulta = select(ComidaMedico).where(
+        ComidaMedico.fecha >= desde,
+        ComidaMedico.fecha <= hasta,
+    )
+    if not incluir_anuladas:
+        consulta = consulta.where(ComidaMedico.anulada.is_(False))
     return list(
-        db.scalars(
-            select(ComidaMedico)
-            .where(ComidaMedico.fecha >= desde, ComidaMedico.fecha <= hasta)
-            .order_by(ComidaMedico.fecha.asc(), ComidaMedico.id.asc())
-        ).all()
+        db.scalars(consulta.order_by(ComidaMedico.fecha.asc(), ComidaMedico.id.asc())).all()
     )
 
 

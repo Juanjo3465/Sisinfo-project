@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import {
   Boton,
@@ -9,14 +9,18 @@ import {
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
 import { formatearFechaLarga, formatearHora } from '../../formato.js';
+import { guardarFiltrosVista, leerPreferencias } from '../../preferencias.js';
 import {
   etiquetaEstadoConvenio,
   etiquetaOrigenComida,
   haceDiasBogotaIso,
   hoyBogotaIso,
   useComidasMedicos,
+  useFranjasMedicosDia,
 } from './api.js';
 import estilos from './ConsumosMedicos.module.css';
+
+const VISTA_PREF_ID = 'consumos_medicos_lista';
 
 const OPCIONES_ESTADO = [
   { valor: 'dentro', etiqueta: 'Dentro del convenio' },
@@ -50,25 +54,55 @@ export function ConsultaComidasMedicos({
   tituloSeccion = 'Comidas registradas',
 }) {
   const navegar = useNavigate();
-  const [desde, setDesde] = useState(desdeInicial ?? haceDiasBogotaIso(14));
-  const [hasta, setHasta] = useState(hastaInicial ?? hoyBogotaIso());
-  const [estadoConvenio, setEstadoConvenio] = useState('');
-  const [origen, setOrigen] = useState('');
-  const [conMarcacion, setConMarcacion] = useState('');
-  const [liquidable, setLiquidable] = useState('');
-  const [q, setQ] = useState('');
+  const prefsIniciales = leerPreferencias();
+  const filtrosGuardados = prefsIniciales.filtrosPorVista?.[VISTA_PREF_ID] ?? {};
+  const tamanoPagina = prefsIniciales.tamanoPagina || 50;
+
+  const [desde, setDesde] = useState(
+    desdeInicial ?? filtrosGuardados.desde ?? haceDiasBogotaIso(14)
+  );
+  const [hasta, setHasta] = useState(hastaInicial ?? filtrosGuardados.hasta ?? hoyBogotaIso());
+  const [franjaId, setFranjaId] = useState(filtrosGuardados.franjaId ?? '');
+  const [estadoConvenio, setEstadoConvenio] = useState(filtrosGuardados.estadoConvenio ?? '');
+  const [menuDeConvenio, setMenuDeConvenio] = useState(filtrosGuardados.menuDeConvenio ?? '');
+  const [origen, setOrigen] = useState(filtrosGuardados.origen ?? '');
+  const [conMarcacion, setConMarcacion] = useState(filtrosGuardados.conMarcacion ?? '');
+  const [liquidable, setLiquidable] = useState(filtrosGuardados.liquidable ?? '');
+  const [q, setQ] = useState(filtrosGuardados.q ?? '');
   const [pagina, setPagina] = useState(1);
+
+  useEffect(() => {
+    guardarFiltrosVista(VISTA_PREF_ID, {
+      desde,
+      hasta,
+      franjaId,
+      estadoConvenio,
+      menuDeConvenio,
+      origen,
+      conMarcacion,
+      liquidable,
+      q,
+    });
+  }, [desde, hasta, franjaId, estadoConvenio, menuDeConvenio, origen, conMarcacion, liquidable, q]);
+
+  const consultaFranjas = useFranjasMedicosDia(hasta || hoyBogotaIso());
+  const opcionesFranjas = (consultaFranjas.data ?? []).map((f) => ({
+    valor: String(f.id),
+    etiqueta: f.nombre,
+  }));
 
   const consulta = useComidasMedicos({
     desde,
     hasta,
+    franja_id: franjaId ? Number(franjaId) : undefined,
     estado_convenio: estadoConvenio || undefined,
+    menu_de_convenio: menuDeConvenio === '' ? undefined : menuDeConvenio === 'true',
     origen: origen || undefined,
     con_marcacion: conMarcacion === '' ? undefined : conMarcacion === 'true',
     liquidable: liquidable === '' ? undefined : liquidable === 'true',
     q: q.trim() || undefined,
     pagina,
-    tamano: 50,
+    tamano: tamanoPagina,
   });
 
   const estadoConsulta = useEstadoDeConsulta(consulta, {
@@ -208,6 +242,16 @@ export function ConsultaComidasMedicos({
             }}
           />
           <Selector
+            etiqueta="Franja"
+            valor={franjaId}
+            alCambiar={(v) => {
+              setFranjaId(v);
+              setPagina(1);
+            }}
+            opciones={opcionesFranjas}
+            placeholder="Todas"
+          />
+          <Selector
             etiqueta="Estado convenio"
             valor={estadoConvenio}
             alCambiar={(v) => {
@@ -215,6 +259,16 @@ export function ConsultaComidasMedicos({
               setPagina(1);
             }}
             opciones={OPCIONES_ESTADO}
+            placeholder="Todos"
+          />
+          <Selector
+            etiqueta="Menú de convenio"
+            valor={menuDeConvenio}
+            alCambiar={(v) => {
+              setMenuDeConvenio(v);
+              setPagina(1);
+            }}
+            opciones={OPCIONES_SI_NO}
             placeholder="Todos"
           />
           <Selector

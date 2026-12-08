@@ -179,10 +179,13 @@ def _recalcular_mes_medico(
     festivos = convenios_servicio.obtener_festivos_mes(db, desde)
 
     # 3. Calcular `usadas_iniciales` desde las comidas congeladas (aprobado/cerrando) que
-    # ya consumieron cupo hábil, y bloquear únicamente las comidas elegibles.
+    # ya consumieron cupo, y bloquear únicamente las comidas elegibles.
     usadas_iniciales: dict[int, int] = {}
     for c in congeladas:
-        if c.fecha.weekday() < 5 and c.fecha not in festivos and c.estado_convenio == "dentro":
+        if c.estado_convenio != "dentro":
+            continue
+        es_habil_c = c.fecha.weekday() < 5 and c.fecha not in festivos
+        if es_habil_c or not dominio.FECHAS_ESPECIALES_SE_SUMAN_AL_CUPO:
             usadas_iniciales[c.franja_id] = usadas_iniciales.get(c.franja_id, 0) + 1
 
     elegibles = repositorio.comidas_por_ids(db, elegibles_ids, bloquear=True)
@@ -904,6 +907,17 @@ def uso_comidas_mes_por_medicos(
     return repositorio.comidas_habiles_usadas_por_medicos(db, inicio, fin, medico_ids, festivos)
 
 
+def _exigir_periodo_editable_p8_p9(db: Session, fecha: date) -> None:
+    """Admite periodos `abierto` y `en_revision` (con `FOR SHARE`); rechaza `aprobado`
+    (`409 periodo_aprobado`) y `cerrando` (`409 tarea_en_curso`) [CL-08, API 1.10]."""
+    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+    if parametros_servicio.estado_periodo_de_fecha(db, fecha) == "cerrando":
+        raise Conflicto(
+            "El periodo está en proceso de cierre y no admite cambios en este momento.",
+            codigo=Codigos.TAREA_EN_CURSO,
+        )
+
+
 def crear_comida_contingencia(
     db: Session,
     *,
@@ -916,10 +930,10 @@ def crear_comida_contingencia(
 ) -> dict[str, Any]:
     """Crea una comida de médico proveniente de carga de contingencia `pc03` (P8 `cierre`).
 
-    Admite periodos `abierto` y `en_revision` (bloquea `aprobado` con `409 periodo_aprobado`).
-    Corre en la transacción del llamador.
+    Admite periodos `abierto` y `en_revision` (bloquea `aprobado` con `409 periodo_aprobado`
+    y `cerrando` con `409 tarea_en_curso`). Corre en la transacción del llamador.
     """
-    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+    _exigir_periodo_editable_p8_p9(db, fecha)
 
     medico = convenios_servicio.obtener_medicos_por_ids(db, [medico_id]).get(medico_id)
     if medico is None:
@@ -943,9 +957,7 @@ def crear_comida_contingencia(
     es_habil = convenios_servicio.es_dia_habil(db, fecha)
     festivos_mes = convenios_servicio.obtener_festivos_mes(db, mes)
     usadas = (
-        repositorio.comidas_habiles_usadas_por_medicos(
-            db, mes, _ultimo_dia_mes(mes), [medico_id], festivos_mes
-        )
+        repositorio.comidas_habiles_usadas_por_medicos(db, mes, fecha, [medico_id], festivos_mes)
         .get(medico_id, {})
         .get(franja_id, 0)
     )
@@ -1087,6 +1099,7 @@ def aplicar_ajuste_comida(
     franja_id: int | None = None,
     menu_dieta_id: int | None = None,
     marcacion_id: int | None = None,
+    desvincular_marcacion: bool = False,
 ) -> dict[str, Any]:
     """Aplica un ajuste de P9 (`cierre`, `POST /ajustes` o resolución de `diferencia_biometrico`)
     sobre `comida_medico` dentro de la misma transacción del llamador [guía P7 §6, P9 CL-12].
@@ -1094,11 +1107,12 @@ def aplicar_ajuste_comida(
     Acciones admitidas:
     - `"anadir"`: crea una comida en periodo `abierto` o `en_revision` (acepta `marcacion_id`
       explícita validando relación 1-a-1 o busca marcación libre).
-    - `"modificar"`: modifica `menu_dieta_id` y/o enlaza una `marcacion_id` explícita (p. ej.
-      marcación fuera de franja `franja_id = NULL` en resolución de `diferencia_biometrico`),
-      garantizando relación 1-a-1 (`409 ya_existe` si ya está usada).
-    - `"anular"`: sin `DELETE` [LT 9.1]; desvincula marcación y marca `estado_convenio =
-      'sin_convenio'`, `convenio_id = None` para sacar la fila de `liquidable` (`False`).
+    - `"modificar"`: modifica `menu_dieta_id`, enlaza una `marcacion_id` explícita (p. ej.
+      marcación fuera de franja `franja_id = NULL` en resolución de `diferencia_biometrico`)
+      garantizando relación 1-a-1 (`409 ya_existe`), o desvincula con `desvincular_marcacion=True`.
+    - `"anular"`: sin `DELETE` [LT 9.1]; marca `anulada = True`, desvincula marcación, limpia
+      `convenio_id` y deja `estado_convenio = 'sin_convenio'` para excluirla permanentemente de
+      cupos, recálculos (`CONVENIO_ACTUALIZADO`), biométrico y cruce P9.
     """
     motivo_limpio = _limpiar_motivo(motivo)
     if accion not in ("anadir", "modificar", "anular"):
@@ -1111,7 +1125,7 @@ def aplicar_ajuste_comida(
             raise DatosInvalidos(
                 {"registros": "Para añadir una comida se requieren medico_id, fecha y franja_id."}
             )
-        parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, fecha)
+        _exigir_periodo_editable_p8_p9(db, fecha)
         if convenios_servicio.obtener_medicos_por_ids(db, [medico_id]).get(medico_id) is None:
             raise NoEncontrado("El médico no existe.")
         franja = _obtener_franja_para_fecha(db, franja_id, fecha)
@@ -1132,7 +1146,7 @@ def aplicar_ajuste_comida(
         festivos_mes = convenios_servicio.obtener_festivos_mes(db, mes)
         usadas = (
             repositorio.comidas_habiles_usadas_por_medicos(
-                db, mes, _ultimo_dia_mes(mes), [medico_id], festivos_mes
+                db, mes, fecha, [medico_id], festivos_mes
             )
             .get(medico_id, {})
             .get(franja_id, 0)
@@ -1167,6 +1181,11 @@ def aplicar_ajuste_comida(
                 db.add(comida)
                 db.flush()
         except IntegrityError as exc:
+            if marc_id_final is not None and repositorio.marcacion_esta_enlazada(db, marc_id_final):
+                raise Conflicto(
+                    "La marcación ya está enlazada a otra comida de médico.",
+                    codigo=Codigos.YA_EXISTE,
+                ) from exc
             raise _conflicto_comida_duplicada(db, medico_id, fecha, franja_id) from exc
 
         _recalcular_mes_medico(db, medico_id, mes, excluir_evento_id=comida.id)
@@ -1198,8 +1217,8 @@ def aplicar_ajuste_comida(
     if comida_prev is None:
         raise NoEncontrado("La comida de médico no existe.")
 
-    # Orden de bloqueo: periodo -> registros.
-    parametros_servicio.validar_fecha_no_en_periodo_aprobado(db, comida_prev.fecha)
+    # Orden de bloqueo: periodo -> registros (rechaza `aprobado` y `cerrando`).
+    _exigir_periodo_editable_p8_p9(db, comida_prev.fecha)
     try:
         comida = bloquear(db, ComidaMedico, comida_medico_id)
     except NoResultFound as exc:
@@ -1209,6 +1228,19 @@ def aplicar_ajuste_comida(
     cambios: list[tuple[str, str | None, str | None]] = []
 
     if accion == "modificar":
+        if comida.anulada:
+            raise Conflicto(
+                "No se puede modificar una comida de médico que ya fue anulada.",
+                codigo=Codigos.CAMBIO_CONCURRENTE,
+            )
+        if desvincular_marcacion and marcacion_id is not None:
+            raise DatosInvalidos(
+                {
+                    "marcacion_id": (
+                        "No se puede enviar marcacion_id y desvincular_marcacion a la vez."
+                    )
+                }
+            )
         if menu_dieta_id is not None and menu_dieta_id != comida.menu_dieta_id:
             franja = _obtener_franja_para_fecha(db, comida.franja_id, comida.fecha)
             catalogo = parametros_servicio.obtener_menus_medicos_franja(
@@ -1233,7 +1265,10 @@ def aplicar_ajuste_comida(
             comida.menu_dieta_id = nuevo_menu_id
             comida.menu_de_convenio = nuevo_menu_conv
 
-        if marcacion_id is not None and marcacion_id != comida.marcacion_id:
+        if desvincular_marcacion and comida.marcacion_id is not None:
+            cambios.append(("marcacion_id", str(comida.marcacion_id), None))
+            comida.marcacion_id = None
+        elif marcacion_id is not None and marcacion_id != comida.marcacion_id:
             _validar_marcacion_para_enlace(
                 db,
                 marcacion_id,
@@ -1250,7 +1285,10 @@ def aplicar_ajuste_comida(
             )
             comida.marcacion_id = marcacion_id
     else:
-        # `anular`: saca la comida de liquidación sin usar DELETE [LT 9.1].
+        # `anular`: saca la comida de liquidación y de recálculos sin usar DELETE [LT 9.1].
+        if not comida.anulada:
+            cambios.append(("anulada", "False", "True"))
+            comida.anulada = True
         if comida.marcacion_id is not None:
             cambios.append(("marcacion_id", str(comida.marcacion_id), None))
             comida.marcacion_id = None
@@ -1262,8 +1300,19 @@ def aplicar_ajuste_comida(
             comida.convenio_id = None
 
     if cambios:
-        db.flush()
+        try:
+            with db.begin_nested():
+                db.flush()
+        except IntegrityError as exc:
+            raise Conflicto(
+                "La marcación ya está enlazada a otra comida de médico.",
+                codigo=Codigos.YA_EXISTE,
+            ) from exc
         db.refresh(comida)
+        if accion == "anular":
+            _recalcular_mes_medico(
+                db, comida.medico_id, _primer_dia_mes(comida.fecha), excluir_evento_id=comida.id
+            )
         for campo, val_ant, val_nvo in cambios:
             db.add(
                 CambioComida(
@@ -1313,6 +1362,7 @@ def _serializar_para_liquidacion(comida: ComidaMedico) -> dict[str, Any]:
         "convenio_id": comida.convenio_id,
         "estado_convenio": comida.estado_convenio,
         "marcacion_id": comida.marcacion_id,
+        "anulada": bool(comida.anulada),
         "liquidable": bool(comida.liquidable),
     }
 

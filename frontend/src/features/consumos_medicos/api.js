@@ -167,6 +167,20 @@ export function useMenusMedicosCatalogo(franjaId) {
   });
 }
 
+export function useFestivosAnio(anio) {
+  const qs = construirQuery({ anio });
+  return useQuery({
+    queryKey: ['consumos_medicos', 'festivos', anio],
+    queryFn: async () => {
+      const resp = await api(`/festivos${qs}`);
+      const lista = resp?.elementos ?? [];
+      return new Set(lista.filter((f) => f.activo !== false).map((f) => f.fecha));
+    },
+    enabled: Boolean(anio),
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
 export function useRegistrarComidaMedico() {
   const qc = useQueryClient();
   return useMutation({
