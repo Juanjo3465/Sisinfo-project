@@ -27,7 +27,7 @@ from sgda.modulos.cargas.servicio import (
     ResultadoAplicacion,
     ResultadoFila,
 )
-from sgda.modulos.cierre import puertos
+from sgda.modulos.cierre import contingencia_envios
 from sgda.modulos.consumos_medicos import servicio as consumos
 from sgda.modulos.convenios import servicio as convenios
 from sgda.modulos.parametros import servicio as parametros
@@ -504,7 +504,7 @@ class LectorContingencia:
                 )
             else:
                 vinculos["paciente_id"] = paciente_id
-        puerto = puertos.envios()
+        puerto = contingencia_envios.envios()
         if puerto is None:
             observaciones.append(
                 _error(
@@ -659,7 +659,7 @@ class LectorContingencia:
             )
             return True
         if carga.subtipo == "pc02":
-            puerto = puertos.envios()
+            puerto = contingencia_envios.envios()
             if puerto is None:
                 return False
             enviado_en = (

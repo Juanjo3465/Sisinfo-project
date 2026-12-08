@@ -1833,6 +1833,33 @@ def obtener_dieta(db: Session, usuario: UsuarioActual, dieta_id: int) -> dict:
     return salida
 
 
+def trazabilidad_dieta(db: Session, dieta_id: int) -> dict | None:
+    dieta = db.get(DietaProgramada, dieta_id)
+    if dieta is None:
+        return None
+    version = db.get(VersionProgramacion, dieta.version_id)
+    return {
+        "fila_carga_id": dieta.fila_carga_id,
+        "carga_ids": repositorio.cargas_de_version(db, dieta.version_id),
+        "version": {
+            "id": version.id,
+            "numero": version.numero,
+            "estado": version.estado,
+            "tardia": version.tardia,
+            "publicada_por": version.publicada_por,
+            "publicada_en": _iso(version.publicada_en),
+        },
+        "marca": {
+            "estado": dieta.estado,
+            "por": dieta.marcada_por,
+            "en": _iso(dieta.marcada_en),
+            "justificacion": dieta.justificacion,
+        }
+        if dieta.marcada_en is not None
+        else None,
+    }
+
+
 def cancelar_dieta(
     db: Session,
     usuario: UsuarioActual,
