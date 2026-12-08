@@ -119,6 +119,8 @@ export const manejadoresBase = [
     })
   ),
 
+  http.get('/api/v1/servicios', () => HttpResponse.json({ areas: [] })),
+
   http.patch('/api/v1/configuracion/:clave', async ({ request, params }) => {
     const cuerpo = await request.json();
     const motivo = String(cuerpo?.motivo ?? '').trim();

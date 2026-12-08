@@ -675,6 +675,26 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
     return item
 
 
+def obtener_franja(db: Session, franja_id: int) -> Franja:
+    """Franja por id (público para P3: validar equivalencias). 404 si no existe."""
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    return franja
+
+
+def items_vigentes_para_programacion(db: Session, fecha: date | None = None) -> list[MenuDieta]:
+    """Ítems vigentes de `dieta` y `adicional` del contrato vigente (público para P3)."""
+    dia = fecha or fecha_hoy()
+    contrato = repositorio.contrato_vigente_en(db, dia) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        return []
+    consulta = repositorio.consulta_items(db, contrato.id, vigente=True, hoy=dia).where(
+        MenuDieta.categoria.in_(("dieta", "adicional"))
+    )
+    return list(db.scalars(consulta))
+
+
 def obtener_items_por_ids(db: Session, item_ids) -> dict[int, dict]:
     """Resuelve ítems del catálogo en lote por id (público para P7/P10)."""
     ids_unicos = list({int(iid) for iid in item_ids})
