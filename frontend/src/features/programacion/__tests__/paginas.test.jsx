@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -140,6 +140,10 @@ function renderizarRuta(ruta, usuario) {
     </QueryClientProvider>
   );
 }
+
+beforeEach(() => {
+  servidor.use(http.get('/api/v1/servicios', () => HttpResponse.json({ areas: [] })));
+});
 
 async function elegirFranja(usuarioEv, nombre = 'Almuerzo') {
   const selector = await screen.findByLabelText('Franja');
@@ -486,6 +490,121 @@ describe('Equivalencias de textos (derivación sin destino)', () => {
         version: 1,
       })
     );
+  });
+});
+
+describe('Filtros y estados compartidos de T8', () => {
+  it('DietasDelDiaPage filtra por piso y sección', async () => {
+    const usuarioEv = userEvent.setup();
+    const pedidas = [];
+    servidor.use(
+      http.get('/api/v1/servicios', () =>
+        HttpResponse.json({
+          areas: [
+            {
+              id: 1,
+              codigo: 'hospitalizacion',
+              nombre: 'Hospitalización',
+              servicios: [
+                {
+                  id: 10,
+                  piso: 5,
+                  nombre: 'Piso 5',
+                  secciones: [{ id: 4, codigo: '5A', nombre: 'Medicina interna' }],
+                },
+                {
+                  id: 20,
+                  piso: 2,
+                  nombre: 'Piso 2',
+                  secciones: [{ id: 8, codigo: '2C', nombre: 'UCI' }],
+                },
+              ],
+            },
+          ],
+        })
+      ),
+      http.get('/api/v1/programacion', ({ request }) => {
+        pedidas.push(new URL(request.url));
+        return HttpResponse.json(PROGRAMACION);
+      })
+    );
+    renderizarRuta('/enfermeria/dietas', ENFERMERIA);
+    await elegirFranja(usuarioEv);
+    const piso = await screen.findByLabelText('Piso');
+    await waitFor(() => expect(within(piso).getByRole('option', { name: /Piso 5/ })).toBeTruthy());
+    await usuarioEv.selectOptions(piso, '10');
+    const seccion = screen.getByLabelText('Sección');
+    expect(within(seccion).queryByRole('option', { name: /2C/ })).toBeNull();
+    await usuarioEv.selectOptions(seccion, '4');
+    await waitFor(() =>
+      expect(
+        pedidas.some(
+          (u) => u.searchParams.get('servicio_id') === '10' && u.searchParams.get('seccion_id') === '4'
+        )
+      ).toBe(true)
+    );
+  });
+
+  it('FichaPacientePage muestra aviso Info cuando el paciente fue dado de alta', async () => {
+    servidor.use(
+      http.get('/api/v1/pacientes/77', () =>
+        HttpResponse.json({
+          id: 77,
+          nombre: 'Carlos Egresado',
+          historia_clinica: '90001122',
+          activo_en_censo: false,
+          edad: null,
+          prioridad: null,
+          area: null,
+          servicio: null,
+          seccion: null,
+          cama: null,
+          censo_generado_en: null,
+          fecha: '2026-12-07',
+          dietas_de_hoy: [],
+        })
+      ),
+      http.get('/api/v1/pacientes/77/consumos', () =>
+        HttpResponse.json({ elementos: [], peticiones: [], total: 0, pagina: 1, tamano: 25 })
+      )
+    );
+    renderizarRuta('/nutricion/pacientes/77', {
+      ...NUTRICION,
+      permisos: [...NUTRICION.permisos, 'peticiones.registrar'],
+    });
+    expect(
+      await screen.findByText('Paciente dado de alta: no figura en el último censo')
+    ).toBeTruthy();
+  });
+
+  it('DialogoCancelar muestra error si se confirma con motivo vacío', async () => {
+    const usuarioEv = userEvent.setup();
+    let cancelada = false;
+    const nutriCancelar = {
+      ...NUTRICION,
+      permisos: [...NUTRICION.permisos, 'dietas.cancelar'],
+    };
+    servidor.use(
+      http.get('/api/v1/dietas-programadas/31', () =>
+        HttpResponse.json({
+          ...DIETA_BASE,
+          version: { id: 7, numero: 2, estado: 'vigente' },
+          envio: { id: 99, estado: 'enviada' },
+          peticiones: [{ id: 5, tipo: 'Cambio', detalle: 'Licuada', estado: 'aprobada' }],
+        })
+      ),
+      http.post('/api/v1/dietas-programadas/31/cancelar', () => {
+        cancelada = true;
+        return HttpResponse.json({ ...DIETA_BASE, estado: 'cancelada' });
+      })
+    );
+    renderizarRuta('/nutricion/dietas/31', nutriCancelar);
+    await screen.findByText('#99');
+    expect((await screen.findAllByText('Licuada')).length).toBeGreaterThan(0);
+    await usuarioEv.click(screen.getByRole('button', { name: 'Cancelar dieta' }));
+    await usuarioEv.click(await screen.findByRole('button', { name: 'Sí, cancelar dieta' }));
+    expect(await screen.findByText('Escribe al menos 3 caracteres.')).toBeTruthy();
+    expect(cancelada).toBe(false);
   });
 });
 

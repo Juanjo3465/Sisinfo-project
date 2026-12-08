@@ -1,9 +1,11 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import {
+  Aviso,
   CampoTexto,
   ParesClaveValor,
   Seccion,
+  Selector,
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
@@ -46,12 +48,18 @@ function DietasDeHoy({ ficha, franjas, rutaDetalle }) {
   );
 }
 
-function HistorialConsumo({ pacienteId, franjas }) {
-  const [filtros, setFiltros] = useState({ desde: '', hasta: '', pagina: 1 });
+function HistorialConsumo({ pacienteId, franjas, franjasLista }) {
+  const [filtros, setFiltros] = useState({ desde: '', hasta: '', franjaId: '', pagina: 1 });
   const rangoInvalido = Boolean(filtros.desde && filtros.hasta && filtros.desde > filtros.hasta);
   const consulta = useConsumosPaciente(
     pacienteId,
-    { desde: filtros.desde, hasta: filtros.hasta, pagina: filtros.pagina, tamano: TAMANO },
+    {
+      desde: filtros.desde,
+      hasta: filtros.hasta,
+      franja_id: filtros.franjaId || undefined,
+      pagina: filtros.pagina,
+      tamano: TAMANO,
+    },
     { habilitado: !rangoInvalido }
   );
   const estado = useEstadoDeConsulta(consulta, {
@@ -74,6 +82,14 @@ function HistorialConsumo({ pacienteId, franjas }) {
           valor={filtros.hasta}
           alCambiar={(hasta) => setFiltros({ ...filtros, hasta, pagina: 1 })}
           mensajeError={rangoInvalido ? 'La fecha final es anterior a la inicial.' : undefined}
+        />
+        <Selector
+          etiqueta="Franja"
+          valor={filtros.franjaId}
+          placeholder="Todas"
+          opciones={franjasLista.map((f) => ({ valor: String(f.id), etiqueta: f.nombre }))}
+          alCambiar={(franjaId) => setFiltros({ ...filtros, franjaId, pagina: 1 })}
+          mostrarAyuda={false}
         />
       </div>
       {estado.listo ? (
@@ -100,9 +116,28 @@ function HistorialConsumo({ pacienteId, franjas }) {
             })}
           />
           {consulta.data.peticiones?.length ? (
-            <p className="texto-secundario">
-              Peticiones extra en este rango: {consulta.data.peticiones.length}
-            </p>
+            <Seccion titulo={`Peticiones extra en este rango: ${consulta.data.peticiones.length}`}>
+              <Tabla
+                columnas={[
+                  { clave: 'fecha', titulo: 'Fecha' },
+                  { clave: 'tipo', titulo: 'Tipo' },
+                  { clave: 'detalle', titulo: 'Detalle' },
+                  { clave: 'estado', titulo: 'Estado' },
+                ]}
+                filas={consulta.data.peticiones.map((p, indice) => ({
+                  id: p.id ?? indice,
+                  fecha: p.fecha ? formatearFechaCorta(p.fecha) : '—',
+                  tipo: p.tipo ?? 'Petición',
+                  detalle: p.detalle ?? p.observacion ?? p.dieta ?? '—',
+                  estado: p.estado ?? '—',
+                }))}
+                mapearAMovil={(p) => ({
+                  titulo: `${p.fecha} · ${p.tipo}`,
+                  detalle: p.detalle,
+                  valor: p.estado,
+                })}
+              />
+            </Seccion>
           ) : null}
         </>
       ) : (
@@ -115,7 +150,8 @@ function HistorialConsumo({ pacienteId, franjas }) {
 export function FichaPaciente({ pacienteId, rolBase }) {
   const consulta = usePaciente(pacienteId);
   const franjasConsulta = useFranjasPacientes();
-  const franjas = Object.fromEntries((franjasConsulta.data ?? []).map((f) => [f.id, f.nombre]));
+  const franjasLista = franjasConsulta.data ?? [];
+  const franjas = Object.fromEntries(franjasLista.map((f) => [f.id, f.nombre]));
   const estado = useEstadoDeConsulta(consulta, {
     tituloNoEncontrado: 'Paciente no encontrado',
     detalleNoEncontrado: 'El paciente no existe o ya no está disponible.',
@@ -124,6 +160,9 @@ export function FichaPaciente({ pacienteId, rolBase }) {
   const ficha = consulta.data;
   return (
     <>
+      {ficha.activo_en_censo === false ? (
+        <Aviso tipo="Info" titulo="Paciente dado de alta: no figura en el último censo" />
+      ) : null}
       <Seccion titulo={ficha.nombre}>
         <ParesClaveValor
           pares={[
@@ -152,7 +191,7 @@ export function FichaPaciente({ pacienteId, rolBase }) {
         <DietasDeHoy ficha={ficha} franjas={franjas} rutaDetalle={rutaDetalleDe(rolBase)} />
       </Seccion>
       <Seccion titulo="Historial de consumo">
-        <HistorialConsumo pacienteId={pacienteId} franjas={franjas} />
+        <HistorialConsumo pacienteId={pacienteId} franjas={franjas} franjasLista={franjasLista} />
       </Seccion>
     </>
   );
