@@ -1,0 +1,262 @@
+"""Servicios públicos para P5/P9, Inicio (F1) y concurrencia contra MySQL 8 [guía P4 T5]."""
+
+from __future__ import annotations
+
+from collections import defaultdict
+
+import pytest
+
+from pruebas.concurrencia.ayudas import dos_peticiones_a_la_vez
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.modulos.inicio import api as inicio_api
+from sgda.modulos.inicio import servicio as inicio
+from sgda.modulos.peticiones import resumen
+from sgda.modulos.peticiones import servicio as peticiones
+from sgda.modulos.peticiones.modelos import PeticionExtra
+
+from .ayudas import accion, crear, crear_envio, cuerpo, eventos, forzar, leer, patch
+from .conftest import DIA, bog, iso
+
+
+def en_tx(entorno, funcion, *args, **kwargs):
+    """Corre un servicio público como lo haría P5/P9: dentro de su propia transacción."""
+    with entorno.fabrica() as db, db.begin():
+        return funcion(db, *args, **kwargs)
+
+
+# --- marcar_enviadas (P5) ---------------------------------------------------------------------
+
+
+def test_marcar_enviadas(entorno):
+    a, b = crear(entorno, item="GEL"), crear(entorno, item="YOG")
+    envio = crear_envio(entorno)
+    en_tx(entorno, peticiones.marcar_enviadas, [b["id"], a["id"]], envio)
+    for p in (a, b):
+        fila = leer(entorno, p["id"])
+        assert (fila.estado, fila.envio_id) == ("enviada", envio)
+
+
+def test_marcar_enviadas_dos_veces_responde_ya_enviado_y_no_cambia_nada(entorno):
+    a, b = crear(entorno, item="GEL"), crear(entorno, item="YOG")
+    envio = crear_envio(entorno)
+    en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], envio)
+    with pytest.raises(Conflicto) as e:
+        en_tx(entorno, peticiones.marcar_enviadas, [a["id"], b["id"]], envio)
+    assert e.value.codigo == Codigos.YA_ENVIADO
+    assert leer(entorno, b["id"]).estado == "registrada"  # todo o nada
+
+
+def test_marcar_enviadas_cancelada_o_inexistente(entorno):
+    a = crear(entorno)
+    envio = crear_envio(entorno)
+    forzar(entorno, a["id"], estado="cancelada")
+    with pytest.raises(Conflicto) as e:
+        en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], envio)
+    assert e.value.codigo == Codigos.OPERACION_NO_PERMITIDA
+    with pytest.raises(NoEncontrado):
+        en_tx(entorno, peticiones.marcar_enviadas, [999999], envio)
+
+
+def test_enviada_ya_no_se_edita_ni_cancela(entorno):
+    a = crear(entorno)
+    en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], crear_envio(entorno))
+    assert (
+        patch(entorno, "dsuarez", a["id"], {"version": 2, "cantidad": 2}).json()["error"]["codigo"]
+        == Codigos.YA_ENVIADO
+    )
+    assert accion(entorno, "dsuarez", a["id"], "cancelar").json()["error"]["codigo"] == (
+        Codigos.YA_ENVIADO
+    )
+
+
+# --- marcar_entrega (P5) ----------------------------------------------------------------------
+
+
+def test_marcar_no_elaborada_desde_registrada(entorno):
+    a = crear(entorno)
+    usuario = a["registrada_por"]["id"]
+    en_tx(
+        entorno,
+        peticiones.marcar_entrega,
+        a["id"],
+        "no_elaborada",
+        usuario,
+        " Sin insumos ",
+        bog(12),
+    )
+    fila = leer(entorno, a["id"])
+    assert (fila.estado, fila.justificacion_marca, fila.marcada_por) == (
+        "no_elaborada",
+        "Sin insumos",
+        usuario,
+    )
+
+
+def test_marcar_no_entregada_solo_desde_enviada(entorno):
+    a = crear(entorno)
+    usuario = a["registrada_por"]["id"]
+    with pytest.raises(Conflicto):
+        en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", usuario, "x", bog(12))
+    en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], crear_envio(entorno))
+    en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", usuario, "Alta", bog(13))
+    assert leer(entorno, a["id"]).estado == "no_entregada"
+
+
+@pytest.mark.parametrize(("estado", "justificacion"), [("perdida", "x"), ("no_elaborada", "  ")])
+def test_marcar_entrega_datos_invalidos(entorno, estado, justificacion):
+    a = crear(entorno)
+    with pytest.raises(DatosInvalidos):
+        en_tx(entorno, peticiones.marcar_entrega, a["id"], estado, 1, justificacion, bog(12))
+
+
+# --- cancelar_por_novedad (P9) ----------------------------------------------------------------
+
+
+def test_cancelar_por_novedad(entorno):
+    a = crear(entorno)
+    entorno.reloj.ahora = bog(12, 30)  # ya pasó editable_hasta: P9 igual puede cancelar
+    en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], 1, bog(12, 30))
+    fila = leer(entorno, a["id"])
+    assert (fila.estado, fila.motivo_cancelacion) == ("cancelada", "novedad")
+    assert eventos(entorno, "peticion_cancelada")[0]["peticion_id"] == a["id"]
+
+
+def test_cancelar_por_novedad_enviada_responde_ya_enviado(entorno):
+    a = crear(entorno)
+    en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], crear_envio(entorno))
+    with pytest.raises(Conflicto) as e:
+        en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], 1, bog(12))
+    assert e.value.codigo == Codigos.YA_ENVIADO
+
+
+# --- peticiones_pendientes_de_envio (P5) ------------------------------------------------------
+
+
+def test_pendientes_de_envio_por_prioridad_y_hora(entorno):
+    sin_prioridad = entorno.post(
+        "dsuarez", {**cuerpo(entorno, item="GEL"), "paciente_id": entorno.paciente_sin_prioridad_id}
+    ).json()
+    con_prioridad = crear(entorno, item="YOG")
+    cancelada = crear(entorno, item="CALDO")
+    forzar(entorno, cancelada["id"], estado="cancelada")
+    crear(entorno, item="ARO", franja="Comida")  # otra franja
+    with entorno.fabrica() as db:
+        pendientes = peticiones.peticiones_pendientes_de_envio(db, DIA, entorno.franjas["Almuerzo"])
+        por_seccion = peticiones.peticiones_pendientes_de_envio(
+            db, DIA, entorno.franjas["Almuerzo"], seccion_id=999
+        )
+    assert [p["id"] for p in pendientes] == [con_prioridad["id"], sin_prioridad["id"]]
+    assert pendientes[0]["hora_entrega"] == iso(bog(12))
+    assert por_seccion == []
+
+
+# --- Inicio: resumen de Enfermería y avisos del contratista -----------------------------------
+
+
+@pytest.fixture
+def con_inicio(entorno, monkeypatch):
+    monkeypatch.setattr(inicio, "_proveedores_resumen", defaultdict(list))
+    monkeypatch.setattr(inicio, "_proveedores_avisos", defaultdict(list))
+    monkeypatch.setattr(resumen, "ahora_utc", entorno.reloj)
+    resumen.registrar()
+    entorno.app.include_router(inicio_api.router)
+    return entorno
+
+
+def test_panel_de_enfermeria_resume_las_peticiones_de_hoy(con_inicio):
+    e = con_inicio
+    a = crear(e, item="GEL")
+    crear(e, item="YOG")
+    c = crear(e, item="CALDO")
+    en_tx(e, peticiones.marcar_enviadas, [a["id"]], crear_envio(e))
+    forzar(e, c["id"], estado="cancelada")
+    cliente, _ = e.cliente("dsuarez")
+    r = cliente.get("/panel")
+    assert r.status_code == 200, r.text
+    bloque = next(b for b in r.json()["bloques"] if b["id"] == "peticiones_hoy")
+    assert (bloque["valor"], bloque["detalle"]) == ("2", "1 por enviar · 1 enviadas")
+
+
+def test_notificaciones_del_contratista_sin_datos_personales(con_inicio):
+    e = con_inicio
+    nueva = crear(e, item="GEL")
+    modificada = crear(e, item="YOG")
+    cancelada = crear(e, item="CALDO")
+    vista = crear(e, item="ARO")
+    e.reloj.ahora = bog(9, 10)
+    patch(e, "dsuarez", modificada["id"], {"version": 1, "cantidad": 2})
+    accion(e, "dsuarez", cancelada["id"], "cancelar")
+    accion(e, "jrios.ext", vista["id"], "vista")
+
+    cliente, _ = e.cliente("jrios.ext")
+    r = cliente.get("/notificaciones", params={"desde": iso(bog(8))})
+    assert r.status_code == 200, r.text
+    avisos = {a["id"]: a for a in r.json()["elementos"]}
+    assert set(avisos) == {
+        f"peticion_nueva-{nueva['id']}",
+        f"peticion_modificada-{modificada['id']}",
+        f"peticion_cancelada-{cancelada['id']}",
+    }
+    assert avisos[f"peticion_nueva-{nueva['id']}"]["texto"] == (
+        "Nueva petición extra: Gelatina sin azúcar ×1 · Almuerzo"
+    )
+    assert (
+        avisos[f"peticion_nueva-{nueva['id']}"]["ruta"] == f"/contratista/peticiones/{nueva['id']}"
+    )
+    textos = " ".join(a["texto"] for a in avisos.values())
+    for dato_personal in ("Paciente Sintético", "9000000001", "122701"):
+        assert dato_personal not in textos
+
+
+def test_notificaciones_respetan_desde(con_inicio):
+    e = con_inicio
+    crear(e)
+    cliente, _ = e.cliente("jrios.ext")
+    r = cliente.get("/notificaciones", params={"desde": iso(bog(9, 30))})
+    assert r.json()["elementos"] == []
+
+
+# --- Concurrencia (dos peticiones a la vez) ---------------------------------------------------
+
+
+@pytest.mark.concurrencia
+def test_dos_post_identicos_a_la_vez_uno_201_y_otro_ya_existe(entorno):
+    a, b = entorno.cliente("dsuarez"), entorno.cliente("npardo")
+    r1, r2 = dos_peticiones_a_la_vez(
+        lambda: entorno.post(a, cuerpo(entorno)), lambda: entorno.post(b, cuerpo(entorno))
+    )
+    assert sorted((r1.status_code, r2.status_code)) == [201, 409]
+    perdedor = r1 if r1.status_code == 409 else r2
+    assert perdedor.json()["error"]["codigo"] == Codigos.YA_EXISTE
+    with entorno.fabrica() as db:
+        assert db.query(PeticionExtra).count() == 1
+
+
+@pytest.mark.concurrencia
+def test_patch_y_envio_a_la_vez_nunca_queda_modificada_tras_enviarse(entorno):
+    p = crear(entorno)
+    envio = crear_envio(entorno)
+    cliente, csrf = entorno.cliente("dsuarez")  # login ANTES de la barrera (ayudas B1 T22)
+
+    def editar():
+        return cliente.patch(
+            f"/peticiones-extra/{p['id']}",
+            json={"version": 1, "cantidad": 2},
+            headers={"X-CSRF-Token": csrf},
+        )
+
+    def enviar():
+        try:
+            en_tx(entorno, peticiones.marcar_enviadas, [p["id"]], envio)
+            return "enviada"
+        except Conflicto as error:
+            return error.codigo
+
+    r_patch, r_envio = dos_peticiones_a_la_vez(editar, enviar)
+    fila = leer(entorno, p["id"])
+    assert r_envio == "enviada" and fila.estado == "enviada"
+    if r_patch.status_code == 200:  # la edición ganó: se envió ya modificada
+        assert fila.cantidad == 2
+    else:  # el envío ganó: la edición se rechaza y la cantidad no cambia
+        assert r_patch.json()["error"]["codigo"] == Codigos.YA_ENVIADO
+        assert fila.cantidad == 1
