@@ -146,14 +146,10 @@ def exigir_resultado_valido(tipo: str, resultado: str) -> None:
     Lanza 400 `datos_invalidos` si no. `muchas_peticiones` no se resuelve aquí."""
     permitidos = RESULTADOS_PERMITIDOS_POR_TIPO.get(tipo)
     if permitidos is None:
-        raise DatosInvalidos(
-            {"resultado": "Este tipo de novedad no se resuelve con esta acción."}
-        )
+        raise DatosInvalidos({"resultado": "Este tipo de novedad no se resuelve con esta acción."})
     if resultado not in permitidos:
         opciones = ", ".join(sorted(permitidos))
-        raise DatosInvalidos(
-            {"resultado": f"No es válido para «{tipo}». Opciones: {opciones}."}
-        )
+        raise DatosInvalidos({"resultado": f"No es válido para «{tipo}». Opciones: {opciones}."})
 
 
 def exige_ajuste(tipo: str, resultado: str) -> bool:

@@ -131,6 +131,25 @@ def periodo_de_fecha(db: Session, fecha: date) -> Periodo | None:
     return repositorio.periodo_de_fecha(db, fecha)
 
 
+def obtener_periodo(db: Session, periodo_id: int) -> Periodo | None:
+    """Periodo por id, o `None` si no existe. Getter público para `cierre` (P9),
+    que no puede importar `parametros.modelos` directamente [LT 5.3]."""
+    return db.get(Periodo, periodo_id)
+
+
+def periodos_en_estado(db: Session, estado: str) -> list[tuple[int, date]]:
+    """`(id, hasta)` de los periodos en un estado dado. Lo usa `cierre` (P9) para la
+    tarea automática `cerrar_periodos` sin importar `parametros.modelos` [LT 5.3]."""
+    from sqlalchemy import select
+
+    return [
+        (int(pid), hasta)
+        for pid, hasta in db.execute(
+            select(Periodo.id, Periodo.hasta).where(Periodo.estado == estado)
+        ).all()
+    ]
+
+
 def estado_periodo_de_fecha(db: Session, fecha: date) -> str | None:
     """Estado del periodo de `fecha` (`abierto`/`cerrando`/`en_revision`/`aprobado`)
     o `None` si la fecha no cae en ningún periodo."""
