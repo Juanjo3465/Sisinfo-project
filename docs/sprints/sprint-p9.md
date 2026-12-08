@@ -36,8 +36,12 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 - Backend: 73 pruebas verdes (`pruebas/modulos/cierre` + `test_main`), contra MySQL 8; `ruff` e `import-linter` (14 contratos KEPT, 0 rotos) limpios.
 - Frontend: `npm run build`, `eslint` y `prettier` en verde; Vitest de `cierre` en verde (4 casos con MSW y auditoría `axe`): bandeja por rol, resolver visible solo con permiso, aislamiento de rol, detalle de periodo y aprobación.
 
-## Pendiente (fuera del alcance de esta sesión)
+## Completado también
 
-- Pantallas de **historial de ajustes** y **detalle de ajuste** (quedan como `PaginaProvisional`); `HistorialAjustesPage`/`DetalleAjustePage` y `NuevoAjusteDialogo` con las 4 acciones de ajuste en la UI.
-- Conexión real de los puertos a P3/P4/P5 cuando se integren (hoy P7 es el único disponible en `main`).
-- Pruebas de concurrencia `dos_peticiones_a_la_vez` en cerrar/resolver/aprobar (la lógica ya usa `FOR UPDATE`; falta el arnés de concurrencia).
+- **Pantallas de ajustes:** `HistorialAjustesPage`, `DetalleAjustePage` y `NuevoAjustePage` (las 4 acciones `anadir`/`anular`/`modificar`/`valor` con previsualización), con sus rutas.
+- **Concurrencia:** `test_dos_aprobaciones_concurrentes_una_sola_gana` (`dos_peticiones_a_la_vez`): una aprobación 200, la otra 409.
+
+## Pendiente (dependencia externa, no de P9)
+
+- **Conexión real de los puertos a P3/P4/P5:** esos módulos aún son esqueletos en `main` (solo `modelos.py`). P9 ya los consume por `cierre/puertos.py` con dobles; al integrarse cada paquete se registra su adaptador real sin tocar P9. P7 (médicos) ya está disponible.
+- Las acciones de ajuste sobre registros (`anadir`/`anular`/`modificar`) aplican el cambio fino en los módulos dueños vía puertos; hoy registran el ajuste y su observación, y la previsualización estima con el costo que traiga el registro.

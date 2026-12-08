@@ -35,8 +35,11 @@ import {
 import {
   AprobacionCierrePage,
   BandejaNovedadesPage,
+  DetalleAjustePage,
   DetallePeriodoPage,
   DetalleResolverNovedadPage,
+  HistorialAjustesPage,
+  NuevoAjustePage,
 } from '../features/cierre/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
@@ -547,6 +550,58 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
             }
           />
           {/* P9 · Cierre, novedades y ajustes */}
+          <Route
+            path="/hoteleria/historiales/ajustes"
+            element={
+              rolBase === 'hoteleria' ? (
+                <HistorialAjustesPage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
+          <Route
+            path="/hoteleria/ajustes/nuevo"
+            element={
+              <ConPermiso
+                codigo="ajustes.registrar"
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
+              >
+                <NuevoAjustePage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              </ConPermiso>
+            }
+          />
+          <Route
+            path="/hoteleria/ajustes/:id"
+            element={
+              rolBase === 'hoteleria' ? (
+                <DetalleAjustePage
+                  sesion={sesionTexto}
+                  rolBase={rolBase}
+                  menu={menu}
+                  alSalir={alSalir}
+                  tema={tema}
+                  alCambiarTema={alCambiarTema}
+                />
+              ) : (
+                <SinPermiso rutaInicio={rutaInicio} />
+              )
+            }
+          />
           <Route
             path="/hoteleria/periodos/:id"
             element={
