@@ -2216,6 +2216,32 @@ def _ubicacion_para_contingencia(
         )
 
 
+def paciente_por_historia(db: Session, historia: str) -> int | None:
+    texto = " ".join(str(historia).split())
+    return repositorio.paciente_por_historia(db, texto) if texto else None
+
+
+def seccion_por_codigo(db: Session, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.seccion_por_codigo(db, texto) if texto else None
+
+
+def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.cama_de_seccion(db, seccion_id, texto) if texto else None
+
+
+def seccion_para_contingencia(db: Session, paciente_id: int, seccion_id: int | None) -> int | None:
+    try:
+        return _ubicacion_para_contingencia(db, paciente_id, seccion_id, None)[1]
+    except NoEncontrado:
+        return None
+
+
+def seccion_con_envios(db: Session, fecha: date, franja_id: int, seccion_id: int) -> bool:
+    return repositorio.seccion_con_envios(db, fecha, franja_id, seccion_id)
+
+
 def crear_dieta_contingencia(
     db: Session,
     *,
