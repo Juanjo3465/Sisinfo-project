@@ -1,0 +1,274 @@
+# Sprint P4 — Paquete P4 (Dietas del piso y peticiones extra)
+
+Estados: **Implementado** (en código/pruebas) · **Aprobado** (decidido) · **Pendiente**.
+
+Rama de trabajo única: `p4/t1-dominio` (sin commits hasta terminar todas las tareas). Cada tarea lista sus archivos para separarla después en commits.
+
+## Objetivo
+
+Construir el módulo `peticiones` (nivel 4): registro, edición, cancelación y consulta de peticiones extra (adicionales y dietas adicionales), servicios para P5/P8/P9, integración con `inicio` y pantallas de Enfermería, Nutrición y Contratista. Guía: [p4-peticiones-extra](../guias/paquetes/p4-peticiones-extra.md). Requisitos: RF-04, RNF-07, RNF-11.
+
+## Decisiones acordadas
+
+- **D1:** una petición «Ahora» se cancela mientras siga `registrada`; no se modifica. Regla única `dominio.puede_cancelar`. Supuesto **S-42**. **Aprobado / Implementado** (dominio).
+- **D2:** dieta con `entrega_tipo = franja` ya empezada: `hora_entrega = max(inicio, ahora)` y se conserva la `franja_id` elegida aunque la entrega quede después de su fin; `editable_hasta` vacío si no hay margen. Adicionales exigen franja no empezada (400). Toda consulta por franja filtra por `franja_id`, no por rango de `hora_entrega`. **Aprobado / Implementado** (dominio y repositorio; falta sumar `peticiones_pendientes_de_envio` a la prueba en T5).
+- **D3:** `POST /peticiones-extra/{id}/vista` exige `envios.confirmar`. **Aprobado / Pendiente** (T4).
+- **D4:** una dieta sin efectos se registra sin 409 `requiere_confirmacion`. **Aprobado / Implementado** (dominio).
+- **D5:** Nada vía oral (`sin_servicio`) no se pide como petición (400). **Aprobado / Implementado** (dominio).
+- **D6:** `confirmar(extra)` en `useAccionConConfirmacion`: PR separado a F1 con su prueba. **Aprobado / Pendiente** (T7).
+- **D7:** columnas `modificada_en` / `modificada_por` en `peticion_extra`; migración en PR separado revisado por B1. **Aprobado / Pendiente** (T4).
+- **Adicionales por franja (S-43, provisional):** un adicional vigente se ofrece en cualquier franja; `dominio.adicional_se_ofrece_en` devuelve verdadero. **Aprobado (provisional) / Implementado**. Falta que el hospital confirme si los adicionales se restringen por franja.
+- **`dieta_ya_enviada`:** la calcula `peticiones.dominio`, no se toma de P3. Cuentan `enviada` y `no_entregada`; `no_elaborada` no cuenta (no se preparó ni se envió) [API 8], [SUP S-30]. **Aprobado / Implementado** (dominio).
+- **P3:** no se fusiona `paquete/p3`. `peticiones/puertos.py` define un `Protocol` con las firmas de `origin/paquete/p3` (f70606b) y los dobles se usan solo en pruebas. El flujo de dieta no se da por terminado hasta probarlo contra P3 real en MySQL. **Aprobado**.
+- **Periodo `cerrando`:** 409 `tarea_en_curso` según [API 1.10] (se corrigieron CL-17 y §8 de la guía). **Implementado**.
+
+## Tareas
+
+### T0 · Preparación — Implementado
+
+- Lectura de la guía, los READMEs, [LT 14] y [API 8]; decisiones D1–D7 acordadas.
+- **Archivos:** `docs/guias/paquetes/p4-peticiones-extra.md` (CL-17 y §8: `tarea_en_curso`).
+
+### T1 · Reglas puras de dominio — Implementado (pendiente revisión)
+
+- `dominio.py`: franjas del día desde `parametros.obtener_franjas_del_dia` (instantes UTC, `[inicio, fin)` cubriendo el día completo), resolución de entrega y franja, producto y cantidad, ventana de dietas, `editable_hasta`, modificar/cancelar, alcance S-20, umbral S-14 y efectos del cambio de dieta (formato unificado `dietas_reemplazadas`, §7.6).
+- **Archivos:**
+  - `backend/sgda/modulos/peticiones/dominio.py` (nuevo)
+  - `backend/pruebas/modulos/peticiones/test_dominio.py` (nuevo)
+  - `docs/supuestos-por-confirmar.md` (S-42)
+
+### T2 · Registro (`POST /peticiones-extra`) — Implementado (adicionales y, desde la integración con P3, dietas)
+
+- `esquemas.py`: `PeticionNueva` (`extra="forbid"`, `hora_entrega` con zona obligatoria), `PeticionSalida` con la forma de [API 8] y `FiltrosPeticiones(FiltrosBase, RangoFechas)` con lista blanca (se usa en T4).
+- `dominio.py`: `validar_datos_de_entrega` (400 con el campo exacto), S-43 en `adicional_se_ofrece_en` y la decisión sobre `dieta_ya_enviada` documentada.
+- `puertos.py`: `Protocol` de P3 (`ubicacion_actual`, `prioridad_de`, `pacientes_que_coinciden`, `obtener_version_definitiva`, `obtener_dieta_para_peticion`, `reemplazar_dieta_por_peticion`) y `programacion()`, con import perezoso del servicio real.
+- `repositorio.py`: `agregar` con punto de guardado (`PeticionDuplicada` según `clave_unica` / `clave_cambio_dieta`), `peticiones_activas_paciente_franja` (con `FOR UPDATE` opcional), `productos_distintos` (S-14: sin dietas ni canceladas), `activa_del_mismo_producto` / `activa_de_dieta` para el 409.
+- `servicio.registrar` (`@caso_de_uso`): permiso → ubicación (P3) → fecha local, franjas y periodo `FOR SHARE` → producto vigente → reglas → inserción → bitácora y evento `peticion_registrada` (solo IDs) → `novedad_creada`. El 409 `ya_existe` dice quién la registró y a qué hora (Bogotá).
+- `api.py`: `POST /peticiones-extra` con `@con_idempotencia`.
+- **Archivos:**
+  - `backend/sgda/modulos/peticiones/esquemas.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/puertos.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/repositorio.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/servicio.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/api.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/dominio.py` (S-43, `validar_datos_de_entrega`, nota sobre `dieta_ya_enviada`)
+  - `backend/pruebas/modulos/peticiones/conftest.py` (nuevo)
+  - `backend/pruebas/modulos/peticiones/test_registro_t2.py` (nuevo)
+  - `backend/pruebas/modulos/peticiones/test_dominio.py` (S-43 reemplaza «adicional no ofrecido»; `no_elaborada`; coherencia de entrega)
+  - `docs/supuestos-por-confirmar.md` (S-43)
+  - `docs/guias/paquetes/p4-peticiones-extra.md` (§7.7 y §7.8)
+
+### Arranque sin P3 (tras T2) — Implementado
+
+- `crear_app()` arranca sin `programacion.servicio` (verificado): el import de P3 es perezoso. Sin P3, `puertos.programacion()` lanza `ProgramacionNoDisponible`, un 503 `servicio_no_disponible` con un mensaje claro, en vez de un 500 por `ModuleNotFoundError`.
+- **Archivos:** `backend/sgda/modulos/peticiones/puertos.py`.
+
+### D7 · Columnas `modificada_en` / `modificada_por` — Implementado (para PR aparte a B1)
+
+- Migración `132f1cbdf436` (sobre `a7b1c2d3e4f5`, una sola cabeza; el id original `e5f8c4d6a032` chocaba con `convenios_festivo_activo` de P6) y columnas en el modelo. `pruebas/test_migracion.py`: 5 en verde.
+- **Archivos (separar en su propio commit/PR):**
+  - `backend/migraciones/versions/20261207_1000_peticiones_modificada.py` (nuevo)
+  - `backend/sgda/modulos/peticiones/modelos.py` (2 columnas)
+
+### T3 · Edición y cancelación — Implementado
+
+- `PATCH /peticiones-extra/{id}` (`peticiones.registrar`, `version` obligatoria) y `POST /peticiones-extra/{id}/cancelar` (`peticiones.cancelar`, `@con_idempotencia`).
+- Patrón de bloqueo: fecha sin bloqueo → periodo(s) `FOR SHARE` en orden de fecha (la de origen y, si cambia, la de destino) → fila `FOR UPDATE` → revalidar la fecha.
+- **Orden de validación en PATCH: estado antes que versión.** Con la fila ya bloqueada, primero se valida el estado (`ya_enviado`, `operacion_no_permitida`, `edicion_vencida`) y después la `version` (`cambio_concurrente`).
+  - Motivo: `marcar_enviadas` (P5) también sube la `version`. Si la edición pierde la carrera con el envío, comparar primero la versión respondería «cambió, recarga», cuando lo cierto es «ya se envió; no se edita».
+  - Lo detectó `test_patch_y_envio_a_la_vez_nunca_queda_modificada_tras_enviarse`, y lo cubren también las pruebas CL-14 de T3.
+- CL-13: un adicional recalcula fecha, franja y `editable_hasta`, y la edición se guarda aunque quede sin margen; una dieta no cambia de franja (400); un choque en la franja nueva da 409 `ya_existe`.
+- Los cambios se aplican dentro del punto de guardado (`repositorio.guardar(db, peticion, cambios)`): `begin_nested()` hace flush de lo pendiente antes del SAVEPOINT.
+- Sin cambios reales no se escribe nada. Bitácora `modificar` y `cancelar` (solo diferencias); eventos `peticion_modificada` (con `franja_anterior_id`; core no admite `fecha_anterior`) y `peticion_cancelada`.
+- **Archivos:**
+  - `backend/sgda/modulos/peticiones/servicio.py` (`modificar`, `cancelar`, `_bloquear_con_periodo`, armado de respuestas)
+  - `backend/sgda/modulos/peticiones/repositorio.py` (`fecha_de`, `guardar`)
+  - `backend/sgda/modulos/peticiones/esquemas.py` (`PeticionEditar`)
+  - `backend/sgda/modulos/peticiones/api.py` (PATCH y cancelar)
+  - `backend/pruebas/modulos/peticiones/ayudas.py` (nuevo; ayudas sin tocar `conftest.py`)
+  - `backend/pruebas/modulos/peticiones/test_edicion_cancelacion_t3.py` (nuevo; 45 en verde)
+
+### T4 · Consultas y vista — Implementado
+
+- `GET /peticiones-extra`: lista blanca de filtros (400 `filtro_no_permitido`), rango con tope (400 `rango_invalido`), orden `fecha DESC, id DESC` y paginación. `q` busca pacientes con P3. Los nombres de usuarios se resuelven en lote; los de producto y franja se leen de P2.
+- `GET /peticiones-extra/{id}`: detalle con seguimiento (`registrada`, `modificada` por D7, `vista_por_cocina`, `enviada` sin instante, `cancelada` y marcas).
+- `POST /peticiones-extra/{id}/vista` (D3 `envios.confirmar`): bloquea la fila y conserva el primer instante (CL-18). Bitácora `marcar_vista`.
+- EXPLAIN con la tabla casi vacía: el filtro por piso usa `servicio_fecha`. Los de franja+estado y paciente listan `fecha_franja_estado` y `paciente_fecha_franja` como posibles, pero el optimizador eligió otro índice por el volumen. Hay que repetirlo con datos de volumen.
+- **Archivos:**
+  - `backend/sgda/modulos/peticiones/servicio.py` (`listar`, `detalle`, `marcar_vista`)
+  - `backend/sgda/modulos/peticiones/repositorio.py` (`consulta_lista`)
+  - `backend/sgda/modulos/peticiones/esquemas.py` (`Hito`, `PeticionDetalle`; nombres de referencia opcionales)
+  - `backend/sgda/modulos/peticiones/api.py` (GET lista, GET detalle, vista)
+  - `backend/pruebas/modulos/peticiones/test_consultas_t4.py` (nuevo; en verde)
+
+### T5 · Servicios para P5/P9, Inicio y concurrencia — Implementado (lo que dependía de P3, en «Integración con P3 real»)
+
+- Hecho: `marcar_enviadas` (todo o nada, `FOR UPDATE` en orden de id), `marcar_entrega` (`no_elaborada` desde registrada, `no_entregada` desde enviada, con justificación), `cancelar_por_novedad` (motivo `novedad`) y `peticiones_pendientes_de_envio` (por `franja_id`, prioridad y hora; añadida a la prueba de D2).
+- Hecho: `resumen.py` registra el resumen de `enfermeria` en `/panel` y los avisos de `contratista` en `/notificaciones` (nuevas sin ver, modificadas y canceladas, sin datos personales). Probado de punta a punta.
+- Concurrencia (`dos_peticiones_a_la_vez`): POST duplicado (201 + 409 `ya_existe`) y PATCH contra `marcar_enviadas` (nunca queda modificada después de enviarse). En verde. El supuesto cuelgue era la creación del esquema de la sesión (`_esquema_sesion`, más de 60 s, visto en el volcado de `faulthandler`), no un bloqueo. Se movió el login antes de la barrera. Pendiente para B1: `ejecutar_en_paralelo` espera sin límite en `shutdown(wait=True)` si un hilo se cuelga, lo que tapa su timeout de 15 s.
+- Fuera (dependen del flujo de dieta o de P3 real): `crear_peticion_contingencia` (formato PC-01 sin ver, S-17, y trae dietas), ganchos de lectura de P3 (`registrar_enriquecedor_peticiones`, `registrar_proveedor_consumos_peticiones`), semillas `peticiones` (dependen del grupo `programacion`) y concurrencia del doble cambio de dieta.
+- **Archivos:**
+  - `backend/sgda/modulos/peticiones/servicio.py` (servicios públicos)
+  - `backend/sgda/modulos/peticiones/repositorio.py` (`bloquear_varias`, `pendientes_de_envio`, `contar_por_estado`, `novedades_para_cocina`)
+  - `backend/sgda/modulos/peticiones/dominio.py` (`validar_puede_enviarse`, `validar_cancelacion_por_novedad`, `validar_marca_entrega`)
+  - `backend/sgda/modulos/peticiones/resumen.py` (nuevo)
+  - `backend/pruebas/modulos/peticiones/test_servicios_t5.py` (nuevo)
+  - `backend/pruebas/modulos/peticiones/test_registro_t2.py` (D2 con `peticiones_pendientes_de_envio`)
+
+### Integración con `main` (P6 y P7) — Implementado
+
+- Supuestos de P4 renumerados para no chocar con P7: «Ahora» se cancela pasa de S-40 a **S-42**, y adicionales en toda franja (provisional) pasa de S-41 a **S-43**. Cambiaron las pruebas `test_s42_…` y `test_s43_…`, `dominio.py`, `servicio.py`, la guía y este registro. El conflicto de `docs/supuestos-por-confirmar.md` se resolvió dejando intactas S-40 y S-41 de P7.
+- D7: el id de revisión `e5f8c4d6a032` chocaba con `convenios_festivo_activo` (P6). Ahora es `132f1cbdf436`, sobre `a7b1c2d3e4f5`, con una sola cabeza. `test_migracion`: 5 en verde.
+
+### T6 · Frontend: cliente API, `ConsultaPeticiones` y `PeticionesExtraPage` — Implementado
+
+- `api.js`: `usePeticiones`, `usePeticion`, `useRegistrarPeticion` (compatible con `useAccionConConfirmacion`), `useEditarPeticion`, `useCancelarPeticion` y `useMarcarPeticionVista`, con claves `['peticiones', …]`. Invalidan `['peticiones']`, `['programacion']` e `['inicio']`. `useServiciosFiltro` lee `GET /servicios` (P3) con la clave `['programacion','servicios']`.
+- `ConsultaPeticiones`: modo `dia` o `rango`; filtros de fecha, franja, piso, sección, estado, tipo y búsqueda `q`; `Tabla` con su vista móvil (`FilaLista`); estados de consulta con `useEstadoDeConsulta`. Se guardan en `preferencias.js` solo franja, piso, sección, estado y tipo. La búsqueda y las fechas **no** se guardan, por posibles datos personales. Tiene botón «Restablecer filtros».
+- `PeticionesExtraPage`: horario Oculto, sin migas, «Nueva petición extra» solo con `peticiones.registrar`.
+- `simulacion.js`: MSW con estado propio por llamada. Reproduce la lista blanca de filtros, el orden estado→versión, `requiere_confirmacion` para dietas, la vista idempotente y los 404.
+- Base antes de tocar código: `lint` y `build` en verde, 128 pruebas. `format:check` ya fallaba en 23 archivos de `main` que no son de P4.
+- Tras T6: `lint` sin avisos, 140 pruebas (12 nuevas) y `build` en verde.
+- **Archivos:**
+  - `frontend/src/features/peticiones/api.js` (nuevo)
+  - `frontend/src/features/peticiones/simulacion.js` (nuevo)
+  - `frontend/src/features/peticiones/ConsultaPeticiones.jsx` (nuevo)
+  - `frontend/src/features/peticiones/PeticionesExtraPage.jsx` (nuevo)
+  - `frontend/src/features/peticiones/Peticiones.module.css` (nuevo)
+  - `frontend/src/features/peticiones/index.js` (nuevo)
+  - `frontend/src/features/peticiones/__tests__/peticiones-t6.test.jsx` (nuevo)
+- **Pendiente (T6):**
+  - Registrar la vista en `rutas/vistas.js` (T8).
+  - Detalles que solo están en Figma: columnas, textos de estado y vacío, vista móvil.
+  - Variante de `EstadoComida` para los estados de una petición (F1).
+  - Permiso `peticiones.crear` en las semillas de F1, en vez de `peticiones.registrar`.
+  - Simulación MSW en el navegador (`pruebas/navegador.js` es de F1).
+
+### Integración con P3 real y flujo de dieta (T2 parte 2, resto de T5) — Implementado (2026-12-08)
+
+- **`main` traído** (`d92abb0`, PR #41 de P3) con `merge --ff-only`, sin conflictos. Una sola cabeza de Alembic (`132f1cbdf436`, D7 sigue colgada de `a7b1c2d3e4f5`). `lint-imports`: 14 contratos en verde.
+- **P3 fusionado = `dbdea1c`:** ninguna de las 6 firmas cambió. No hay lectura de pacientes en lote.
+- **Sin dobles de P3:**
+  - `puertos.programacion()` devuelve `programacion.servicio` (import directo; se quitan el 503 y el import perezoso).
+  - `pruebas/modulos/peticiones/conftest.py` arma un censo real con `Carga` + `FilaCarga` + `registrar_fila_censo` (dos pacientes sintéticos en 12S, camas 122701 y 122702).
+  - `entorno.programar_dieta(...)` pone una versión vigente con sus dietas y observaciones en las tablas de P3.
+  - Se renombró `paciente_sin_cama_id` → `paciente_sin_prioridad_id`: con P3 real toda fila del censo trae cama.
+- **Campos que antes salían `null`:** `servicio.nombre`, `seccion.codigo`/`nombre` y `prioridad.criterio` salen ahora de `listar_servicios` y `listar_criterios` de P3 (dos lecturas por respuesta, sin N+1). Siguen en `null`, fuera del POST, `paciente.nombre`, `historia_clinica` y `cama.codigo`.
+- **Flujo de dieta en `servicio.registrar`** — Implementado:
+  - Orden: periodo `FOR SHARE` → `obtener_dieta_para_peticion` (bloquea versión y dietas) → peticiones de la franja `FOR UPDATE` → efectos en el dominio → inserción → `reemplazar_dieta_por_peticion` → cancelación de las demás peticiones de la franja (`motivo_cancelacion = cambio_de_dieta`, con bitácora y evento) en la misma transacción.
+  - Los nombres salen de `parametros.obtener_items_por_ids`.
+  - `dieta_ya_enviada` lo calcula `dominio.py` (`enviada`/`no_entregada`; no cuenta `no_elaborada`).
+  - Con `confirmar: true` se vuelve a bloquear y validar todo (CL-10).
+  - El evento lleva `cambio_dieta_enviada`.
+  - Las franjas del ítem salen de `parametros.obtener_menu_dieta(...)["franjas"]` hasta que se fusione `franjas_de_item` (P2).
+  - Se retiró la guarda 409 `operacion_no_permitida`.
+- **T5 completado:**
+  - `consumos_de_paciente`, registrado en P3 como `proveedor_consumos_peticiones` desde `resumen.registrar()`.
+  - `peticiones_por_dieta(db, {dieta_id: (paciente_id, fecha, franja_id)})`, listo pero **sin registrar** (ver Pendiente).
+  - `crear_peticion_contingencia` (solo adicionales; admite periodo abierto o en revisión).
+  - Semillas `sgda/semillas/peticiones.py` (idempotentes, no siembran en producción).
+  - Concurrencia del doble cambio de dieta.
+- **Resultado:** `pytest pruebas/modulos/peticiones` → 266 en verde (7 min 18 s); `ruff` y `lint-imports` en verde; una sola cabeza. Suite completa del backend: Pendiente (antes del PR).
+- **PR a P2 (`franjas_de_item`)** aplicado sobre `d92abb0` en `../Sisinfo-project-p2-franjas`, sin conflictos y sin commit. Su prueba (`test_franjas_de_item.py`, 1 prueba) y `lint-imports` pasan.
+- Archivos:
+  - `backend/sgda/modulos/peticiones/{servicio,dominio,repositorio,puertos,resumen}.py`
+  - `backend/sgda/semillas/{peticiones,__init__}.py`
+  - `backend/pruebas/modulos/peticiones/{conftest,test_registro_t2,test_consultas_t4,test_servicios_t5}.py`
+  - Nuevos: `test_dieta_t2.py` y `test_ganchos_contingencia_t5.py`.
+
+### T7 · Frontend: `NuevaPeticionExtraPage` y flujo `409 requiere_confirmacion` — Implementado (dieta provisional con MSW)
+
+- Paciente:
+  - Se busca con `GET /pacientes?q=` (P3) desde 2 caracteres y se elige en una `OpcionLista`.
+  - Desde DetalleDieta llega preseleccionado en el **estado de navegación**, no en la URL.
+- Producto o cambio:
+  - Sale de `GET /menus-dietas` (`useMenusDietas` de P2) en dos grupos: adicionales (S-43) y cambio de dieta.
+  - Las dietas se filtran por las `franjas` del ítem cuando la franja de entrega ya se conoce.
+- Cantidad: tope `cantidad_maxima`; fija en 1 para dietas.
+- Entrega: Ahora, En una franja (`GET /franjas`) o A una hora, enviada con zona `-05:00`.
+- D2: para dietas, «Ahora» se deshabilita y se explica cuando el instante cae en una franja intermedia. Las franjas que se ofrecen siguen D2: para un adicional, las que no han empezado; para una dieta, las normales que no han terminado.
+- Errores: `erroresDeCampo` enfoca el primer campo con error en un 400. Los 409 (`antes_del_corte`, `fuera_de_ventana`, `ya_existe`) se muestran sin perder lo escrito.
+- `SalirSinGuardar` protege la salida con cambios. Al registrar, se notifica (con aviso de `novedad_creada`) y se vuelve con `resaltadoId`.
+- `useAccionConConfirmacion`:
+  - El 409 `requiere_confirmacion` abre el `DialogoConfirmacion` con el contrato unificado: `dietas_reemplazadas` (S-30, dos registros), `observaciones_canceladas`, `peticiones_canceladas` y `dieta_ya_enviada`.
+  - «Sí, registrar» reenvía con `confirmar: true` y la misma clave de idempotencia.
+- **D6 temporal (sin tocar `ayudas.js`):**
+  - La justificación va en el formulario principal (visible para dietas).
+  - `ejecutar` la lee del estado actual: `confirmar()` se recrea en cada render.
+  - Si llega `dieta_ya_enviada` sin justificación, el 409 se convierte en un error de campo 400 enfocado; el usuario la escribe y vuelve a registrar.
+  - **Cambio propuesto a F1:** `confirmar(extra = {})` en `useAccionConConfirmacion`, que llame `ejecutar({ ...ultimoArgumento, ...extra }, { claveIdempotencia: clave, confirmar: true })`. Con su prueba en `src/api/__tests__`. Así el campo podría ir dentro del diálogo.
+- **Provisional:** todo lo de dieta se prueba solo con MSW (`EFECTOS_DIETA_MOCK`) hasta integrar P3 real en el backend.
+- Verificación: `lint` limpio, 154 pruebas (14 nuevas) y `build` en verde.
+- **Archivos:**
+  - `frontend/src/features/peticiones/NuevaPeticionExtraPage.jsx` (nuevo)
+  - `frontend/src/features/peticiones/entrega.js` (nuevo)
+  - `frontend/src/features/peticiones/__tests__/peticiones-t7.test.jsx` (nuevo)
+  - `frontend/src/features/peticiones/api.js` (`usePacientesBusqueda`)
+  - `frontend/src/features/peticiones/simulacion.js` (catálogo, pacientes, efectos S-30, `novedad_creada`)
+  - `frontend/src/features/peticiones/Peticiones.module.css`
+  - `frontend/src/features/peticiones/index.js`
+
+### Ajustes antes de T8 — Implementado (2026-12-08)
+
+- `backend/pruebas/conftest.py` (global) **sin cambios**: el censo sintético y `programar_dieta` ya vivían en `pruebas/modulos/peticiones/conftest.py`.
+- Mocks MSW (`frontend/src/features/peticiones/simulacion.js`):
+  - Errores con la forma real `{codigo, mensaje, campos, efectos?}`.
+  - Textos reales del backend en `MENSAJES_API`.
+  - `FRANJAS_MOCK` con `ventana_dietas_hasta`.
+  - Simulación de `antes_del_corte` y `fuera_de_ventana` (con `ahora` fijo) y de `cambio_dieta_repetido`.
+  - Al confirmar una dieta se cancelan las peticiones de `efectos`.
+  - El seguimiento sigue a `servicio._seguimiento` (con `modificada`, D7).
+  - El PATCH guarda `modificada_en` y `modificada_por`.
+  - `EFECTOS_DIETA_MOCK` ya tenía la forma real (`{id, producto}`).
+- `crear_peticion_contingencia(..., usuario=None)`: con usuario escribe la fila `crear` en la bitácora; sin usuario, no. Pruebas en `test_ganchos_contingencia_t5.py`.
+- [API 8]: el ejemplo del 409 `requiere_confirmacion` pasa a `dietas_reemplazadas` (lista con `registro`) y `dieta_ya_enviada`, con las notas de S-30 y CL-10. **Implementado**.
+
+### T8 · Frontend: detalle, edición, cancelación, rutas e integración con P3 — Implementado (2026-12-08)
+
+- `DetallePeticionExtraPage.jsx`:
+  - `EstadoComida`, `ParesClaveValor` (paciente y petición), fechas con `formato.js` y seguimiento (registrada, modificada con quién según D7, vista en cocina, enviada, cancelada con motivo, marcas).
+  - «Editar» (formulario en línea: cantidad y entrega) solo si sigue en plazo y no es «Ahora».
+  - «Cancelar petición» con `DialogoConfirmacion` («Sí, cancelar» / «Cancelar»).
+  - Los 409 `edicion_vencida`, `ya_enviado`, `operacion_no_permitida` y `cambio_concurrente` se muestran en un aviso y el detalle se recarga.
+  - Contratista (`envios.confirmar`): `POST /vista` una sola vez por petición (`useRef`, probado en StrictMode).
+- `HistorialPeticionesExtraPage.jsx` (rango de fechas, migas).
+- `AccionNuevaPeticionDieta.jsx`: se registra en el slot `registrarAccionDieta` de P3 desde `index.js`. El paciente viaja en el estado de navegación.
+- Rutas en `src/rutas/rutasPorRol.js`, `vistas.js` y `README.md`:
+  - Nutrición y Enfermería: lista, `nueva` (`peticiones.registrar`), `:id` (`peticiones.consultar`) e historial.
+  - `/contratista/peticiones/:id`.
+  - `/hoteleria/peticiones/:id` e historial.
+- Pruebas: `__tests__/peticiones-t8.test.jsx` (22) para los cuatro roles, incluido que Enfermería y Hotelería no disparan `/vista`; axe a 1440 y 390 px. En T7 se cambiaron los 409 simulados por los textos y las simulaciones reales.
+- Resultado:
+  - `npm run lint` en verde.
+  - `prettier --check` en verde en los archivos tocados. El `format:check` global falla en 28 archivos ajenos a P4 que ya fallaban.
+  - `npm test`: 29 archivos y 229 pruebas en verde.
+  - `npm run build` en verde (solo el aviso de un chunk de más de 500 kB).
+
+## Pruebas
+
+- `pruebas/modulos/peticiones/test_dominio.py` (sin base de datos): CL-01 a CL-09, CL-11 a CL-16 y `test_s14_…`, `test_s16_…`, `test_s20_…`, `test_s24_…`, `test_s30_…`, `test_s42_…`, `test_s43_…`.
+- `pruebas/modulos/peticiones/test_dieta_t2.py` (MySQL 8, P3 real): CL-08 (antes del corte, fuera de ventana), dieta que no se sirve en la franja, CL-09 (409 con `efectos` y confirmación), CL-10 (enviada entre el 409 y la confirmación; otro ganó; clave reusada), CL-11 (sin efectos → directo), `test_s30_…`, dieta enviada con y sin justificación, `no_elaborada`, `cambio_dieta_repetido`.
+- `pruebas/modulos/peticiones/test_ganchos_contingencia_t5.py`: proveedor de consumos registrado en P3, `peticiones_por_dieta`, contingencia (periodos, dietas, duplicado, 404), doble cambio de dieta a la vez y semillas idempotentes.
+- `pruebas/modulos/peticiones/test_registro_t2.py` (MySQL 8): adicionales con `ahora`, `franja` y `hora`; CL-01, CL-03, CL-04, CL-11, CL-12 y CL-17; 400, 403, 404 y 409 `ya_existe`; idempotencia (misma clave, sin clave, clave liberada tras un 409); `test_s14_…`, `test_s16_…`, `test_s20_…`, `test_s27_…`, `test_s43_…`; D2 (`franja_id`, no `hora_entrega`).
+
+## Pendiente
+
+- **Pedidos a P3 (sin editar su código):**
+  - `resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict]` con `{"nombre", "historia_clinica"}`, para la lista, el detalle y la búsqueda.
+  - `codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]`, para `cama.codigo` fuera del POST.
+  - `claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]` (`paciente_id`, `fecha`, `franja_id`), o que el gancho `enriquecedor_peticiones` reciba esas claves. Así P4 registra `peticiones_por_dieta`; hoy recibe solo `dieta_ids` y P4 no puede leer `dieta_programada`.
+- **PR a P2 `franjas_de_item`:** cuando se fusione, cambiar `_producto_para_registrar` a `parametros.franjas_de_item`.
+- `crear_peticion_contingencia`: formato PC-01 sin ver (S-17); P8 debe pasar `usuario` para que quede en la bitácora.
+- La tabla «Peticiones extra» de `DetalleDieta` (P3) lee `tipo`/`detalle`, pero el gancho de P4 entrega `{id, producto, cantidad, franja, hora_entrega, estado}` ([API 7]). Cuando P3 registre el enriquecedor, debe ajustar ese mapeo (código de P3).
+- Peticiones de franja intermedia no se adjuntan a la dieta de la franja normal (D2: por `franja_id`). El ejemplo de [API 7] muestra una «Entre almuerzo y onces» en el almuerzo; queda por confirmar.
+- 409 `ya_enviado` sin quién ni a qué hora: esos datos están en `envio` (P5, nivel superior). Hace falta que P5 los exponga.
+- Evento `peticion_modificada` sin la fecha anterior (core solo admite `*_id`, `fecha`, `desde`, `hasta` o banderas). P9 recibe `franja_anterior_id`.
+- Búsqueda `q` por nombre de producto: falta una lectura pública en P2.
+- **Defecto en la ayuda de concurrencia de B1** (`backend/pruebas/concurrencia/ayudas.py`, `ejecutar_en_paralelo`):
+  - `futuro.result(timeout=15)` lanza `TimeoutError`, pero al salir el `with ThreadPoolExecutor` llama a `shutdown(wait=True)` y espera sin límite al hilo colgado.
+  - Un bloqueo real dejaría la prueba esperando hasta `innodb_lock_wait_timeout` o para siempre, en vez de fallar a los 15 s.
+  - Arreglo propuesto para B1: crear el pool sin `with` y cerrarlo con `shutdown(wait=False, cancel_futures=True)` en un `finally`. P4 no lo toca.
+- ¿Hotelería debe ver `justificacion`? [API 1.4] no lo restringe; queda la pregunta abierta.
+
+## Siguiente acción
+
+Antes del PR: suite completa del backend (~7 min), los pedidos a P3 de arriba y la revisión visual contra Figma del detalle y el historial.

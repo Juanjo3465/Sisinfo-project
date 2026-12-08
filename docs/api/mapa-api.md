@@ -637,16 +637,24 @@ Respuesta 201:
 {
   "error": {
     "codigo": "requiere_confirmacion",
-    "mensaje": "Pedir Líquida para el almuerzo reemplaza la dieta Diabética y cancela lo siguiente.",
+    "mensaje": "Pedir Líquida clara para almuerzo reemplaza la dieta de la lista y cancela lo siguiente.",
     "campos": {},
     "efectos": {
-      "dieta_reemplazada": { "id": 5821, "dieta": "Diabética" },
+      "dietas_reemplazadas": [
+        { "id": 5821, "dieta": "Diabética II o hipocalórica", "registro": 1 },
+        { "id": 5822, "dieta": "Hiposódica", "registro": 2 }
+      ],
       "observaciones_canceladas": [{ "id": 3310, "producto": "Caldo de verduras" }],
-      "peticiones_canceladas": [{ "id": 430, "producto": "Jugo de mora" }]
+      "peticiones_canceladas": [{ "id": 430, "producto": "Jugo de mora" }],
+      "dieta_ya_enviada": false
     }
   }
 }
 ```
+
+- `dietas_reemplazadas` es una lista: un paciente puede tener varios registros en la lista de la franja (S-30) y se reemplazan todos. **Implementado** (P4, guía §7.6).
+- `dieta_ya_enviada` es `true` si alguna dieta de la lista está `enviada` o `no_entregada` (`no_elaborada` no cuenta). Entonces, al confirmar, `justificacion` es obligatoria (400 si falta) y el evento lleva `cambio_dieta_enviada: true`.
+- Con `confirmar: true` el servidor vuelve a bloquear y validar todo: si la dieta se envió entre el 409 y la confirmación, responde 400 por la justificación; si otra persona registró antes el cambio de dieta, 409 `cambio_dieta_repetido`.
 
 ---
 
