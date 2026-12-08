@@ -103,6 +103,7 @@ class EstadoPeticion:
     entrega_tipo: str
     editable_hasta: datetime | None
     mensaje_envio: str | None = None
+    es_dieta: bool = False
 
 
 @dataclass(frozen=True)
@@ -437,7 +438,19 @@ def puede_cancelar(peticion: EstadoPeticion, ahora: datetime) -> bool:
 
 
 def validar_puede_cancelar(peticion: EstadoPeticion, ahora: datetime) -> None:
-    """409 `ya_enviado`, `operacion_no_permitida` o `edicion_vencida` (CL-14, CL-15, D1)."""
+    """409 `ya_enviado`, `operacion_no_permitida` o `edicion_vencida` (CL-14, CL-15, D1).
+
+    Provisional (S-44; S-13 es otro caso): una petición de dieta NO se cancela
+    directamente, porque la dieta se reemplazó en la lista
+    y cancelarla sin restaurarla dejaría al paciente sin dieta activa en la franja. El
+    cambio se hace en la lista o pidiendo otra dieta. Cuando el cliente confirme la regla
+    (si cancelar debe restaurar la dieta anterior), se ajusta en esta única función."""
+    if peticion.es_dieta:
+        raise Conflicto(
+            "Una petición de dieta no se cancela aquí: cambia la dieta en la lista o pide "
+            "otra dieta para esa franja.",
+            codigo=Codigos.OPERACION_NO_PERMITIDA,
+        )
     _validar_estado_editable(peticion)
     if not puede_cancelar(peticion, ahora):
         raise Conflicto(
@@ -454,7 +467,14 @@ def validar_alcance_rol(
     """S-20: Enfermería registra peticiones extra igual que Nutrición, a cualquier hora y
     de cualquier producto. Si el hospital aplica el contrato (Enfermería solo de 19:00 a
     21:00 y solo refrigerio reforzado), la restricción va aquí y en ningún otro lugar.
-    El permiso (`peticiones.registrar`) se exige antes, en el servicio."""
+    El permiso (`peticiones.registrar`) se exige antes, en el servicio.
+
+    Firma: la guía P4 (T1) la describe como `validar_alcance_rol(usuario, ...)`, pero aquí
+    recibe `rol_base: str` para que `dominio.py` siga puro (sin importar `UsuarioActual` de
+    `core.seguridad`); el servicio pasa `usuario.rol_base`. Los parámetros `ahora_local` y
+    `producto` hoy no se usan: quedan reservados para reactivar la restricción horaria y por
+    producto en este único lugar sin cambiar la firma (de ahí `# noqa` de argumentos sin
+    uso si el linter lo pidiera)."""
     return None
 
 

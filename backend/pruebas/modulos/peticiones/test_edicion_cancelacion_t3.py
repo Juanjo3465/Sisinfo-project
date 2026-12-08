@@ -324,3 +324,13 @@ def test_s13_cancelar_un_adicional_no_toca_la_peticion_de_dieta(entorno):
     gelatina = crear(entorno, item="GEL")
     assert accion(entorno, "dsuarez", gelatina["id"], "cancelar").status_code == 200
     assert leer(entorno, dieta).estado == "registrada"
+
+
+def test_s44_cancelar_una_peticion_de_dieta_responde_operacion_no_permitida(entorno):
+    # F1/M1 (provisional, S-44): una petición de dieta reemplazó la lista; cancelarla dejaría
+    # al paciente sin dieta, así que se bloquea con 409 hasta que el cliente defina la regla.
+    dieta = insertar_dieta(entorno)
+    r = accion(entorno, "dsuarez", dieta, "cancelar")
+    assert r.status_code == 409
+    assert error(r)["codigo"] == Codigos.OPERACION_NO_PERMITIDA
+    assert leer(entorno, dieta).estado == "registrada"

@@ -11,374 +11,53 @@ fecha → fila `FOR UPDATE` → revalidar la fecha [guía P4 T3].
 
 from __future__ import annotations
 
-from collections.abc import Iterable
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta
+from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
-from sqlalchemy.exc import NoResultFound
 from sqlalchemy.orm import Session
 
 from sgda.core import eventos
-from sgda.core.concurrencia import bloquear, mensaje_conflicto
 from sgda.core.configuracion import Parametros, valor
 from sgda.core.db import caso_de_uso
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.paginacion import TOPE_DIAS, paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
 from sgda.core.tiempo import a_iso_utc, a_local, ahora_utc, fecha_local
-from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.parametros import servicio as parametros
 
 from . import dominio, puertos, repositorio
+from ._comun import (
+    TABLA,
+    _bloquear_con_periodo,
+    _bloquear_fila,
+    _campos_auditables,
+    _conflicto_duplicada,
+    _datos_evento,
+    _estado,
+    _franjas_del_dia,
+    _producto,
+    _producto_para_registrar,
+    _sin_zona,
+)
+from ._respuestas import (
+    _campos_salida,
+    _catalogo_de_ubicaciones,
+    _como_consumo,
+    _efectos_de_dieta,
+    _Nombres,
+    _nombres,
+    _nombres_para_consumos,
+    _salida,
+    _seguimiento,
+)
 from .esquemas import (
     FiltrosPeticiones,
     PeticionDetalle,
     PeticionEditar,
     PeticionNueva,
-    PeticionSalida,
 )
 from .modelos import PeticionExtra
-
-TABLA = "peticion_extra"
-
-
-def _sin_zona(instante: datetime | None) -> datetime | None:
-    """Los instantes se guardan en UTC sin zona [MD 1]."""
-    if instante is None:
-        return None
-    return instante.astimezone(UTC).replace(tzinfo=None) if instante.tzinfo else instante
-
-
-def _producto(item, franjas_normales: Iterable[int] = ()) -> dominio.ProductoCatalogo:
-    return dominio.ProductoCatalogo(
-        id=item.id,
-        nombre=item.nombre,
-        categoria=item.categoria,
-        cantidad_maxima=item.cantidad_maxima,
-        sin_servicio=bool(item.sin_servicio),
-        franjas_normales=frozenset(franjas_normales),
-    )
-
-
-def _producto_para_registrar(
-    db: Session, usuario: UsuarioActual, menu_dieta_id: int, fecha: date
-) -> dominio.ProductoCatalogo:
-    """Ítem vigente con sus franjas si es dieta. Los adicionales no llevan franjas (S-43).
-    Las franjas salen del detalle público del catálogo (P2) mientras se fusiona
-    `parametros.franjas_de_item` (PR pequeño a P2)."""
-    item = parametros.obtener_item(db, menu_dieta_id, vigente_en=fecha)
-    if item.categoria != dominio.CATEGORIA_DIETA:
-        return _producto(item)
-    franjas = parametros.obtener_menu_dieta(db, usuario, item.id)["franjas"]
-    return _producto(item, franjas)
-
-
-def _franjas_del_dia(db: Session, fecha: date) -> list[dominio.FranjaDelDia]:
-    return dominio.franjas_desde_parametros(parametros.obtener_franjas_del_dia(db, fecha), fecha)
-
-
-def _estado(peticion: PeticionExtra) -> dominio.EstadoPeticion:
-    # Quién y cuándo se envió vive en `envio` (P5, nivel superior): el 409 `ya_enviado`
-    # lleva el texto genérico hasta que P5 lo exponga.
-    return dominio.EstadoPeticion(
-        estado=peticion.estado,
-        entrega_tipo=peticion.entrega_tipo,
-        editable_hasta=peticion.editable_hasta,
-    )
-
-
-def _bloquear_fila(db: Session, peticion_id: int) -> PeticionExtra:
-    try:
-        return bloquear(db, PeticionExtra, peticion_id)
-    except NoResultFound:
-        raise NoEncontrado("La petición no existe.") from None
-
-
-def _fecha_o_404(db: Session, peticion_id: int) -> date:
-    fecha = repositorio.fecha_de(db, peticion_id)
-    if fecha is None:
-        raise NoEncontrado("La petición no existe.")
-    return fecha
-
-
-def _bloquear_con_periodo(
-    db: Session, peticion_id: int, fechas_extra: Iterable[date] = ()
-) -> PeticionExtra:
-    """fecha sin lock → periodo(s) en orden de fecha → fila FOR UPDATE → revalidar fecha."""
-    fecha_inicial = _fecha_o_404(db, peticion_id)
-    for fecha in sorted({fecha_inicial, *fechas_extra}):
-        parametros.exigir_periodo_abierto(db, fecha)
-    peticion = _bloquear_fila(db, peticion_id)
-    if peticion.fecha != fecha_inicial:  # otra transacción la movió antes del bloqueo
-        parametros.exigir_periodo_abierto(db, peticion.fecha)
-    return peticion
-
-
-def _conflicto_duplicada(
-    db: Session, error: repositorio.PeticionDuplicada, peticion: PeticionExtra
-) -> Conflicto:
-    # Sin autoflush: en una edición la fila sigue sucia tras deshacer el punto de
-    # guardado y volvería a chocar en la transacción externa (que igual se revierte).
-    with db.no_autoflush:
-        return _armar_conflicto_duplicada(db, error, peticion)
-
-
-def _armar_conflicto_duplicada(
-    db: Session, error: repositorio.PeticionDuplicada, peticion: PeticionExtra
-) -> Conflicto:
-    if error.clave == repositorio.CLAVE_CAMBIO_DIETA:
-        existente = repositorio.activa_de_dieta(
-            db, peticion.paciente_id, peticion.fecha, peticion.franja_id
-        )
-        codigo, base = Codigos.CAMBIO_DIETA_REPETIDO, "El cambio de dieta de esta franja"
-    else:
-        existente = repositorio.activa_del_mismo_producto(
-            db, peticion.paciente_id, peticion.menu_dieta_id, peticion.fecha, peticion.franja_id
-        )
-        codigo, base = Codigos.YA_EXISTE, "Esta petición"
-    if existente is None or existente.id == peticion.id:  # la otra aún no confirma
-        return Conflicto(f"{base} ya fue registrada por otra persona.", codigo=codigo)
-    resumen = acceso.obtener_usuario_resumen(db, existente.registrada_por) or {}
-    quien = resumen.get("nombre_completo") or "otra persona"
-    return Conflicto(
-        mensaje_conflicto(base, quien, existente.registrada_en, "registrada"), codigo=codigo
-    )
-
-
-def _datos_evento(peticion: PeticionExtra, **extra) -> dict:
-    """Solo identificadores: nunca nombres, historia clínica, cama ni justificación."""
-    return {
-        "peticion_id": peticion.id,
-        "paciente_id": peticion.paciente_id,
-        "fecha": peticion.fecha.isoformat(),
-        "franja_id": peticion.franja_id,
-        "es_dieta": peticion.es_dieta,
-        "cambio_dieta_enviada": False,
-        **extra,
-    }
-
-
-def _campos_auditables(peticion: PeticionExtra) -> dict:
-    return {
-        "cantidad": peticion.cantidad,
-        "fecha": peticion.fecha,
-        "franja_id": peticion.franja_id,
-        "entrega_tipo": peticion.entrega_tipo,
-        "hora_entrega": peticion.hora_entrega,
-        "editable_hasta": peticion.editable_hasta,
-        "estado": peticion.estado,
-    }
-
-
-# --- Armado de respuestas -------------------------------------------------------------------
-
-
-@dataclass
-class _Nombres:
-    """Nombres resueltos en lote para una o varias peticiones (sin N+1 de usuarios)."""
-
-    productos: dict[int, dominio.ProductoCatalogo] = field(default_factory=dict)
-    franjas: dict[int, tuple[str, str]] = field(default_factory=dict)
-    usuarios: dict[int, str] = field(default_factory=dict)
-    servicios: dict[int, str] = field(default_factory=dict)
-    secciones: dict[int, tuple[str, str]] = field(default_factory=dict)
-    criterios: dict[int, str] = field(default_factory=dict)
-
-
-def _catalogo_de_ubicaciones(db: Session, nombres: _Nombres) -> None:
-    """Nombres de servicio, sección y criterio desde los catálogos públicos de P3 (dos
-    consultas por respuesta, sin N+1). Paciente, historia y código de cama no tienen
-    lectura en lote en P3: quedan vacíos fuera del registro (pendiente pedido a P3)."""
-    programacion = puertos.programacion()
-    for area in programacion.listar_servicios(db).areas:
-        for servicio_piso in area.servicios:
-            nombres.servicios[servicio_piso.id] = servicio_piso.nombre
-            for seccion in servicio_piso.secciones:
-                nombres.secciones[seccion.id] = (seccion.codigo, seccion.nombre)
-    nombres.criterios = {c.id: c.nombre for c in programacion.listar_criterios(db).criterios}
-
-
-def _nombres(db: Session, peticiones: list[PeticionExtra]) -> _Nombres:
-    nombres = _Nombres()
-    for menu_id in {p.menu_dieta_id for p in peticiones}:
-        nombres.productos[menu_id] = _producto(parametros.obtener_item(db, menu_id))
-    # Nombre y tipo de una franja no cambian por día (sí su horario): basta leer las
-    # franjas de las fechas necesarias hasta cubrir todos los ids.
-    faltan = {p.franja_id for p in peticiones}
-    for fecha in sorted({p.fecha for p in peticiones}):
-        if not faltan:
-            break
-        for f in parametros.obtener_franjas_del_dia(db, fecha, incluir_inactivas=True):
-            if f["id"] in faltan:
-                nombres.franjas[f["id"]] = (f["nombre"], f["tipo"])
-                faltan.discard(f["id"])
-    ids_usuarios = {
-        u
-        for p in peticiones
-        for u in (p.registrada_por, p.modificada_por, p.cancelada_por, p.marcada_por)
-        if u is not None
-    }
-    nombres.usuarios = {
-        uid: r["nombre_completo"]
-        for uid, r in acceso.obtener_usuarios_resumen(db, ids_usuarios).items()
-    }
-    if peticiones:
-        _catalogo_de_ubicaciones(db, nombres)
-    return nombres
-
-
-def _referencia_usuario(nombres: _Nombres, usuario_id: int | None) -> dict | None:
-    if usuario_id is None:
-        return None
-    return {"id": usuario_id, "nombre": nombres.usuarios.get(usuario_id)}
-
-
-def _campos_salida(
-    peticion: PeticionExtra,
-    nombres: _Nombres,
-    ubicacion: puertos.UbicacionPaciente | None = None,
-) -> dict:
-    """Forma de [API 8]. Servicio, sección y criterio salen de los catálogos de P3; el
-    código de cama solo en el registro (`ubicacion`): P3 no expone camas en lote."""
-    producto = nombres.productos[peticion.menu_dieta_id]
-    nombre_franja, tipo_franja = nombres.franjas.get(peticion.franja_id, (None, None))
-    prioridad = None
-    if peticion.prioridad_orden is not None and peticion.criterio_prioridad_id is not None:
-        prioridad = {
-            "orden": peticion.prioridad_orden,
-            "criterio_id": peticion.criterio_prioridad_id,
-            "criterio": nombres.criterios.get(peticion.criterio_prioridad_id),
-        }
-    codigo_seccion, nombre_seccion = nombres.secciones.get(peticion.seccion_id, (None, None))
-    return {
-        "id": peticion.id,
-        "estado": peticion.estado,
-        "paciente": {"id": peticion.paciente_id},
-        "cama": (
-            {"id": peticion.cama_id, "codigo": ubicacion.cama_codigo if ubicacion else None}
-            if peticion.cama_id is not None
-            else None
-        ),
-        "servicio": {
-            "id": peticion.servicio_id,
-            "nombre": nombres.servicios.get(peticion.servicio_id),
-        },
-        "seccion": {"id": peticion.seccion_id, "codigo": codigo_seccion, "nombre": nombre_seccion},
-        "producto": {"id": producto.id, "nombre": producto.nombre, "categoria": producto.categoria},
-        "es_dieta": peticion.es_dieta,
-        "cantidad": peticion.cantidad,
-        "fecha": peticion.fecha.isoformat(),
-        "entrega_tipo": peticion.entrega_tipo,
-        "hora_entrega": a_iso_utc(peticion.hora_entrega),
-        "franja": {"id": peticion.franja_id, "nombre": nombre_franja, "tipo": tipo_franja},
-        "editable_hasta": a_iso_utc(peticion.editable_hasta),
-        "justificacion": peticion.justificacion,
-        "prioridad": prioridad,
-        "registrada_por": _referencia_usuario(nombres, peticion.registrada_por),
-        "registrada_en": a_iso_utc(peticion.registrada_en),
-        "vista_por_cocina_en": a_iso_utc(peticion.vista_por_cocina_en),
-        "version": peticion.version,
-    }
-
-
-def _salida(peticion: PeticionExtra, nombres: _Nombres, **extra) -> dict:
-    ubicacion = extra.pop("ubicacion", None)
-    datos = {**_campos_salida(peticion, nombres, ubicacion), **extra}
-    return PeticionSalida(**datos).model_dump(mode="json")
-
-
-def _seguimiento(peticion: PeticionExtra, nombres: _Nombres) -> list[dict]:
-    """Hitos en orden cronológico; `enviada` sin instante (lo tiene `envio`, de P5)."""
-    con_hora = [
-        {
-            "hito": "registrada",
-            "en": peticion.registrada_en,
-            "por": _referencia_usuario(nombres, peticion.registrada_por),
-        }
-    ]
-    if peticion.modificada_en is not None:
-        con_hora.append(
-            {
-                "hito": "modificada",
-                "en": peticion.modificada_en,
-                "por": _referencia_usuario(nombres, peticion.modificada_por),
-            }
-        )
-    if peticion.vista_por_cocina_en is not None:
-        con_hora.append({"hito": "vista_por_cocina", "en": peticion.vista_por_cocina_en})
-    con_hora.sort(key=lambda h: h["en"])
-    hitos = [{**h, "en": a_iso_utc(h["en"])} for h in con_hora]
-    if peticion.envio_id is not None:
-        hitos.append({"hito": "enviada", "en": None, "detalle": f"Envío {peticion.envio_id}"})
-    if peticion.estado == dominio.ESTADO_CANCELADA:
-        hitos.append(
-            {
-                "hito": "cancelada",
-                "en": a_iso_utc(peticion.cancelada_en),
-                "por": _referencia_usuario(nombres, peticion.cancelada_por),
-                "detalle": peticion.motivo_cancelacion,
-            }
-        )
-    if peticion.estado in dominio.MARCAS_ENTREGA:
-        hitos.append(
-            {
-                "hito": peticion.estado,
-                "en": a_iso_utc(peticion.marcada_en),
-                "por": _referencia_usuario(nombres, peticion.marcada_por),
-            }
-        )
-    return hitos
-
-
-def _efectos_de_dieta(
-    db: Session,
-    programacion: puertos.ServicioProgramacion,
-    paciente_id: int,
-    fecha: date,
-    franja_id: int,
-) -> dominio.ResultadoEfectosDieta:
-    """Lo que hay en la franja (lista de P3 + peticiones) con bloqueo, y sus efectos.
-    `dieta_ya_enviada` lo decide el dominio con los estados de la lista (no cuenta
-    `no_elaborada`), no el booleano de P3."""
-    lista = programacion.obtener_dieta_para_peticion(db, paciente_id, fecha, franja_id)
-    activas = [d for d in lista if d["estado"] not in dominio.ESTADOS_LISTA_INACTIVOS]
-    peticiones = repositorio.peticiones_activas_paciente_franja(
-        db, paciente_id, fecha, franja_id, bloquear=True
-    )
-    ids = {d["menu_dieta_id"] for d in lista if d["menu_dieta_id"] is not None}
-    ids |= {o["menu_dieta_id"] for d in activas for o in d["observaciones"]}
-    ids |= {p.menu_dieta_id for p in peticiones}
-    nombres = {i: r["nombre"] for i, r in parametros.obtener_items_por_ids(db, ids).items()}
-
-    def nombre(menu_dieta_id: int | None) -> str:
-        return nombres.get(menu_dieta_id) or "Sin dieta"
-
-    resumen = dominio.ResumenDietasFranja(
-        dietas=tuple(
-            dominio.DietaDeLista(
-                id=d["id"], nombre=nombre(d["menu_dieta_id"]), registro=d["registro"],
-                estado=d["estado"],
-            )
-            for d in lista
-        ),
-        observaciones=tuple(
-            dominio.ObservacionDeLista(
-                id=o["id"], producto=nombre(o["menu_dieta_id"]), estado=o["estado"]
-            )
-            for d in activas
-            for o in d["observaciones"]
-        ),
-        peticiones=tuple(
-            dominio.PeticionDeFranja(
-                id=p.id, producto=nombre(p.menu_dieta_id), es_dieta=p.es_dieta, estado=p.estado
-            )
-            for p in peticiones
-        ),
-    )  # fmt: skip
-    return dominio.calcular_efectos_dieta(resumen)
-
 
 # --- POST /peticiones-extra (T2) -------------------------------------------------------------
 
@@ -396,6 +75,9 @@ def registrar(
     dominio.validar_datos_de_entrega(datos.entrega_tipo, datos.franja_id, datos.hora_entrega)
 
     # 1. Área que pide: piso, sección y cama actuales del paciente en el censo (404 si no está).
+    #    `ubicacion_actual` es una lectura SIN bloqueo (SELECT del último censo, sin FOR
+    #    SHARE/UPDATE), por eso puede ir antes de tomar el periodo sin invertir
+    #    ORDEN_BLOQUEO (periodo → versión → envío → registros) ni arriesgar deadlock (F2).
     programacion = puertos.programacion()
     ubicacion = programacion.ubicacion_actual(db, datos.paciente_id)
 
@@ -405,7 +87,7 @@ def registrar(
     parametros.exigir_periodo_abierto(db, fecha)
 
     # 3. Producto vigente y reglas.
-    producto = _producto_para_registrar(db, usuario, datos.menu_dieta_id, fecha)
+    producto = _producto_para_registrar(db, datos.menu_dieta_id, fecha)
     entrega = dominio.resolver_entrega_y_franja(
         datos.entrega_tipo,
         ahora,
@@ -808,28 +490,6 @@ def peticiones_pendientes_de_envio(
 
 
 # --- Lectura para P3 (ganchos) y contingencia para P8 ----------------------------------------
-
-
-def _como_consumo(peticion: PeticionExtra, productos: dict[int, str], franjas: dict) -> dict:
-    """Forma de `peticiones` en las dietas y el historial de [API 7]: sin datos personales."""
-    return {
-        "id": peticion.id,
-        "producto": productos.get(peticion.menu_dieta_id),
-        "cantidad": peticion.cantidad,
-        "franja": franjas.get(peticion.franja_id),
-        "hora_entrega": a_iso_utc(peticion.hora_entrega),
-        "estado": peticion.estado,
-    }
-
-
-def _nombres_para_consumos(db: Session, peticiones: list[PeticionExtra]) -> tuple[dict, dict]:
-    ids = {p.menu_dieta_id for p in peticiones}
-    productos = {i: r["nombre"] for i, r in parametros.obtener_items_por_ids(db, ids).items()}
-    franjas: dict[int, str] = {}
-    for fecha in sorted({p.fecha for p in peticiones}):
-        for f in parametros.obtener_franjas_del_dia(db, fecha, incluir_inactivas=True):
-            franjas.setdefault(f["id"], f["nombre"])
-    return productos, franjas
 
 
 def consumos_de_paciente(

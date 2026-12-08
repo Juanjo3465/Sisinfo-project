@@ -228,6 +228,20 @@ def test_cl06_en_franja_intermedia_cualquier_adicional_vigente():
     assert d.validar_producto_y_cantidad(producto(), franja(ENTRE_ALMUERZO_ONCES), 1) is False
 
 
+@pytest.mark.skip(
+    reason="S-43 provisional: hoy los adicionales se ofrecen en toda franja. Quitar el skip "
+    "el día que el hospital confirme la restricción por franja (CL-06, MD 6): este test fija "
+    "el comportamiento objetivo y es el interruptor de la regla."
+)
+def test_cl06_adicional_en_franja_normal_no_ofrecida_responde_400():
+    # Objetivo si S-43 se confirma: un adicional cuyo `franjas_normales` no incluye la
+    # franja normal pedida debe dar 400 en `menu_dieta_id`. Hoy `adicional_se_ofrece_en`
+    # devuelve True siempre, por eso el test queda en skip hasta activar la restricción.
+    solo_desayuno = producto(franjas={DESAYUNO})
+    campos = campos_invalidos(d.validar_producto_y_cantidad, solo_desayuno, franja(ALMUERZO), 1)
+    assert "menu_dieta_id" in campos
+
+
 def test_cantidad_mayor_al_maximo_responde_400():
     campos = campos_invalidos(d.validar_producto_y_cantidad, producto(maximo=2), franja(14), 3)
     assert campos == {"cantidad": "Máximo 2 por petición."}
@@ -356,8 +370,8 @@ def test_d2_dieta_con_margen_conserva_editable_hasta():
 LIMITE_19 = bog(19)
 
 
-def estado(estado="registrada", tipo="hora", hasta=LIMITE_19, mensaje=None):
-    return d.EstadoPeticion(estado, tipo, hasta, mensaje)
+def estado(estado="registrada", tipo="hora", hasta=LIMITE_19, mensaje=None, es_dieta=False):
+    return d.EstadoPeticion(estado, tipo, hasta, mensaje, es_dieta)
 
 
 def test_cl15_peticion_ahora_no_se_modifica():
@@ -411,6 +425,22 @@ def test_s42_peticion_ahora_enviada_no_se_cancela():
     assert codigo_conflicto(d.validar_puede_cancelar, estado("enviada", "ahora", None), bog(9)) == (
         Codigos.YA_ENVIADO
     )
+
+
+def test_s44_peticion_de_dieta_no_se_cancela_directamente():
+    # F1/M1 (provisional, S-44; S-13 es otro caso): cancelar una petición de dieta dejaría
+    # al paciente sin dieta activa en la franja, así que se bloquea con 409
+    # operacion_no_permitida. La regla vive solo en `validar_puede_cancelar`.
+    assert (
+        codigo_conflicto(d.validar_puede_cancelar, estado(es_dieta=True), bog(9))
+        == Codigos.OPERACION_NO_PERMITIDA
+    )
+
+
+def test_s44_una_dieta_sigue_siendo_modificable():
+    # El bloqueo es solo de cancelación: editar una dieta (cantidad/hora dentro de su
+    # ventana) se permite como antes.
+    d.validar_puede_modificar(estado(es_dieta=True), bog(9))
 
 
 # --- S-14, S-16, S-20 (CL-16) --------------------------------------------------------------------
