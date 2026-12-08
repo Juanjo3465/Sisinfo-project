@@ -459,4 +459,151 @@ def test_otras_correcciones_no_tocan_el_diccionario(fabrica_sesion_pruebas, base
     )
     with fabrica_sesion_pruebas() as db:
         _lector().al_corregir_observacion(db, otra)
-        assert len(servicio.diccionario_activo(db)) == 6
+        assert len(db.scalars(select(EquivalenciaTexto)).all()) == 6
+
+
+def test_diccionario_incluye_catalogo_vigente_y_prioriza_equivalencias(
+    fabrica_sesion_pruebas, base
+):
+    with fabrica_sesion_pruebas() as db, db.begin():
+        contrato_id = db.scalar(select(Contrato.id))
+        renal = MenuDieta(
+            contrato_id=contrato_id,
+            categoria="dieta",
+            nombre="Renal Especial",
+            codigo="RENESP",
+            disponible_desde=date(2026, 1, 1),
+            motivo="prueba",
+        )
+        suave = MenuDieta(
+            contrato_id=contrato_id,
+            categoria="dieta",
+            nombre="Suave",
+            disponible_desde=date(2026, 1, 1),
+            motivo="prueba",
+        )
+        db.add_all([renal, suave])
+        db.flush()
+        renal_id = renal.id
+        db.add(
+            Costo(
+                menu_dieta_id=renal_id,
+                franja_id=base["almuerzo"],
+                valor=14000,
+                vigente_desde=date(2026, 1, 1),
+                motivo="prueba",
+                registrado_por=base["usuario"],
+                registrado_en=AHORA,
+            )
+        )
+        db.add(
+            EquivalenciaTexto(
+                tipo="dieta",
+                texto_normalizado="SUAVE",
+                texto_ejemplo="Suave",
+                menu_dieta_id=base["blanda"],
+                activa=True,
+                creada_por=base["usuario"],
+                creada_en=AHORA,
+            )
+        )
+
+    por_nombre = _validar(fabrica_sesion_pruebas, _contexto(base), _fila("RENAL ESPECIAL"))
+    assert por_nombre.observaciones == []
+    assert por_nombre.vinculos["menu_dieta_id"] == renal_id
+
+    por_codigo = _validar(fabrica_sesion_pruebas, _contexto(base), _fila("RENESP"))
+    assert por_codigo.observaciones == []
+    assert por_codigo.vinculos["menu_dieta_id"] == renal_id
+
+    colision = _validar(fabrica_sesion_pruebas, _contexto(base), _fila("SUAVE"))
+    assert colision.observaciones == []
+    assert colision.vinculos["menu_dieta_id"] == base["blanda"]
+
+    con_coma = _validar(fabrica_sesion_pruebas, _contexto(base), _fila("BLANDA, HIPOSODICA"))
+    assert con_coma.observaciones == []
+    assert con_coma.vinculos["menu_dieta_id"] == base["hiposodica"]
+
+
+def test_censo_en_lista_se_sincroniza_al_validar_dinamica_sin_abrir_hoy(
+    fabrica_sesion_pruebas, base
+):
+    with fabrica_sesion_pruebas() as db, db.begin():
+        carga = Carga(
+            tipo="censo_hospitalizacion",
+            cargada_por=base["usuario"],
+            cargada_en=AHORA,
+            tardia=False,
+            filas_leidas=1,
+            filas_validas=1,
+            filas_con_error=0,
+            filas_novedad=0,
+            estado="lista",
+        )
+        db.add(carga)
+        db.flush()
+        db.add(
+            FilaCarga(
+                carga_id=carga.id,
+                numero_fila=1,
+                datos_originales={
+                    "seccion_codigo": "05C",
+                    "seccion_nombre": "QUINTO CENTRAL",
+                    "cama": "50588",
+                    "numero_ingreso": "9",
+                    "historia_clinica": "1000000088",
+                    "nombre": "MARIA NUEVA CENSO",
+                    "edad": "33",
+                    "fecha_ingreso": "",
+                    "especialidad": "",
+                    "generado_en": "2026-12-04T08:30",
+                },
+                estado="valida",
+            )
+        )
+
+    resultado = _validar(
+        fabrica_sesion_pruebas,
+        _contexto(base),
+        _fila("BLANDA", cama="50588", paciente="MARIA NUEVA CENSO"),
+    )
+    assert resultado.observaciones == []
+    assert resultado.vinculos["menu_dieta_id"] == base["blanda"]
+
+
+def test_resumen_dinamica_reporta_camas_faltantes_del_censo(fabrica_sesion_pruebas, base):
+    with fabrica_sesion_pruebas() as db, db.begin():
+        carga = Carga(
+            tipo="dinamica_hospitalizacion",
+            cargada_por=base["usuario"],
+            cargada_en=AHORA,
+            fecha_servicio=HOY,
+            franja_id=base["almuerzo"],
+            tardia=False,
+            filas_leidas=1,
+            filas_validas=1,
+            filas_con_error=0,
+            filas_novedad=0,
+            estado="lista",
+        )
+        db.add(carga)
+        db.flush()
+        db.add(
+            FilaCarga(
+                carga_id=carga.id,
+                numero_fila=1,
+                datos_originales={
+                    "seccion_codigo": "05C",
+                    "cama": "50501",
+                    "paciente": "ANA PRUEBA UNO",
+                },
+                fecha=HOY,
+                franja_id=base["almuerzo"],
+                estado="valida",
+            )
+        )
+        carga_id = carga.id
+
+    with fabrica_sesion_pruebas() as db:
+        resumen = _lector().resumen(db, carga_id)
+        assert resumen["camas_censo_faltantes"] == 1

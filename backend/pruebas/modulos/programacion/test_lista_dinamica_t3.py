@@ -348,3 +348,17 @@ def test_s37_la_misma_lista_sirve_para_varias_franjas(lista):
     )
     assert [a.menu_dieta_id for a in almuerzo] == [PALETA]
     assert desayuno == []
+
+
+def test_palabras_tolera_puntuacion_comun():
+    reconocida = dominio.reconocer_dietas("BLANDA, HIPOSODICA; (NORMAL).", DICCIONARIO)
+    assert reconocida.dietas == [BLANDA, HIPOSODICA, NORMAL]
+    assert reconocida.desconocidos == []
+
+
+def test_leer_csv_soporta_latin1_y_punto_y_coma():
+    from sgda.modulos.programacion.lector import tabla_desde_bytes
+
+    contenido = "Sección;Paciente;Dieta\n05C;Ána Ñuñez;BLANDA\n".encode("latin-1")
+    filas = tabla_desde_bytes(contenido, "lista.csv")
+    assert filas == [["Sección", "Paciente", "Dieta"], ["05C", "Ána Ñuñez", "BLANDA"]]

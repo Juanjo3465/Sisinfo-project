@@ -172,11 +172,11 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Hacer** [API 5], [MD 2.3.1], [SUP S-19, S-21, S-28–S-37]:
 - En `dominio.py`, implementar el reconocedor puro de:
-  - Combinaciones de dietas (separadas por `/`, renglones o espacios; nombres más largos primero; derivaciones no se cobran; selección de la dieta de **mayor costo vigente** vía `parametros.obtener_costo_vigente`; detección de `dieta_no_reconocida` con sugerencia por similitud; `aviso_nada_via_oral` si NVO viene combinada).
+  - Combinaciones de dietas (separadas por `/`, renglones, espacios o puntuación común `,`, `.`, `;`, `()`; nombres más largos primero; derivaciones no se cobran; selección de la dieta de **mayor costo vigente** vía `parametros.obtener_costo_vigente`; detección de `dieta_no_reconocida` con sugerencia por similitud; `aviso_nada_via_oral` si NVO viene combinada).
   - Partición de observaciones por prefijos de franja (`equivalencia_texto` tipo `franja`), conservación de la franja actual + generales, y detección de adicionales (`observacion_dieta`, cantidades, `sin_dieta` en onces S-36).
 - En `lector.py`, implementar `LectorDinamica` (D3) y registrarlo para `dinamica_hospitalizacion` y `dinamica_urgencias`:
   - Reconocer bloques `TRIANGULO: <codigo> <nombre>`, múltiples bloques «Fecha / Dieta» por paciente (`registro` 1, 2… S-30), ignorar «Espacio Servicio de Alimentos» (S-35), guardar `area_servicio` (S-34).
-  - Cruzar contra el censo más reciente del área generado antes del corte de la franja (S-29): cama inexistente o nombre distinto → `diferencia_censo`; paciente del censo ausente en la lista → `diferencia_censo`.
+  - Cruzar contra el censo más reciente del área generado antes del corte de la franja (S-29), sincronizando previamente los censos del área en estado `lista`/`publicada` desde `censo_de_referencia`: cama inexistente o nombre distinto → `diferencia_censo`; paciente del censo ausente en la lista → `diferencia_censo` (y conteo `camas_censo_faltantes` en `resumen`).
   - Conectar `al_corregir_observacion` (B2 D2) para que `guardar_equivalencia: true` inserte en `equivalencia_texto`.
 
 **Aceptación**

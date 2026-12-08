@@ -211,7 +211,11 @@ def editar_equivalencia(
     )
     nueva_franja = entrada.franja_id if entrada.franja_id is not None else equivalencia.franja_id
     dominio.validar_destino_equivalencia(equivalencia.tipo, nuevo_menu, nueva_franja)
-    _validar_destino_en_catalogo(db, equivalencia.tipo, nuevo_menu, nueva_franja)
+    cambia_destino = (
+        nuevo_menu != equivalencia.menu_dieta_id or nueva_franja != equivalencia.franja_id
+    )
+    if not (entrada.activa is False and not cambia_destino):
+        _validar_destino_en_catalogo(db, equivalencia.tipo, nuevo_menu, nueva_franja)
 
     antes = _campos_auditables(equivalencia)
     equivalencia.menu_dieta_id = nuevo_menu
@@ -840,16 +844,40 @@ class CensoDeReferencia:
         return candidatas[0] if candidatas else None
 
 
-def diccionario_activo(db: Session) -> list[dominio.Termino]:
-    return [
-        dominio.Termino(
-            texto=e.texto_ejemplo,
-            tipo=e.tipo,
-            menu_dieta_id=e.menu_dieta_id,
-            franja_id=e.franja_id,
+_USUARIO_SISTEMA_CARGAS = UsuarioActual(
+    id=0,
+    usuario="sistema",
+    nombre="Sistema",
+    rol="nutricion",
+    rol_base=None,
+    es_lider=False,
+    permisos=frozenset({cargas.PERMISO_CONSULTAR, cargas.PERMISO_CONSULTAR_TODAS}),
+    sesion_id=0,
+)
+
+
+def diccionario_activo(db: Session, fecha: date | None = None) -> list[dominio.Termino]:
+    terminos: list[dominio.Termino] = []
+    for item in parametros.items_vigentes_para_programacion(db, fecha):
+        terminos.append(
+            dominio.Termino(texto=item.nombre, tipo=item.categoria, menu_dieta_id=item.id)
         )
-        for e in repositorio.equivalencias_activas(db)
-    ]
+        if item.codigo and dominio.normalizar_texto(item.codigo) != dominio.normalizar_texto(
+            item.nombre
+        ):
+            terminos.append(
+                dominio.Termino(texto=item.codigo, tipo=item.categoria, menu_dieta_id=item.id)
+            )
+    for equivalencia in repositorio.equivalencias_activas(db):
+        terminos.append(
+            dominio.Termino(
+                texto=equivalencia.texto_ejemplo,
+                tipo=equivalencia.tipo,
+                menu_dieta_id=equivalencia.menu_dieta_id,
+                franja_id=equivalencia.franja_id,
+            )
+        )
+    return terminos
 
 
 def datos_de_cobro(
@@ -890,9 +918,24 @@ def corte_de_franja(db: Session, franja_id: int, fecha: date) -> datetime | None
     return _a_utc(datetime.combine(dia, corte))
 
 
+def sincronizar_censos_area(
+    db: Session, area_codigo: str, usuario: UsuarioActual | None = None
+) -> int:
+    tipo_censo = _TIPOS_CENSO.get(area_codigo)
+    if tipo_censo is None:
+        return 0
+    actor = usuario or _USUARIO_SISTEMA_CARGAS
+    registradas = 0
+    for estado in ("lista", "publicada"):
+        for carga in _cargas_en_estado(db, actor, tipo_censo, estado):
+            registradas += registrar_censo_de_carga(db, carga.id, area_codigo)
+    return registradas
+
+
 def censo_de_referencia(
     db: Session, area_codigo: str, hasta: datetime | None
 ) -> CensoDeReferencia | None:
+    sincronizar_censos_area(db, area_codigo)
     area = db.scalar(repositorio.consulta_area(area_codigo))
     if area is None:
         return None
