@@ -243,6 +243,20 @@ Construir el módulo `peticiones` (nivel 4): registro, edición, cancelación y 
   - `npm test`: 29 archivos y 229 pruebas en verde.
   - `npm run build` en verde (solo el aviso de un chunk de más de 500 kB).
 
+### Endurecimiento T0–T2 — Implementado (2026-12-08)
+
+Rama `p4/endurecimiento-t0-t2` (sacada de `paquete/p4`). Hallazgos revisados contra el código real:
+
+- **F1/G1/M1 · cancelar una petición de dieta → `409 operacion_no_permitida`:** cancelar una dieta reemplazada dejaría al paciente sin dieta activa en la franja, y S-13 (que es otro caso, en P3) no lo define. Regla provisional encapsulada en `dominio.validar_puede_cancelar` (campo `EstadoPeticion.es_dieta`), ajustable en una línea cuando el cliente decida. Pruebas `test_s44_…` en `test_dominio.py` (dominio) y `test_edicion_cancelacion_t3.py` (integración, 409 + dieta sigue `registrada`). Supuesto nuevo registrado en [supuestos-por-confirmar.md](../supuestos-por-confirmar.md) (S-44).
+- **F2 · orden de bloqueo en `registrar`:** confirmado que `programacion.ubicacion_actual` es lectura sin bloqueo (SELECT del último censo, sin `FOR SHARE/UPDATE`); leerla antes del periodo no invierte `ORDEN_BLOQUEO` ni arriesga deadlock. Comentario aclaratorio en `servicio.registrar`. Sin cambio de comportamiento.
+- **H1/M4 · contrato `parametros.franjas_de_item`:** nuevo servicio público de P2 (franjas normales del ítem, vacío para adicionales y «Nada vía oral»), sustituye el atajo `obtener_menu_dieta(...)["franjas"]` en `peticiones._comun._producto_para_registrar`. Documentado en la guía de P2 §6.
+- **H2/G2 · CL-06 vs S-43:** se mantiene el comportamiento permisivo (S-43 gana por orden de autoridad SUP > API); `test_s43_…` ya lo fijaba y se añadió `test_cl06_adicional_en_franja_normal_no_ofrecida_responde_400` como **interruptor** en `skip` documentado para el día que el hospital confirme la restricción por franja.
+- **H3 · firma de `validar_alcance_rol`:** se conserva `rol_base: str` (no `usuario`) para que `dominio.py` siga puro; divergencia y parámetros reservados documentados en el docstring.
+- **G3 · guías:** corregido en [p4-peticiones-extra.md](../guias/paquetes/p4-peticiones-extra.md) §1.3 y [p2-parametros-y-periodos.md](../guias/paquetes/p2-parametros-y-periodos.md) §6 que `obtener_item` **no** trae las franjas del ítem.
+- **M2 · partición de `servicio.py`:** 936 → 596 líneas, extrayendo `peticiones/_comun.py` (helpers de bajo nivel, sin reloj) y `peticiones/_respuestas.py` (armado de respuestas y consumos). Partición por *concern*, no por subtarea, para no romper la inyección del reloj de pruebas (`monkeypatch` sobre el único módulo `peticiones.servicio.ahora_utc`).
+- **M3 · higiene:** trabajo en rama por tramo `p4/endurecimiento-t0-t2`; la migración D7 (`1722ef7`) ya es un commit aislado (migración + 3 líneas en `modelos.py`), separable como PR de propiedad de **B1**.
+- **Verificación:** `ruff check`/`ruff format` en verde; `lint-imports` 14 contratos KEPT, 0 rotos; **374 passed, 1 skipped** (interruptor CL-06) de `pruebas/modulos/peticiones/` + `pruebas/modulos/parametros/` contra MySQL 8 (7 min).
+
 ## Pruebas
 
 - `pruebas/modulos/peticiones/test_dominio.py` (sin base de datos): CL-01 a CL-09, CL-11 a CL-16 y `test_s14_…`, `test_s16_…`, `test_s20_…`, `test_s24_…`, `test_s30_…`, `test_s42_…`, `test_s43_…`.
@@ -256,7 +270,7 @@ Construir el módulo `peticiones` (nivel 4): registro, edición, cancelación y 
   - `resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict]` con `{"nombre", "historia_clinica"}`, para la lista, el detalle y la búsqueda.
   - `codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]`, para `cama.codigo` fuera del POST.
   - `claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]` (`paciente_id`, `fecha`, `franja_id`), o que el gancho `enriquecedor_peticiones` reciba esas claves. Así P4 registra `peticiones_por_dieta`; hoy recibe solo `dieta_ids` y P4 no puede leer `dieta_programada`.
-- **PR a P2 `franjas_de_item`:** cuando se fusione, cambiar `_producto_para_registrar` a `parametros.franjas_de_item`.
+- ~~**PR a P2 `franjas_de_item`:** cuando se fusione, cambiar `_producto_para_registrar` a `parametros.franjas_de_item`.~~ **Resuelto en el endurecimiento T0–T2 (2026-12-08):** `parametros.franjas_de_item` ya existe y `peticiones._comun._producto_para_registrar` lo usa.
 - `crear_peticion_contingencia`: formato PC-01 sin ver (S-17); P8 debe pasar `usuario` para que quede en la bitácora.
 - La tabla «Peticiones extra» de `DetalleDieta` (P3) lee `tipo`/`detalle`, pero el gancho de P4 entrega `{id, producto, cantidad, franja, hora_entrega, estado}` ([API 7]). Cuando P3 registre el enriquecedor, debe ajustar ese mapeo (código de P3).
 - Peticiones de franja intermedia no se adjuntan a la dieta de la franja normal (D2: por `franja_id`). El ejemplo de [API 7] muestra una «Entre almuerzo y onces» en el almuerzo; queda por confirmar.
