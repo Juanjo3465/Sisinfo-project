@@ -288,6 +288,7 @@ def _serializar_comida(
             if marcacion is not None
             else None
         ),
+        "anulada": bool(comida.anulada),
         "liquidable": bool(comida.liquidable),
         "registrada_por": comida.registrada_por,
         "registrada_por_nombre": usuarios.get(comida.registrada_por),
@@ -708,6 +709,11 @@ def editar_comida(
     if comida.version != entrada.version or comida.fecha != fecha_orig:
         raise Conflicto(
             "Esta comida fue modificada por otra persona; recargue antes de guardar.",
+            codigo=Codigos.CAMBIO_CONCURRENTE,
+        )
+    if comida.anulada:
+        raise Conflicto(
+            "No se puede modificar una comida de médico que ya fue anulada.",
             codigo=Codigos.CAMBIO_CONCURRENTE,
         )
 

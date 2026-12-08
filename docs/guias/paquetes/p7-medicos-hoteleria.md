@@ -231,7 +231,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 |---|---|---|
 | `consumos_medicos.servicio` | `crear_comida_contingencia(db, ...)` | P8 (`cierre`, PC-03) crea comidas de médicos en contingencia |
 | `consumos_medicos.servicio` | `comidas_del_periodo_para_cruce(db, desde, hasta)` | P9 (`cierre`) detecta `comida_sin_convenio`, `comida_sobre_limite` y `diferencia_biometrico` (excluye comidas con `anulada = True`) |
-| `consumos_medicos.servicio` | `aplicar_ajuste_comida(db, ...)` | P9 (`cierre`) anula (`anulada = True`, excluida de cupos, `CONVENIO_ACTUALIZADO`, biométrico y cruce P9), modifica (incl. `desvincular_marcacion=True`) o añade comidas desde `POST /ajustes` en la misma transacción |
+| `consumos_medicos.servicio` | `aplicar_ajuste_comida(db, ...)` | P9 (`cierre`) anula (`anulada = True`, excluida de cupos, `CONVENIO_ACTUALIZADO`, biométrico y cruce P9; conserva la clave única `(medico_id, fecha, franja_id)` sin `DELETE`, por lo que para corregir en el mismo turno se usa `accion="modificar"`), modifica (incl. `desvincular_marcacion=True`) o añade comidas desde `POST /ajustes` en la misma transacción |
 | `consumos_medicos.servicio` | `obtener_comida_para_liquidacion(db, comida_medico_id)` | P10 (`liquidacion`) arma la fila de `servicio_prestado` al escuchar `COMIDA_REGISTRADA`/`COMIDA_MODIFICADA` |
 | `frontend/src/features/consumos_medicos/` | `ConsultaComidasMedicos`, `ConsultaMarcaciones`, `ComidasDelMedicoPage` | Montaje en `Datos del periodo` (P8) y consulta desde Docencia (P6) |
 

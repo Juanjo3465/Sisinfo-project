@@ -68,14 +68,19 @@ export function DetalleEditarComidaMedicoPage({
     etiqueta: `${f.nombre} (${f.desde} – ${f.hasta})`,
   }));
 
-  const opcionesMenus = (consultaMenus.data?.elementos ?? []).map((m) => ({
-    valor: String(m.id),
-    etiqueta: m.nombre,
-  }));
+  const VALOR_MENU_CONVENIO = '__convenio__';
+
+  const opcionesMenus = [
+    { valor: VALOR_MENU_CONVENIO, etiqueta: 'Usar menú del convenio' },
+    ...(consultaMenus.data?.elementos ?? []).map((m) => ({
+      valor: String(m.id),
+      etiqueta: m.nombre,
+    })),
+  ];
 
   const alGuardar = async (e) => {
     e.preventDefault();
-    if (!comida) return;
+    if (!comida || comida.anulada) return;
     if (motivo.trim().length < 3) {
       setErrores({ motivo: 'El motivo es obligatorio (mínimo 3 caracteres).' });
       return;
@@ -95,7 +100,8 @@ export function DetalleEditarComidaMedicoPage({
         cuerpo.franja_id = franjaEditada ? Number(franjaEditada) : undefined;
       }
       if (menuEditado !== null) {
-        cuerpo.menu_dieta_id = menuEditado ? Number(menuEditado) : undefined;
+        cuerpo.menu_dieta_id =
+          menuEditado === VALOR_MENU_CONVENIO || menuEditado === '' ? null : Number(menuEditado);
       }
       await mutEditar.mutateAsync(cuerpo);
       setFechaEditada(null);
@@ -233,7 +239,12 @@ export function DetalleEditarComidaMedicoPage({
                   clave: 'Menú',
                   valor: `${comida.menu_dieta_nombre ?? `Menú #${comida.menu_dieta_id}`} (${comida.menu_de_convenio ? 'Del convenio' : 'Digitado'})`,
                 },
-                { clave: 'Estado convenio', valor: etiquetaEstadoConvenio(comida.estado_convenio) },
+                {
+                  clave: 'Estado convenio',
+                  valor: comida.anulada
+                    ? 'Anulada'
+                    : etiquetaEstadoConvenio(comida.estado_convenio),
+                },
                 {
                   clave: 'Marcación biométrica',
                   valor:
@@ -251,77 +262,85 @@ export function DetalleEditarComidaMedicoPage({
           </Seccion>
 
           <Seccion titulo="Editar comida de médico">
-            <form className={estilos.formulario} onSubmit={alGuardar} noValidate>
-              {avisoError ? (
-                <Aviso
-                  tipo={avisoError.tipo}
-                  titulo={avisoError.titulo}
-                  detalle={avisoError.detalle}
-                />
-              ) : null}
+            {comida.anulada ? (
+              <Aviso
+                tipo="Atencion"
+                titulo="Registro anulado"
+                detalle="Esta comida de médico fue anulada mediante ajuste y no admite edición."
+              />
+            ) : (
+              <form className={estilos.formulario} onSubmit={alGuardar} noValidate>
+                {avisoError ? (
+                  <Aviso
+                    tipo={avisoError.tipo}
+                    titulo={avisoError.titulo}
+                    detalle={avisoError.detalle}
+                  />
+                ) : null}
 
-              <div className={estilos.rejilla}>
-                <CampoTexto
-                  ref={refFecha}
-                  etiqueta="Fecha"
-                  tipo="date"
-                  valor={fecha}
-                  mensajeError={errores.fecha}
-                  alCambiar={(v) => {
-                    setFechaEditada(v);
-                    setHayCambios(true);
-                  }}
-                />
-                <Selector
-                  ref={refFranja}
-                  etiqueta="Franja"
-                  valor={franjaId}
-                  mensajeError={errores.franja_id}
-                  opciones={opcionesFranjas}
-                  alCambiar={(v) => {
-                    setFranjaEditada(v);
-                    setMenuEditado('');
-                    setHayCambios(true);
-                  }}
-                />
-                <Selector
-                  ref={refMenu}
-                  etiqueta="Menú"
-                  valor={menuDietaId}
-                  mensajeError={errores.menu_dieta_id}
-                  opciones={opcionesMenus}
-                  alCambiar={(v) => {
-                    setMenuEditado(v);
-                    setHayCambios(true);
-                  }}
-                />
-                <CampoTexto
-                  ref={refMotivo}
-                  etiqueta="Motivo del cambio"
-                  placeholder="Ej.: Corrección según soporte físico"
-                  valor={motivo}
-                  mensajeError={errores.motivo}
-                  alCambiar={(v) => {
-                    setMotivo(v);
-                    setHayCambios(true);
-                  }}
-                />
-              </div>
+                <div className={estilos.rejilla}>
+                  <CampoTexto
+                    ref={refFecha}
+                    etiqueta="Fecha"
+                    tipo="date"
+                    valor={fecha}
+                    mensajeError={errores.fecha}
+                    alCambiar={(v) => {
+                      setFechaEditada(v);
+                      setHayCambios(true);
+                    }}
+                  />
+                  <Selector
+                    ref={refFranja}
+                    etiqueta="Franja"
+                    valor={franjaId}
+                    mensajeError={errores.franja_id}
+                    opciones={opcionesFranjas}
+                    alCambiar={(v) => {
+                      setFranjaEditada(v);
+                      setMenuEditado('');
+                      setHayCambios(true);
+                    }}
+                  />
+                  <Selector
+                    ref={refMenu}
+                    etiqueta="Menú"
+                    valor={menuDietaId}
+                    mensajeError={errores.menu_dieta_id}
+                    opciones={opcionesMenus}
+                    alCambiar={(v) => {
+                      setMenuEditado(v);
+                      setHayCambios(true);
+                    }}
+                  />
+                  <CampoTexto
+                    ref={refMotivo}
+                    etiqueta="Motivo del cambio"
+                    placeholder="Ej.: Corrección según soporte físico"
+                    valor={motivo}
+                    mensajeError={errores.motivo}
+                    alCambiar={(v) => {
+                      setMotivo(v);
+                      setHayCambios(true);
+                    }}
+                  />
+                </div>
 
-              <div className={estilos.pieFormulario}>
-                <Boton
-                  tipo="Secundario"
-                  texto="Volver"
-                  alHacerClic={() => navegar('/hoteleria/medicos/comidas')}
-                />
-                <Boton
-                  tipo="Primario"
-                  texto={mutEditar.isPending ? 'Guardando…' : 'Guardar cambios'}
-                  type="submit"
-                  deshabilitado={mutEditar.isPending}
-                />
-              </div>
-            </form>
+                <div className={estilos.pieFormulario}>
+                  <Boton
+                    tipo="Secundario"
+                    texto="Volver"
+                    alHacerClic={() => navegar('/hoteleria/medicos/comidas')}
+                  />
+                  <Boton
+                    tipo="Primario"
+                    texto={mutEditar.isPending ? 'Guardando…' : 'Guardar cambios'}
+                    type="submit"
+                    deshabilitado={mutEditar.isPending}
+                  />
+                </div>
+              </form>
+            )}
           </Seccion>
 
           <Seccion titulo="Historial de cambios">
