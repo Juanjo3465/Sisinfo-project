@@ -661,6 +661,14 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
     return item
 
 
+def obtener_franja(db: Session, franja_id: int) -> Franja:
+    """Franja por id (público para P3: validar equivalencias). 404 si no existe."""
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    return franja
+
+
 def _validar_franjas_del_contrato(
     db: Session,
     contrato_id: int,

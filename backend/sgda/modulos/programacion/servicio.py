@@ -133,9 +133,35 @@ def listar_equivalencias(
     }
 
 
+def _validar_destino_en_catalogo(
+    db: Session, tipo: str, menu_dieta_id: int | None, franja_id: int | None
+) -> None:
+    if tipo in ("dieta", "adicional") and menu_dieta_id is not None:
+        try:
+            item = parametros.obtener_item(db, menu_dieta_id, vigente_en=parametros.fecha_hoy())
+        except NoEncontrado as error:
+            raise DatosInvalidos(
+                {"menu_dieta_id": "El ítem elegido no existe o no está vigente."}
+            ) from error
+        if item.categoria != tipo:
+            raise DatosInvalidos(
+                {"menu_dieta_id": f"El ítem elegido debe ser de categoría «{tipo}»."}
+            )
+    if tipo == "franja" and franja_id is not None:
+        try:
+            franja = parametros.obtener_franja(db, franja_id)
+        except NoEncontrado as error:
+            raise DatosInvalidos({"franja_id": "La franja elegida no existe."}) from error
+        if not franja.activa or franja.aplica_a not in ("pacientes", "ambos"):
+            raise DatosInvalidos(
+                {"franja_id": "La franja elegida debe estar activa y aplicar a pacientes."}
+            )
+
+
 def crear_equivalencia(db: Session, usuario: UsuarioActual, entrada: EquivalenciaNueva) -> dict:
     exigir_permiso(usuario, PERMISO_EDITAR_EQUIVALENCIAS)
     dominio.validar_destino_equivalencia(entrada.tipo, entrada.menu_dieta_id, entrada.franja_id)
+    _validar_destino_en_catalogo(db, entrada.tipo, entrada.menu_dieta_id, entrada.franja_id)
     normalizado = _normalizar_o_400(entrada.texto)
 
     existente = repositorio.buscar_equivalencia(db, entrada.tipo, normalizado)
@@ -185,6 +211,7 @@ def editar_equivalencia(
     )
     nueva_franja = entrada.franja_id if entrada.franja_id is not None else equivalencia.franja_id
     dominio.validar_destino_equivalencia(equivalencia.tipo, nuevo_menu, nueva_franja)
+    _validar_destino_en_catalogo(db, equivalencia.tipo, nuevo_menu, nueva_franja)
 
     antes = _campos_auditables(equivalencia)
     equivalencia.menu_dieta_id = nuevo_menu
@@ -212,9 +239,30 @@ def editar_equivalencia(
 def guardar_equivalencia_desde_carga(
     db: Session, texto: str, menu_dieta_id: int, usuario_id: int
 ) -> int:
+    _validar_destino_en_catalogo(db, "dieta", menu_dieta_id, None)
     normalizado = _normalizar_o_400(texto)
     existente = repositorio.buscar_equivalencia(db, "dieta", normalizado)
     if existente is not None:
+        if not existente.activa or existente.menu_dieta_id != menu_dieta_id:
+            bloqueada = repositorio.bloquear_equivalencia(db, existente.id)
+            if bloqueada is not None and (
+                not bloqueada.activa or bloqueada.menu_dieta_id != menu_dieta_id
+            ):
+                antes = _campos_auditables(bloqueada)
+                bloqueada.activa = True
+                bloqueada.menu_dieta_id = menu_dieta_id
+                despues = _campos_auditables(bloqueada)
+                repositorio.guardar_equivalencia(db, bloqueada)
+                cambio_antes, cambio_despues = auditoria.diferencias(antes, despues)
+                auditoria.registrar(
+                    db,
+                    SimpleNamespace(id=usuario_id),
+                    Acciones.MODIFICAR,
+                    tabla=_TABLA_EQUIVALENCIA,
+                    registro_id=bloqueada.id,
+                    antes=cambio_antes,
+                    despues={**cambio_despues, "origen": "correccion_de_carga"},
+                )
         return existente.id
     equivalencia = repositorio.guardar_equivalencia(
         db,
@@ -297,6 +345,7 @@ def listar_criterios(db: Session) -> RespuestaCriterios:
 
 def crear_criterio(db: Session, usuario: UsuarioActual, entrada: CriterioNuevo) -> dict:
     exigir_permiso(usuario, PERMISO_CONFIGURAR_PRIORIDAD)
+    repositorio.bloquear_criterios(db)
     criterio = CriterioPrioridad(
         codigo=dominio.codigo_para_criterio(entrada.nombre, repositorio.codigos_de_criterios(db)),
         nombre=entrada.nombre,

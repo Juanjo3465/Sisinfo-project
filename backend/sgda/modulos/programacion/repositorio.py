@@ -47,16 +47,16 @@ def criterios_por_id(db: Session) -> dict[int, CriterioPrioridad]:
 
 
 def consulta_equivalencias(
-    tipo: str | None, activa: bool | None, prefijo: str | None
+    tipo: str | None, activa: bool | None, texto: str | None
 ) -> Select[tuple[EquivalenciaTexto]]:
     consulta = select(EquivalenciaTexto)
     if tipo is not None:
         consulta = consulta.where(EquivalenciaTexto.tipo == tipo)
     if activa is not None:
         consulta = consulta.where(EquivalenciaTexto.activa == activa)
-    if prefijo:
+    if texto:
         consulta = consulta.where(
-            EquivalenciaTexto.texto_normalizado.startswith(prefijo, autoescape=True)
+            EquivalenciaTexto.texto_normalizado.contains(texto, autoescape=True)
         )
     return consulta.order_by(EquivalenciaTexto.creada_en.desc(), EquivalenciaTexto.id.desc())
 

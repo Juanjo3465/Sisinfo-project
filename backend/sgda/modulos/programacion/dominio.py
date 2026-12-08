@@ -77,11 +77,13 @@ def criterio_para_seccion_nueva(nombre: str, criterios: list) -> int | None:
 
 
 def _aplica_por_edad(criterio, edad: int | None) -> bool:
-    if edad is None:
+    if edad is None or (criterio.edad_desde is None and criterio.edad_menor_que is None):
         return False
-    if criterio.edad_menor_que is not None and edad < criterio.edad_menor_que:
-        return True
-    return criterio.edad_desde is not None and edad >= criterio.edad_desde
+    if criterio.edad_desde is not None and edad < criterio.edad_desde:
+        return False
+    if criterio.edad_menor_que is not None and edad >= criterio.edad_menor_que:
+        return False
+    return True
 
 
 def criterio_aplicable(

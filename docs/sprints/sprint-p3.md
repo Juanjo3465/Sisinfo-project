@@ -26,6 +26,7 @@ Construir el módulo `programacion`: lectores de censo y de listas de Dinámica 
 - **CLI de semillas:** se registró el grupo `programacion` (`depende_de=("parametros",)`) en `sgda/semillas/__init__.py` (`_TODOS` y la importación) y en las `choices` de `sgda/semillas/__main__.py`, igual que P2 (autorizado). Corre con `python -m sgda.semillas --grupo programacion` o `--grupo todo`. **Implementado**.
 - **TP-04:** se actualizó su estado en `docs/tareas-pendientes.md` con la tarea `marcar_versiones_definitivas` de P3. **Implementado**.
 - **Extensiones para P4 y P5:** `registrarAccionDieta(Componente)` (exportado en `features/programacion`) monta botones de otros paquetes en Detalle de la dieta; cada componente recibe `dieta` y `rolBase`. **Implementado**.
+- **Endurecimiento T0 y T1:** validación vía `parametros.servicio` de vigencia/categoría (`menu_dieta_id`) y franja activa de pacientes (`franja_id`) en equivalencias; reactivación/actualización con `FOR UPDATE` y auditoría en `guardar_equivalencia_desde_carga`; bloqueo `bloquear_criterios` al crear criterios; evaluación `AND` en `_aplica_por_edad` con ambos límites; búsqueda `contains` en `consulta_equivalencias`; y ajuste de rango `T1–T6` y reglas de T1 en la guía de P3. **Implementado**.
 
 ## Entregables por tarea
 
