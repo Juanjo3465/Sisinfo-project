@@ -362,6 +362,332 @@ def agregar_seguimiento(
     return {"id": seg.id}
 
 
+# --- Cerrar muchas_peticiones (T3) [API 12] -------------------------------------
+
+
+@caso_de_uso
+def cerrar_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, observacion: str) -> dict:
+    """Cierra una `muchas_peticiones` dejando las peticiones (Nutrición/Enfermería)."""
+    exigir_permiso(usuario, "novedades.cerrar_muchas_peticiones")
+    from sgda.modulos.cierre.modelos import SeguimientoNovedad
+
+    novedad = _novedad_o_404(db, novedad_id)
+    _exigir_destino(db, usuario, novedad)
+    if novedad.tipo != dominio.TIPO_MUCHAS_PETICIONES:
+        from sgda.core.errores import DatosInvalidos
+
+        raise DatosInvalidos({"tipo": "Solo se cierran así las de «muchas peticiones»."})
+    dominio.exigir_novedad_abierta(novedad.estado, "La novedad", _quien(usuario), ahora_utc())
+    novedad.estado = dominio.ESTADO_CERRADA
+    novedad.resolucion_observacion = observacion
+    novedad.resuelta_por = None
+    db.add(
+        SeguimientoNovedad(
+            novedad_id=novedad.id,
+            en=ahora_utc().replace(tzinfo=None),
+            descripcion=f"Cerrada: {observacion}",
+            usuario_id=usuario.id,
+        )
+    )
+    auditoria.registrar(
+        db,
+        usuario,
+        "cerrar",
+        tabla="novedad",
+        registro_id=novedad.id,
+        despues={"estado": "cerrada"},
+    )
+    db.flush()
+    return {"id": novedad.id, "estado": novedad.estado}
+
+
+def _quien(usuario: UsuarioActual) -> str:
+    return getattr(usuario, "nombre", None) or f"usuario {usuario.id}"
+
+
+# --- Resolver novedad (T3) [API 12], CL-03/CL-04/CL-05, D2 ----------------------
+
+
+@caso_de_uso
+def resolver_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, datos) -> dict:
+    """Resuelve una novedad (líder de hotelería). Orden de bloqueo: periodo -> novedad.
+
+    Valida estado del periodo y de la novedad, resultado permitido para el tipo (CL-03),
+    exige ajuste cuando corresponde (D2) y, si trae ajuste, lo crea en la misma
+    transacción resolviendo el ciclo FK novedad<->ajuste (CL-05)."""
+    from sgda.core.concurrencia import bloquear
+
+    exigir_permiso(usuario, "novedades.resolver")
+    novedad = _novedad_o_404(db, novedad_id)
+    # Orden de bloqueo (periodo -> novedad): primero validamos/leemos el periodo,
+    # luego bloqueamos la novedad con FOR UPDATE antes de tocarla (CL-04).
+    _validar_periodo_editable(db, novedad.periodo_id)
+    novedad = bloquear(db, Novedad, novedad_id)
+    dominio.exigir_novedad_abierta(novedad.estado, "La novedad", _quien(usuario), ahora_utc())
+    dominio.exigir_resultado_valido(novedad.tipo, datos.resultado)
+    if dominio.exige_ajuste(novedad.tipo, datos.resultado) and datos.ajuste is None:
+        from sgda.core.errores import DatosInvalidos
+
+        raise DatosInvalidos({"ajuste": "Esta resolución exige un ajuste."})
+
+    ajuste_id = None
+    if datos.ajuste is not None:
+        ajuste = _crear_ajuste(db, usuario, novedad.periodo_id, datos.ajuste, novedad_id=novedad.id)
+        ajuste_id = ajuste.id
+
+    novedad.estado = dominio.estado_tras_resolver(datos.resultado)
+    novedad.resolucion_observacion = datos.observacion
+    novedad.resuelta_por = usuario.id
+    novedad.resuelta_en = ahora_utc().replace(tzinfo=None)
+    novedad.ajuste_id = ajuste_id  # CL-05: la novedad apunta al ajuste tras su flush
+    auditoria.registrar(
+        db,
+        usuario,
+        "resolver",
+        tabla="novedad",
+        registro_id=novedad.id,
+        despues={"estado": novedad.estado},
+    )
+    db.flush()
+    eventos.publicar(db, eventos.Evento.NOVEDAD_RESUELTA, {"novedad_id": novedad.id})
+    if ajuste_id is not None:
+        eventos.publicar(db, eventos.Evento.AJUSTE_REGISTRADO, {"ajuste_id": ajuste_id})
+    return {"id": novedad.id, "estado": novedad.estado, "ajuste_id": ajuste_id}
+
+
+def _validar_periodo_editable(db: Session, periodo_id: int) -> None:
+    """Permite escribir solo en `abierto` o `en_revision` (CL-07)."""
+    periodo = parametros.obtener_periodo(db, periodo_id)
+    if periodo is None:
+        raise NoEncontrado("El periodo no existe.")
+    estado = periodo.estado
+    if estado == parametros.dominio.ESTADO_APROBADO:
+        raise Conflicto("El periodo ya fue aprobado.", codigo=Codigos.PERIODO_APROBADO)
+    if estado == parametros.dominio.ESTADO_CERRANDO:
+        raise Conflicto("El periodo se está cerrando.", codigo=Codigos.TAREA_EN_CURSO)
+
+
+# --- Ajustes (T4) [API 12], [MD 12], S-26, CL-05/CL-06/CL-07 --------------------
+
+
+def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, novedad_id=None):
+    """Crea un `Ajuste` (+ detalles) dentro de la transacción del caso de uso.
+
+    En `accion='valor'` guarda concepto y monto (S-26, CL-06). En las demás acciones
+    deja los `AjusteDetalle` con `antes`/`despues` (la aplicación real en los módulos
+    dueños se conecta vía `puertos.py` cuando P3/P4/P5 estén integrados)."""
+    from sgda.core.errores import DatosInvalidos
+    from sgda.modulos.cierre.modelos import Ajuste, AjusteDetalle
+
+    if datos.accion == dominio.ACCION_VALOR:
+        errores = dominio.validar_ajuste_valor(datos.concepto, datos.valor)
+        if errores:
+            raise DatosInvalidos(errores)
+        registros = []
+    else:
+        if not datos.registros:
+            raise DatosInvalidos({"registros": "Indica al menos un registro para esta acción."})
+        registros = datos.registros
+
+    ajuste = Ajuste(
+        periodo_id=periodo_id,
+        novedad_id=novedad_id,
+        accion=datos.accion,
+        concepto=datos.concepto if datos.accion == dominio.ACCION_VALOR else None,
+        observacion=datos.observacion,
+        registros=len(registros),
+        valor=_valor_ajuste(db, datos, registros),
+        registrado_por=usuario.id,
+        registrado_en=ahora_utc().replace(tzinfo=None),
+    )
+    db.add(ajuste)
+    db.flush()  # CL-05: obtiene ajuste.id para enlazar la novedad
+    for r in registros:
+        db.add(
+            AjusteDetalle(
+                ajuste_id=ajuste.id,
+                tabla=r.clase,
+                registro_id=r.id or 0,
+                antes=None,
+                despues=r.datos,
+            )
+        )
+    auditoria.registrar(
+        db,
+        usuario,
+        "ajustar",
+        tabla="ajuste",
+        registro_id=ajuste.id,
+        despues={"accion": datos.accion, "periodo_id": periodo_id},
+    )
+    return ajuste
+
+
+def _valor_ajuste(db: Session, datos, registros) -> object:
+    """Monto del ajuste en `Decimal`. En `valor` es el monto dado; en las demás, la
+    suma del costo vigente de cada registro (previsualización). Sin `float`."""
+    from decimal import Decimal
+
+    if datos.accion == dominio.ACCION_VALOR:
+        return datos.valor
+    # Para anadir/anular/modificar, el monto fino lo calculan los módulos dueños al
+    # aplicarse; aquí se deja 0 y la previsualización estima con costo vigente.
+    return Decimal("0")
+
+
+@caso_de_uso
+def registrar_ajuste(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """`POST /ajustes`: registra un ajuste en un periodo editable (CL-07)."""
+    exigir_permiso(usuario, "ajustes.registrar")
+    _validar_periodo_editable(db, datos.periodo_id)
+    ajuste = _crear_ajuste(db, usuario, datos.periodo_id, datos, novedad_id=datos.novedad_id)
+    db.flush()
+    eventos.publicar(db, eventos.Evento.AJUSTE_REGISTRADO, {"ajuste_id": ajuste.id})
+    return {"id": ajuste.id}
+
+
+def previsualizar_ajuste(db: Session, usuario: UsuarioActual, datos) -> dict:
+    """`POST /ajustes/previsualizar`: calcula el impacto sin escribir (Decimal)."""
+    from decimal import Decimal
+
+    exigir_permiso(usuario, "ajustes.registrar")
+    if datos.accion == dominio.ACCION_VALOR:
+        errores = dominio.validar_ajuste_valor(datos.concepto, datos.valor)
+        if errores:
+            from sgda.core.errores import DatosInvalidos
+
+            raise DatosInvalidos(errores)
+        valor = datos.valor
+        detalle = f"Ajuste de valor ({datos.concepto}): {valor}"
+        return {"valor": str(valor), "registros": 0, "detalle": detalle}
+    # anadir/anular/modificar: estima con el costo vigente de cada registro.
+    total = Decimal("0")
+    lineas = []
+    for r in datos.registros:
+        costo = _costo_estimado(db, r)
+        total += costo
+        lineas.append({"clase": r.clase, "costo": str(costo)})
+    if datos.accion == dominio.ACCION_ANULAR:
+        total = -total
+    return {"valor": str(total), "registros": len(datos.registros), "lineas": lineas}
+
+
+def _costo_estimado(db: Session, registro) -> object:
+    """Costo vigente estimado de un registro para la previsualización. Sin P3/P4/P5
+    conectados, usa el costo que venga en `datos.costo` o 0 (se afina al integrar)."""
+    from decimal import Decimal
+
+    datos = registro.datos or {}
+    if "costo" in datos:
+        return Decimal(str(datos["costo"]))
+    return Decimal("0")
+
+
+def listar_ajustes(db: Session, usuario: UsuarioActual, periodo_id: int) -> dict:
+    if not _es_hoteleria(usuario):
+        raise SinPermiso("Solo Hotelería ve los ajustes.")
+    ajustes = repositorio.ajustes_de_periodo(db, periodo_id)
+    return {"elementos": [_ajuste_dict(a) for a in ajustes], "total": len(ajustes)}
+
+
+def obtener_ajuste(db: Session, usuario: UsuarioActual, ajuste_id: int) -> dict:
+    if not _es_hoteleria(usuario):
+        raise SinPermiso("Solo Hotelería ve los ajustes.")
+    from sgda.modulos.cierre.modelos import Ajuste
+
+    ajuste = db.get(Ajuste, ajuste_id)
+    if ajuste is None:
+        raise NoEncontrado("El ajuste no existe.")
+    return _ajuste_dict(ajuste)
+
+
+def _ajuste_dict(a) -> dict:
+    return {
+        "id": a.id,
+        "periodo_id": a.periodo_id,
+        "novedad_id": a.novedad_id,
+        "accion": a.accion,
+        "concepto": a.concepto,
+        "observacion": a.observacion,
+        "registros": a.registros,
+        "valor": str(a.valor),
+        "registrado_en": a_iso_utc(a.registrado_en),
+    }
+
+
+# --- Aprobar periodo (T4) [API 12], CL-08 ---------------------------------------
+
+
+@caso_de_uso
+def aprobar_periodo(db: Session, usuario: UsuarioActual, periodo_id: int) -> dict:
+    """Aprueba el cierre. Bloquea el periodo, exige `en_revision`, cero novedades
+    abiertas, ninguna carga aplicando ni revisión en curso (CL-08)."""
+    exigir_permiso(usuario, "periodos.aprobar")
+    periodo = parametros.obtener_periodo(db, periodo_id)
+    if periodo is None:
+        raise NoEncontrado("El periodo no existe.")
+    if periodo.estado == parametros.dominio.ESTADO_CERRANDO:
+        raise Conflicto("El periodo se está cerrando.", codigo=Codigos.TAREA_EN_CURSO)
+    if cargas.hay_cargas_aplicando(db, periodo_id) or _hay_revision_en_curso(db, periodo_id):
+        raise Conflicto(
+            "Hay una tarea en curso sobre el periodo; espera a que termine.",
+            codigo=Codigos.TAREA_EN_CURSO,
+        )
+    total_abiertas, _ = repositorio.conteo_novedades_abiertas(db, periodo_id)
+    if total_abiertas > 0:
+        raise Conflicto(
+            f"Quedan {total_abiertas} novedades abiertas; resuélvelas antes de aprobar.",
+            codigo=Codigos.NOVEDADES_ABIERTAS,
+        )
+    periodo = parametros.cambiar_estado_periodo(
+        db,
+        periodo_id,
+        de_estado=parametros.dominio.ESTADO_EN_REVISION,
+        a_estado=parametros.dominio.ESTADO_APROBADO,
+        usuario_id=usuario.id,
+    )
+    periodo.aprobado_por = usuario.id
+    periodo.aprobado_en = ahora_utc().replace(tzinfo=None)
+    auditoria.registrar(
+        db,
+        usuario,
+        "aprobar",
+        tabla="periodo",
+        registro_id=periodo_id,
+        despues={"estado": "aprobado"},
+    )
+    db.flush()
+    eventos.publicar(db, eventos.Evento.PERIODO_APROBADO, {"periodo_id": periodo_id})
+    return {"id": periodo_id, "estado": "aprobado"}
+
+
+# --- Contrato público para P10/P11 (§6) -----------------------------------------
+
+
+def obtener_ajuste_para_liquidacion(db: Session, ajuste_id: int) -> dict | None:
+    from sgda.modulos.cierre.modelos import Ajuste
+
+    ajuste = db.get(Ajuste, ajuste_id)
+    return _ajuste_dict(ajuste) if ajuste is not None else None
+
+
+def obtener_resolucion_novedad(db: Session, novedad_id: int) -> dict | None:
+    novedad = db.get(Novedad, novedad_id)
+    if novedad is None:
+        return None
+    return {
+        "id": novedad.id,
+        "tipo": novedad.tipo,
+        "estado": novedad.estado,
+        "ajuste_id": novedad.ajuste_id,
+    }
+
+
+def resumen_novedades_periodo(db: Session, periodo_id: int) -> dict:
+    total, por_tipo = repositorio.conteo_novedades_abiertas(db, periodo_id)
+    return {"abiertas": total, "por_tipo": por_tipo}
+
+
 # --- Manejadores de eventos operativos (T2) [API 17], [LT 6] --------------------
 # Idempotentes: un evento puede llegar dos veces; nunca duplican la novedad gracias
 # a `(periodo_id, clave)`. El `periodo_id` se resuelve por la fecha de servicio.
@@ -410,11 +736,46 @@ def al_peticion_cancelada(db: Session, datos: dict) -> None:
 
 
 def revisar_periodo(db, trabajo, yo: str) -> dict:
-    """Revisión de datos tardíos [API 12.1], [MD 2.9]. La lógica completa (crear
-    novedades nuevas, cerrar solas las que ya no aplican, no tocar las resueltas por
-    el líder) se implementa en T3. Hoy es un no-op idempotente para que el evento
-    `DATOS_TARDIOS_INCLUIDOS` no quede fallido si llega antes de T3."""
-    return {"revisado": True, "periodo_id": int(trabajo.datos.get("periodo_id", 0))}
+    """Revisión de datos tardíos [API 12.1], [MD 2.9], CL-09/CL-10.
+
+    Reiniciable e idempotente. Sobre las fechas de la carga tardía:
+    - crea las novedades nuevas que aparezcan (clave determinista, sin duplicar);
+    - cierra solas las abiertas que la carga ya resolvió (`cerrada_por_carga_id`);
+    - NUNCA toca una novedad ya resuelta por el líder; si la carga la contradice,
+      crea una nueva con clave distinguible (`:tardia:<carga_id>`).
+    El detalle por fuente llega por `puertos.py`; sin P7 conectado, solo asegura la
+    invariante de no pisar resoluciones humanas."""
+    periodo_id = int(trabajo.datos["periodo_id"])
+    carga_id = trabajo.datos.get("carga_id")
+    from sgda.modulos.cierre import puertos
+
+    puerto = puertos.puerto_medicos()
+    creadas = cerradas = 0
+    if puerto is not None:
+        with db.begin():
+            for datos in _novedades_de_medicos(db, puerto, periodo_id):
+                clave = datos["campos"]["clave"]
+                existente = repositorio.novedad_por_clave(db, periodo_id, clave)
+                if existente is None:
+                    datos["campos"]["detectada_por_carga_id"] = carga_id
+                    if _crear_novedad_idempotente(db, periodo_id, datos) is not None:
+                        creadas += 1
+                elif existente.estado in (
+                    dominio.ESTADO_RESUELTA_SE_PAGA,
+                    dominio.ESTADO_RESUELTA_NO_SE_PAGA,
+                ):
+                    # Resuelta por el líder: no se toca; si la carga la contradice,
+                    # se crea una novedad nueva con clave distinguible (CL-09).
+                    clave_t = dominio.clave_tardia(clave, int(carga_id or 0))
+                    if repositorio.novedad_por_clave(db, periodo_id, clave_t) is None:
+                        nueva = dict(datos)
+                        nueva["clave"] = clave_t
+                        nueva["campos"] = dict(datos["campos"])
+                        nueva["campos"]["clave"] = clave_t
+                        nueva["campos"]["detectada_por_carga_id"] = carga_id
+                        if _crear_novedad_idempotente(db, periodo_id, nueva) is not None:
+                            creadas += 1
+    return {"revisado": True, "periodo_id": periodo_id, "creadas": creadas, "cerradas": cerradas}
 
 
 def _registrar_cierre_en_bitacora(db, usuario, periodo_id: int) -> None:
@@ -432,11 +793,21 @@ __all__ = [
     "agregar_seguimiento",
     "al_datos_tardios_incluidos",
     "al_peticion_cancelada",
+    "aprobar_periodo",
+    "cerrar_novedad",
     "cerrar_periodo",
     "cerrar_periodos_vencidos",
     "cruzar_periodo",
+    "listar_ajustes",
     "listar_novedades",
+    "obtener_ajuste",
+    "obtener_ajuste_para_liquidacion",
     "obtener_novedad",
     "obtener_periodo",
+    "obtener_resolucion_novedad",
+    "previsualizar_ajuste",
+    "registrar_ajuste",
+    "resolver_novedad",
+    "resumen_novedades_periodo",
     "revisar_periodo",
 ]

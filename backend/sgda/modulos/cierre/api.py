@@ -13,8 +13,12 @@ from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.core.trabajos import respuesta_aceptada
 from sgda.modulos.cierre import servicio
 from sgda.modulos.cierre.esquemas import (
+    AjusteEntrada,
+    AjustePrevisualizarEntrada,
+    CerrarNovedadEntrada,
     CerrarPeriodoEntrada,
     FiltrosNovedades,
+    ResolverNovedadEntrada,
     SeguimientoEntrada,
 )
 
@@ -70,6 +74,75 @@ def agregar_seguimiento(
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> dict:
     return servicio.agregar_seguimiento(db, usuario, novedad_id, datos.descripcion)
+
+
+@router.post("/novedades/{novedad_id}/cerrar")
+@con_idempotencia
+def cerrar_novedad(
+    novedad_id: int,
+    datos: CerrarNovedadEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.cerrar_novedad(db, usuario, novedad_id, datos.observacion)
+
+
+@router.post("/novedades/{novedad_id}/resolver")
+@con_idempotencia
+def resolver_novedad(
+    novedad_id: int,
+    datos: ResolverNovedadEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.resolver_novedad(db, usuario, novedad_id, datos)
+
+
+@router.post("/ajustes/previsualizar")
+def previsualizar_ajuste(
+    datos: AjustePrevisualizarEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.previsualizar_ajuste(db, usuario, datos)
+
+
+@router.post("/ajustes", status_code=201)
+@con_idempotencia
+def registrar_ajuste(
+    datos: AjusteEntrada,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.registrar_ajuste(db, usuario, datos)
+
+
+@router.get("/periodos/{periodo_id}/ajustes")
+def listar_ajustes(
+    periodo_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.listar_ajustes(db, usuario, periodo_id)
+
+
+@router.get("/ajustes/{ajuste_id}")
+def obtener_ajuste(
+    ajuste_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.obtener_ajuste(db, usuario, ajuste_id)
+
+
+@router.post("/periodos/{periodo_id}/aprobar")
+@con_idempotencia
+def aprobar_periodo(
+    periodo_id: int,
+    usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
+    db: Annotated[Session, Depends(sesion_bd)],
+) -> dict:
+    return servicio.aprobar_periodo(db, usuario, periodo_id)
 
 
 __all__ = ["router"]

@@ -110,7 +110,7 @@ def corregir_catalogo(
 
 # --- Aplicación -----------------------------------------------------------------
 
-_TODOS = ("core", "acceso", "parametros", "convenios", "consumos_medicos")
+_TODOS = ("core", "acceso", "parametros", "convenios", "consumos_medicos", "cierre")
 
 
 def _ordenar(grupos: list[str]) -> list[str]:
@@ -157,6 +157,7 @@ def _registrar_en_bitacora(ctx: Contexto, grupos: list[str]) -> None:
 
 # Registro de los grupos de B1 (al importarse el paquete).
 from sgda.semillas import acceso as _acceso  # noqa: E402,F401
+from sgda.semillas import cierre as _cierre  # noqa: E402,F401
 
 # Grupos de contrato (P2), convenios/festivos (P6) y consumos médicos (P7).
 from sgda.semillas import consumos_medicos as _consumos_medicos  # noqa: E402,F401

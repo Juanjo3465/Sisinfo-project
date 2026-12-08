@@ -7,9 +7,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-from fastapi.testclient import TestClient
-
 from sgda.core import trabajos
 from sgda.modulos.cierre import puertos, servicio
 from sgda.modulos.cierre.repositorio import conteo_novedades_abiertas
@@ -132,9 +129,7 @@ def test_cruce_idempotente_no_duplica(app_cierre, monkeypatch):
         from sgda.modulos.parametros import servicio as parametros
 
         with fabrica() as db, db.begin():
-            parametros.cambiar_estado_periodo(
-                db, ids["periodo_abierto"], "abierto", "cerrando"
-            )
+            parametros.cambiar_estado_periodo(db, ids["periodo_abierto"], "abierto", "cerrando")
         trabajo = _TrabajoFalso(ids["periodo_abierto"])
         with fabrica() as db:
             r1 = servicio.cruzar_periodo(db, trabajo, "yo")
