@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   Boton,
   CampoTexto,
@@ -55,6 +55,8 @@ export function ConsultaComidasMedicos({
   tituloSeccion = 'Comidas registradas',
 }) {
   const navegar = useNavigate();
+  const [searchParams] = useSearchParams();
+  const qDesdeUrl = (searchParams.get('documento') ?? searchParams.get('q') ?? '').trim();
   const rangoFijo = desdeInicial !== undefined || hastaInicial !== undefined;
   const prefsIniciales = leerPreferencias();
   const filtrosGuardados = clavePreferencias
@@ -72,7 +74,7 @@ export function ConsultaComidasMedicos({
   const [origen, setOrigen] = useState(filtrosGuardados.origen ?? '');
   const [conMarcacion, setConMarcacion] = useState(filtrosGuardados.conMarcacion ?? '');
   const [liquidable, setLiquidable] = useState(filtrosGuardados.liquidable ?? '');
-  const [q, setQ] = useState(filtrosGuardados.q ?? '');
+  const [q, setQ] = useState(qDesdeUrl || (filtrosGuardados.q ?? ''));
   const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
@@ -84,8 +86,10 @@ export function ConsultaComidasMedicos({
       origen,
       conMarcacion,
       liquidable,
-      q,
     };
+    if (!qDesdeUrl) {
+      aGuardar.q = q;
+    }
     if (!rangoFijo) {
       aGuardar.desde = desde;
       aGuardar.hasta = hasta;
@@ -94,6 +98,7 @@ export function ConsultaComidasMedicos({
   }, [
     clavePreferencias,
     rangoFijo,
+    qDesdeUrl,
     desde,
     hasta,
     franjaId,

@@ -164,4 +164,64 @@ describe('P7 · Médicos en hotelería (consumos_medicos)', () => {
     expect(screen.getByText('Sin comida')).toBeInTheDocument();
     await auditarAxe(container);
   });
+
+  it('filtra ConsultaComidasMedicos con ?documento= desde la URL (enlace P6)', async () => {
+    let qEnviado = null;
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_P7)),
+      http.get('/api/v1/comidas-medicos', ({ request }) => {
+        qEnviado = new URL(request.url).searchParams.get('q');
+        return HttpResponse.json({
+          elementos: [],
+          total: 0,
+          pagina: 1,
+          tamano: 50,
+        });
+      }),
+      ...manejadoresConsumosMedicos
+    );
+
+    renderizarRuta('/hoteleria/medicos/comidas?documento=0010987654');
+    expect(await screen.findByDisplayValue('0010987654')).toBeInTheDocument();
+    expect(qEnviado).toBe('0010987654');
+  });
+
+  it('oculta edición y muestra aviso cuando comida.anulada es true', async () => {
+    servidor.use(
+      http.get('/api/v1/auth/me', () => HttpResponse.json(HOTELERIA_P7)),
+      http.get('/api/v1/comidas-medicos/501', () =>
+        HttpResponse.json({
+          id: 501,
+          medico_id: 1,
+          medico: { id: 1, documento: '0010987654', nombre_completo: 'CARLOS ALBERTO GÓMEZ' },
+          fecha: '2026-12-07',
+          franja_id: 2,
+          franja_nombre: 'Almuerzo',
+          menu_dieta_id: 101,
+          menu_dieta_nombre: 'Almuerzo Médico',
+          menu_de_convenio: true,
+          origen: 'sistema',
+          fila_carga_id: null,
+          convenio_id: null,
+          estado_convenio: 'sin_convenio',
+          marcacion_id: null,
+          con_marcacion: false,
+          marcacion: null,
+          anulada: true,
+          liquidable: false,
+          registrada_por: 1,
+          registrada_por_nombre: 'Luis Martínez',
+          registrada_en: '2026-12-07T17:00:00Z',
+          version: 2,
+          cambios: [],
+        })
+      ),
+      ...manejadoresConsumosMedicos
+    );
+
+    const { container } = renderizarRuta('/hoteleria/medicos/comidas/501');
+    expect(await screen.findByText('Registro anulado')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Guardar cambios' })).not.toBeInTheDocument();
+    await auditarAxe(container);
+  });
 });

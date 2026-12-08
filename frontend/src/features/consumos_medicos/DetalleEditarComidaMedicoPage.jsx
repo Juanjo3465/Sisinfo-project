@@ -99,9 +99,10 @@ export function DetalleEditarComidaMedicoPage({
       if (franjaEditada !== null) {
         cuerpo.franja_id = franjaEditada ? Number(franjaEditada) : undefined;
       }
-      if (menuEditado !== null) {
-        cuerpo.menu_dieta_id =
-          menuEditado === VALOR_MENU_CONVENIO || menuEditado === '' ? null : Number(menuEditado);
+      if (menuEditado === VALOR_MENU_CONVENIO) {
+        cuerpo.menu_dieta_id = null;
+      } else if (menuEditado !== null && menuEditado !== '') {
+        cuerpo.menu_dieta_id = Number(menuEditado);
       }
       await mutEditar.mutateAsync(cuerpo);
       setFechaEditada(null);
