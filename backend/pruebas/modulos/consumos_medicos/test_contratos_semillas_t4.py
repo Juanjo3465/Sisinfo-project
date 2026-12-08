@@ -119,11 +119,13 @@ def test_gancho_p6_convenios_refleja_uso_real_de_comidas_habiles(app_consumos_me
         assert cupo_alm["usadas"] == 1
 
 
-def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(app_consumos_medicos):
+def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(
+    app_consumos_medicos, sesion_de_p7
+):
     """Prueba el contrato completo expuesto a P8 (`crear_comida_contingencia`), P9
     (`comidas_del_periodo_para_cruce`, `listar_marcaciones_libres_medico_fecha`,
     `aplicar_ajuste_comida` con enlace 1-a-1 S-41) y P10 (`obtener_comida_para_liquidacion`)."""
-    _, ids, fabrica = app_consumos_medicos
+    app, ids, fabrica = app_consumos_medicos
     franjas = ids["franjas"]
     menus = ids["menus"]
     m1 = ids["medicos"]["m1"]
@@ -242,7 +244,7 @@ def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(app_consumos_
         )
         assert all(c["id"] != c_alm["id"] for c in cruce_post["comidas"])
 
-        # No admite modificación posterior ni ajustes si el periodo está en `cerrando`
+        # No admite modificación posterior ni edición vía PATCH /comidas-medicos/{id}
         with pytest.raises(Conflicto):
             consumos_servicio.aplicar_ajuste_comida(
                 db,
@@ -252,7 +254,26 @@ def test_contratos_publicos_p8_p9_p10_y_enlace_1a1_fuera_de_franja(app_consumos_
                 menu_dieta_id=menus["AM"],
                 motivo="Intento sobre anulada",
             )
+        # Reabrir periodo para verificar que `PATCH /comidas-medicos/{id}` rechaza anulada
+        periodo.estado = "abierto"
         db.commit()
+
+    with TestClient(app) as cliente:
+        headers = sesion_de_p7(cliente, ids["hoteleria"])
+        r_det = cliente.get(f"/api/v1/comidas-medicos/{c_alm['id']}", headers=headers)
+        assert r_det.status_code == 200
+        assert r_det.json()["anulada"] is True
+        r_edit = cliente.patch(
+            f"/api/v1/comidas-medicos/{c_alm['id']}",
+            json={
+                "version": r_det.json()["version"],
+                "motivo": "Intento editar anulada",
+                "menu_dieta_id": menus["AM"],
+            },
+            headers=headers,
+        )
+        assert r_edit.status_code == 409
+        assert r_edit.json()["error"]["codigo"] == "cambio_concurrente"
 
 
 def test_semillas_consumos_medicos_idempotentes(fabrica_sesion_pruebas, esquema_creable):

@@ -48,14 +48,18 @@ function claseEstadoConvenio(estado) {
 export function ConsultaComidasMedicos({
   desdeInicial,
   hastaInicial,
+  clavePreferencias = VISTA_PREF_ID,
   rutaDetalleBase = '/hoteleria/medicos/comidas',
   rutaMedicoBase = '/hoteleria/medicos',
   mostrarAccionNueva = true,
   tituloSeccion = 'Comidas registradas',
 }) {
   const navegar = useNavigate();
+  const rangoFijo = desdeInicial !== undefined || hastaInicial !== undefined;
   const prefsIniciales = leerPreferencias();
-  const filtrosGuardados = prefsIniciales.filtrosPorVista?.[VISTA_PREF_ID] ?? {};
+  const filtrosGuardados = clavePreferencias
+    ? (prefsIniciales.filtrosPorVista?.[clavePreferencias] ?? {})
+    : {};
   const tamanoPagina = prefsIniciales.tamanoPagina || 50;
 
   const [desde, setDesde] = useState(
@@ -72,9 +76,8 @@ export function ConsultaComidasMedicos({
   const [pagina, setPagina] = useState(1);
 
   useEffect(() => {
-    guardarFiltrosVista(VISTA_PREF_ID, {
-      desde,
-      hasta,
+    if (!clavePreferencias) return;
+    const aGuardar = {
       franjaId,
       estadoConvenio,
       menuDeConvenio,
@@ -82,8 +85,25 @@ export function ConsultaComidasMedicos({
       conMarcacion,
       liquidable,
       q,
-    });
-  }, [desde, hasta, franjaId, estadoConvenio, menuDeConvenio, origen, conMarcacion, liquidable, q]);
+    };
+    if (!rangoFijo) {
+      aGuardar.desde = desde;
+      aGuardar.hasta = hasta;
+    }
+    guardarFiltrosVista(clavePreferencias, aGuardar);
+  }, [
+    clavePreferencias,
+    rangoFijo,
+    desde,
+    hasta,
+    franjaId,
+    estadoConvenio,
+    menuDeConvenio,
+    origen,
+    conMarcacion,
+    liquidable,
+    q,
+  ]);
 
   const consultaFranjas = useFranjasMedicosDia(hasta || hoyBogotaIso());
   const opcionesFranjas = (consultaFranjas.data ?? []).map((f) => ({
@@ -154,11 +174,14 @@ export function ConsultaComidasMedicos({
     {
       clave: 'estado_convenio',
       titulo: 'Convenio',
-      render: (fila) => (
-        <span className={claseEstadoConvenio(fila.estado_convenio)}>
-          {etiquetaEstadoConvenio(fila.estado_convenio)}
-        </span>
-      ),
+      render: (fila) =>
+        fila.anulada ? (
+          <span className={estilos.estadoAlerta}>Anulada</span>
+        ) : (
+          <span className={claseEstadoConvenio(fila.estado_convenio)}>
+            {etiquetaEstadoConvenio(fila.estado_convenio)}
+          </span>
+        ),
     },
     {
       clave: 'marcacion',
