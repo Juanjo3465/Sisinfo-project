@@ -112,6 +112,23 @@ def test_un_criterio_inactivo_no_cuenta_y_pasa_al_siguiente():
     assert dominio.criterio_aplicable(8, 4, criterios) == (2, 4)
 
 
+@pytest.mark.parametrize(
+    ("edad", "desde", "menor", "esperado"),
+    [
+        (17, 18, 60, False),
+        (18, 18, 60, True),
+        (40, 18, 60, True),
+        (59, 18, 60, True),
+        (60, 18, 60, False),
+        (30, None, None, False),
+        (None, 18, 60, False),
+    ],
+)
+def test_aplica_por_edad_con_ambos_limites_y_sin_limites(edad, desde, menor, esperado):
+    criterio = _criterio(10, "edad", 1, menor=menor, desde=desde)
+    assert dominio._aplica_por_edad(criterio, edad) is esperado
+
+
 def test_el_nuevo_orden_cambia_quien_gana():
     criterios = [
         _criterio(1, "edad", 2, menor=18),

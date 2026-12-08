@@ -22,7 +22,7 @@ Esta guía está escrita para que **un agente de IA haga la mayor parte de la im
 
 - Revisa cada pull request con la lista de [LT 15] más los criterios de aceptación de la tarea.
 - Responde los puntos de la sección 3 antes de que el agente llegue a la tarea que los necesita.
-- P3 es dueño de `programacion` (nivel 3) y desbloquea directamente a **P4** (`peticiones`), **P5** (`envios`), **P8** (contingencia `pc01`) y **P9** (`cierre`). Prioriza las tareas de backend, lectores y semillas (T1–T7) para publicar pronto los servicios internos de la sección 6.
+- P3 es dueño de `programacion` (nivel 3) y desbloquea directamente a **P4** (`peticiones`), **P5** (`envios`), **P8** (contingencia `pc01`) y **P9** (`cierre`). Prioriza las tareas de backend, lectores y semillas (T1–T6) para publicar pronto los servicios internos de la sección 6.
 
 ### 0.3 Documentos fuente
 
@@ -145,8 +145,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Crear `repositorio.py`, `esquemas.py`, `servicio.py` y `api.py` con:
   - `GET /servicios` (todos los autenticados: áreas, servicios/pisos y secciones con su prioridad).
   - `GET /criterios-prioridad` (todos), `POST /criterios-prioridad`, `PATCH /criterios-prioridad/{id}` (no permite editar edades de criterios tipo `edad`), `POST /criterios-prioridad/orden` y `PATCH /secciones/{id}` (todos con `prioridad.configurar` — líder de Nutrición, `motivo`, `version` en PATCH, registro en `cambio_prioridad` y `bitacora`).
-  - `GET /equivalencias` (`nutricion`, filtros `tipo`, `activa`, `q`), `POST /equivalencias` y `PATCH /equivalencias/{id}` (`equivalencias.editar` — líder de Nutrición, `motivo`, `version`).
-  - Exponer `guardar_equivalencia_desde_carga(db, texto, menu_dieta_id, usuario_id)` para el gancho de B2 (`dieta_no_reconocida`).
+  - `GET /equivalencias` (`nutricion`, filtros `tipo`, `activa`, `q`), `POST /equivalencias` y `PATCH /equivalencias/{id}` (`equivalencias.editar` — líder de Nutrición, `motivo`, `version`), validando vía `parametros.servicio` que `menu_dieta_id` exista, esté vigente y tenga `categoria == tipo` (`dieta` o `adicional`), y que `franja_id` corresponda a una franja activa aplicable a pacientes (`aplica_a in ("pacientes", "ambos")`).
+  - Exponer `guardar_equivalencia_desde_carga(db, texto, menu_dieta_id, usuario_id)` para el gancho de B2 (`dieta_no_reconocida`): valida `menu_dieta_id` activo de categoría `dieta`, y si la equivalencia ya existe con `activa=False` o distinto `menu_dieta_id`, la bloquea con `FOR UPDATE`, la reactiva, actualiza `menu_dieta_id` y registra en bitácora.
 
 **Aceptación**
 - Pruebas unitarias de `dominio.py` (prioridad por edad vs sección, `asignada_a_mano`, S-10, S-34) y pruebas contra MySQL 8 (permisos líder vs general → 403, `version` → 409, `cambio_prioridad` registrado).

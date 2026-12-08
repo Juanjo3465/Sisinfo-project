@@ -88,10 +88,32 @@ def datos(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             disponible_desde=date(2026, 1, 1),
             motivo="semilla",
         )
+        blanda = MenuDieta(
+            contrato_id=contrato.id,
+            categoria="dieta",
+            nombre="Blanda",
+            disponible_desde=date(2026, 1, 1),
+            motivo="semilla",
+        )
+        vencida = MenuDieta(
+            contrato_id=contrato.id,
+            categoria="dieta",
+            nombre="Dieta vencida",
+            disponible_desde=date(2025, 1, 1),
+            disponible_hasta=date(2025, 12, 31),
+            motivo="semilla",
+        )
         yogur = MenuDieta(
             contrato_id=contrato.id,
             categoria="adicional",
             nombre="Yogur",
+            disponible_desde=date(2026, 1, 1),
+            motivo="semilla",
+        )
+        menu_medico = MenuDieta(
+            contrato_id=contrato.id,
+            categoria="menu_medico",
+            nombre="Almuerzo médico",
             disponible_desde=date(2026, 1, 1),
             motivo="semilla",
         )
@@ -103,14 +125,46 @@ def datos(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             aplica_a="ambos",
             activa=True,
         )
-        db.add_all([hipo, yogur, almuerzo])
+        franja_inactiva = Franja(
+            contrato_id=contrato.id,
+            tipo="normal",
+            nombre="Inactiva",
+            orden=9,
+            aplica_a="pacientes",
+            activa=False,
+        )
+        franja_medicos = Franja(
+            contrato_id=contrato.id,
+            tipo="normal",
+            nombre="Cena médicos",
+            orden=10,
+            aplica_a="medicos",
+            activa=True,
+        )
+        db.add_all(
+            [
+                hipo,
+                blanda,
+                vencida,
+                yogur,
+                menu_medico,
+                almuerzo,
+                franja_inactiva,
+                franja_medicos,
+            ]
+        )
         db.commit()
         return {
             "lider": usuarios[0].id,
             "nutri": usuarios[1].id,
             "hipo": hipo.id,
+            "blanda": blanda.id,
+            "vencida": vencida.id,
             "yogur": yogur.id,
+            "menu_medico": menu_medico.id,
             "almuerzo": almuerzo.id,
+            "franja_inactiva": franja_inactiva.id,
+            "franja_medicos": franja_medicos.id,
         }
 
 
@@ -236,6 +290,27 @@ def test_item_que_no_existe_es_400(lider, datos):
     assert "menu_dieta_id" in r.json()["error"]["campos"]
 
 
+@pytest.mark.parametrize(
+    ("tipo", "texto", "clave_destino", "campo"),
+    [
+        ("dieta", "DIETA A YOGUR", "yogur", "menu_dieta_id"),
+        ("dieta", "DIETA A MEDICO", "menu_medico", "menu_dieta_id"),
+        ("dieta", "DIETA VENCIDA", "vencida", "menu_dieta_id"),
+        ("adicional", "ADICIONAL A DIETA", "hipo", "menu_dieta_id"),
+        ("adicional", "ADICIONAL A MEDICO", "menu_medico", "menu_dieta_id"),
+        ("franja", "FRANJA INACTIVA", "franja_inactiva", "franja_id"),
+        ("franja", "FRANJA MEDICOS", "franja_medicos", "franja_id"),
+    ],
+)
+def test_rechaza_categoria_cruzada_o_destino_inactivo(
+    lider, datos, tipo, texto, clave_destino, campo
+):
+    cuerpo = {"tipo": tipo, "texto": texto, campo: datos[clave_destino]}
+    r = _crear(lider, cuerpo, f"cruz-{tipo}-{clave_destino}")
+    assert r.status_code == 400, r.text
+    assert campo in r.json()["error"]["campos"]
+
+
 def test_sin_idempotency_key_es_400(lider, datos):
     r = lider.post("/equivalencias", json={"tipo": "derivacion", "texto": "COCIDO"})
     assert r.status_code == 400
@@ -274,7 +349,8 @@ def test_listar_filtra_busca_y_ordena(lider, nutri, datos):
         e["texto"] for e in nutri.get("/equivalencias?tipo=derivacion").json()["elementos"]
     ] == ["Todo cocido"]
     assert nutri.get("/equivalencias?q=hipoglu").json()["total"] == 1
-    assert nutri.get("/equivalencias?q=cocido").json()["total"] == 0
+    assert nutri.get("/equivalencias?q=cocido").json()["total"] == 1
+    assert nutri.get("/equivalencias?q=griego").json()["total"] == 1
     assert nutri.get("/equivalencias?tamano=2").json()["elementos"].__len__() == 2
 
 
@@ -326,10 +402,17 @@ def test_lider_cambia_el_item(lider, datos):
     creada = _hipo(lider, datos)
     r = lider.patch(
         f"/equivalencias/{creada['id']}",
-        json={"menu_dieta_id": datos["yogur"], "motivo": "Corrección", "version": 1},
+        json={"menu_dieta_id": datos["blanda"], "motivo": "Corrección", "version": 1},
     )
     assert r.status_code == 200
-    assert r.json()["menu_dieta_id"] == datos["yogur"]
+    assert r.json()["menu_dieta_id"] == datos["blanda"]
+
+    r_cruzada = lider.patch(
+        f"/equivalencias/{creada['id']}",
+        json={"menu_dieta_id": datos["yogur"], "motivo": "Cruzada", "version": 2},
+    )
+    assert r_cruzada.status_code == 400
+    assert "menu_dieta_id" in r_cruzada.json()["error"]["campos"]
 
 
 def test_version_vieja_es_409(lider, datos):
@@ -382,8 +465,16 @@ def test_nutricionista_no_lider_no_puede_editar(lider, nutri, datos):
     assert r.status_code == 403
 
 
-def test_guardar_desde_carga_aprende_el_texto_una_sola_vez(datos, fabrica_sesion_pruebas):
+def test_guardar_desde_carga_aprende_reactiva_y_actualiza_menu(
+    lider, datos, fabrica_sesion_pruebas
+):
     import sgda.modulos.auditoria.manejadores  # noqa: F401
+    from sgda.core.errores import DatosInvalidos
+
+    with fabrica_sesion_pruebas() as db, pytest.raises(DatosInvalidos):
+        servicio_programacion.guardar_equivalencia_desde_carga(
+            db, "Yogur no es dieta", datos["yogur"], datos["nutri"]
+        )
 
     with fabrica_sesion_pruebas() as db, db.begin():
         primera = servicio_programacion.guardar_equivalencia_desde_carga(
@@ -391,13 +482,37 @@ def test_guardar_desde_carga_aprende_el_texto_una_sola_vez(datos, fabrica_sesion
         )
     with fabrica_sesion_pruebas() as db, db.begin():
         segunda = servicio_programacion.guardar_equivalencia_desde_carga(
-            db, "HIPO GLUCIDA ESPECIAL", datos["yogur"], datos["nutri"]
+            db, "HIPO GLUCIDA ESPECIAL", datos["hipo"], datos["nutri"]
         )
     assert primera == segunda
+
+    lider.patch(
+        f"/equivalencias/{primera}",
+        json={"activa": False, "motivo": "Desactivar para prueba", "version": 1},
+    )
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        reactivada = servicio_programacion.guardar_equivalencia_desde_carga(
+            db, "HIPO GLUCIDA ESPECIAL", datos["blanda"], datos["nutri"]
+        )
+    assert reactivada == primera
+
     with fabrica_sesion_pruebas() as db:
         fila = db.get(EquivalenciaTexto, primera)
         assert fila.tipo == "dieta"
         assert fila.texto_normalizado == "HIPO GLUCIDA ESPECIAL"
-        assert fila.menu_dieta_id == datos["hipo"]
-        bitacora = db.scalar(select(Bitacora).where(Bitacora.registro_id == primera))
-        assert bitacora.despues["origen"] == "correccion_de_carga"
+        assert fila.activa is True
+        assert fila.menu_dieta_id == datos["blanda"]
+        bitacoras = list(
+            db.scalars(
+                select(Bitacora).where(Bitacora.registro_id == primera).order_by(Bitacora.id)
+            )
+        )
+        assert bitacoras[0].despues["origen"] == "correccion_de_carga"
+        assert bitacoras[-1].accion == "modificar"
+        assert bitacoras[-1].antes == {"activa": False, "menu_dieta_id": datos["hipo"]}
+        assert bitacoras[-1].despues == {
+            "activa": True,
+            "menu_dieta_id": datos["blanda"],
+            "origen": "correccion_de_carga",
+        }
