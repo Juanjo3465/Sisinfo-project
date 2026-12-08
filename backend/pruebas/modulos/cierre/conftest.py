@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date
 from decimal import Decimal
 
 import pytest
@@ -11,12 +11,12 @@ from fastapi.testclient import TestClient
 
 from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
+from sgda.core.modelos import ParametroSistema
 from sgda.core.seguridad import hash_contrasena
 from sgda.core.tiempo import ahora_utc
-from sgda.core.modelos import ParametroSistema
 from sgda.modulos.acceso.modelos import Permiso, Rol, RolPermiso, Usuario
 from sgda.modulos.cierre.api import router
-from sgda.modulos.parametros.modelos import Contrato, Periodo
+from sgda.modulos.parametros.modelos import Contrato, Franja, Periodo
 
 # (código permiso, reservado al líder)
 _PERMISOS = (
@@ -138,6 +138,18 @@ def app_cierre(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
         db.add(contrato)
         db.flush()
 
+        franja = Franja(
+            contrato_id=contrato.id,
+            nombre="Almuerzo",
+            tipo="normal",
+            aplica_a="pacientes",
+            orden=1,
+            activa=True,
+            version=1,
+        )
+        db.add(franja)
+        db.flush()
+
         p_abierto = Periodo(
             contrato_id=contrato.id,
             nombre="Noviembre 2026",
@@ -164,6 +176,7 @@ def app_cierre(fabrica_sesion_pruebas, esquema_creable, monkeypatch):
             "contrato_id": contrato.id,
             "periodo_abierto": p_abierto.id,
             "periodo_revision": p_revision.id,
+            "franja_id": franja.id,
         }
         db.commit()
 
