@@ -46,7 +46,8 @@ function FormularioNueva({ catalogo, franjas, alGuardar, alCerrar, ocupado }) {
   const [tipo, setTipo] = useState('dieta');
   const [texto, setTexto] = useState('');
   const [destino, setDestino] = useState('');
-  const valido = texto.trim().length > 0 && destino;
+  const esDerivacion = tipo === 'derivacion';
+  const valido = texto.trim().length > 0 && (esDerivacion || Boolean(destino));
   return (
     <Seccion titulo="Nueva equivalencia">
       <div className={estilos.filtros}>
@@ -70,14 +71,16 @@ function FormularioNueva({ catalogo, franjas, alGuardar, alCerrar, ocupado }) {
           placeholder="Por ejemplo: HIPOSOD."
           mostrarAyuda={false}
         />
-        <Selector
-          etiqueta="Equivale a"
-          valor={destino}
-          placeholder="Elige"
-          opciones={opcionesDestino(tipo, catalogo, franjas)}
-          alCambiar={setDestino}
-          mostrarAyuda={false}
-        />
+        {esDerivacion ? null : (
+          <Selector
+            etiqueta="Equivale a"
+            valor={destino}
+            placeholder="Elige"
+            opciones={opcionesDestino(tipo, catalogo, franjas)}
+            alCambiar={setDestino}
+            mostrarAyuda={false}
+          />
+        )}
       </div>
       <div className={estilos.acciones}>
         <Boton
@@ -96,17 +99,20 @@ function FormularioEditar({ equivalencia, catalogo, franjas, alGuardar, alCerrar
   const [destino, setDestino] = useState(inicial);
   const [activa, setActiva] = useState(equivalencia.activa ? 'si' : 'no');
   const [motivo, setMotivo] = useState('');
-  const valido = motivo.trim().length >= 3 && destino;
+  const esDerivacion = equivalencia.tipo === 'derivacion';
+  const valido = motivo.trim().length >= 3 && (esDerivacion || Boolean(destino));
   return (
     <Seccion titulo={`Editar «${equivalencia.texto}»`}>
       <div className={estilos.filtros}>
-        <Selector
-          etiqueta="Equivale a"
-          valor={destino}
-          opciones={opcionesDestino(equivalencia.tipo, catalogo, franjas)}
-          alCambiar={setDestino}
-          mostrarAyuda={false}
-        />
+        {esDerivacion ? null : (
+          <Selector
+            etiqueta="Equivale a"
+            valor={destino}
+            opciones={opcionesDestino(equivalencia.tipo, catalogo, franjas)}
+            alCambiar={setDestino}
+            mostrarAyuda={false}
+          />
+        )}
         <Selector
           etiqueta="Estado de la equivalencia"
           valor={activa}

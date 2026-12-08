@@ -173,9 +173,102 @@ def test_resumen_de_nutricion(fabrica_sesion_pruebas, publicada):
     assert bloques["franjas_publicadas"]["tono"] == "exito"
     assert bloques["pacientes_censo"]["valor"] == "3"
     with fabrica_sesion_pruebas() as db:
-        vacio = {b["id"]: b for b in servicio.resumen_nutricion(db, None, hoy=date(2026, 12, 21))}
+        vacio = {
+            b["id"]: b
+            for b in servicio.resumen_nutricion(
+                db,
+                None,
+                hoy=date(2026, 12, 21),
+                ahora=datetime(2026, 12, 21, 12, 0),
+            )
+        }
     assert vacio["franjas_publicadas"]["valor"] == "0 de 1"
     assert vacio["proximo_corte"]["detalle"] == "Almuerzo"
+    with fabrica_sesion_pruebas() as db:
+        tarde = {
+            b["id"]: b
+            for b in servicio.resumen_nutricion(
+                db,
+                None,
+                hoy=date(2026, 12, 21),
+                ahora=datetime(2026, 12, 21, 16, 0),
+            )
+        }
+    assert tarde["proximo_corte"]["valor"] == "—"
+    assert tarde["proximo_corte"]["detalle"] == "Sin cortes pendientes"
+
+
+def test_contingencia_paciente_dado_de_alta_y_periodo(fabrica_sesion_pruebas, publicada):
+    from sgda.modulos.cargas.modelos import Carga, FilaCarga
+    from sgda.modulos.parametros.modelos import Contrato, Periodo
+    from sgda.modulos.programacion.modelos import Paciente
+
+    otro_dia = date(2026, 12, 22)
+    with fabrica_sesion_pruebas() as db, db.begin():
+        contrato_id = db.scalar(select(Contrato.id))
+        periodo = Periodo(
+            contrato_id=contrato_id,
+            nombre="Diciembre 2026",
+            tipo="mensual",
+            desde=date(2026, 12, 1),
+            hasta=date(2026, 12, 31),
+            estado="cerrando",
+        )
+        egresado = Paciente(historia_clinica="8888000011", nombre="EGRESADO CONTINGENCIA")
+        carga = Carga(
+            tipo="dinamica_hospitalizacion",
+            cargada_por=publicada["usuario"],
+            cargada_en=datetime(2026, 12, 22, 10, 0),
+            fecha_servicio=otro_dia,
+            franja_id=publicada["almuerzo"],
+            tardia=True,
+            filas_leidas=1,
+            filas_validas=1,
+            filas_con_error=0,
+            filas_novedad=0,
+            estado="lista",
+        )
+        db.add_all([periodo, egresado, carga])
+        db.flush()
+        fila = FilaCarga(
+            carga_id=carga.id,
+            numero_fila=1,
+            datos_originales={"paciente": "EGRESADO CONTINGENCIA"},
+            estado="valida",
+        )
+        db.add(fila)
+        db.flush()
+        periodo_id, egresado_id, fila_id = periodo.id, egresado.id, fila.id
+        seccion_id = db.scalar(select(DietaProgramada.seccion_id).limit(1))
+
+    with fabrica_sesion_pruebas() as db, pytest.raises(Conflicto) as error:
+        servicio.crear_dieta_contingencia(
+            db,
+            fecha=otro_dia,
+            franja_id=publicada["almuerzo"],
+            paciente_id=egresado_id,
+            menu_dieta_id=publicada["BLANDA"],
+            usuario_id=publicada["usuario"],
+            seccion_id=seccion_id,
+        )
+    assert error.value.codigo == Codigos.TAREA_EN_CURSO
+
+    with fabrica_sesion_pruebas() as db, db.begin():
+        db.get(Periodo, periodo_id).estado = "abierto"
+    with fabrica_sesion_pruebas() as db, db.begin():
+        creada_id = servicio.crear_dieta_contingencia(
+            db,
+            fecha=otro_dia,
+            franja_id=publicada["almuerzo"],
+            paciente_id=egresado_id,
+            menu_dieta_id=publicada["BLANDA"],
+            usuario_id=publicada["usuario"],
+            seccion_id=seccion_id,
+            fila_carga_id=fila_id,
+        )
+    creada = _dieta(fabrica_sesion_pruebas, creada_id)
+    assert creada.seccion_id == seccion_id
+    assert creada.fila_carga_id == fila_id
 
 
 @pytest.fixture

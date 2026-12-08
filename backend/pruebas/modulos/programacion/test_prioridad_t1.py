@@ -67,6 +67,7 @@ def test_s10_piso_sale_de_los_digitos_del_codigo(codigo, piso):
         ("URG%", "URGENCIAS ADULTOS", True),
         ("%NEO%", "UCI NEONATOS", True),
         ("UC_ %", "UCI POS", True),
+        ("ONCO", "08N ONCOLOGIA", True),
     ],
 )
 def test_patron_de_nombre(patron, nombre, esperado):

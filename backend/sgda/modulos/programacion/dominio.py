@@ -53,8 +53,11 @@ def piso_desde_codigo(codigo: str) -> int | None:
 
 
 def patron_coincide(patron: str, nombre: str) -> bool:
+    limpio = normalizar_texto(patron)
+    if "%" not in limpio and "_" not in limpio:
+        limpio = f"%{limpio}%"
     partes = []
-    for caracter in normalizar_texto(patron):
+    for caracter in limpio:
         if caracter == "%":
             partes.append(".*")
         elif caracter == "_":

@@ -30,7 +30,15 @@ function reglaDe(criterio) {
     : 'Secciones asignadas';
 }
 
-function Criterios({ criterios, motivo, ocupado, alMover, alAlternar }) {
+function Criterios({ criterios, motivo, ocupado, alMover, alAlternar, alEditar }) {
+  const [editando, setEditando] = useState(null);
+  const [nombre, setNombre] = useState('');
+  const [patron, setPatron] = useState('');
+  const abrirEdicion = (criterio) => {
+    setEditando(criterio.id);
+    setNombre(criterio.nombre);
+    setPatron(criterio.patron_nombre ?? '');
+  };
   return (
     <ol className={estilos.lista}>
       {criterios.map((criterio, indice) => (
@@ -41,6 +49,41 @@ function Criterios({ criterios, motivo, ocupado, alMover, alAlternar }) {
               {criterio.activo ? '' : ' (inactivo)'}
             </p>
             <p className="texto-secundario">{reglaDe(criterio)}</p>
+            {editando === criterio.id ? (
+              <div className={estilos.filtros}>
+                <CampoTexto
+                  etiqueta="Nombre del criterio"
+                  valor={nombre}
+                  alCambiar={setNombre}
+                  mostrarAyuda={false}
+                />
+                <CampoTexto
+                  etiqueta="Las secciones que contengan"
+                  valor={patron}
+                  alCambiar={setPatron}
+                  opcional
+                  mostrarAyuda={false}
+                />
+                <div className={estilos.acciones}>
+                  <Boton
+                    texto="Guardar criterio"
+                    deshabilitado={!nombre.trim() || !motivo || ocupado}
+                    alHacerClic={async () => {
+                      const ok = await alEditar(criterio, {
+                        nombre: nombre.trim(),
+                        patron_nombre: patron.trim() || null,
+                      });
+                      if (ok) setEditando(null);
+                    }}
+                  />
+                  <Boton
+                    tipo="Secundario"
+                    texto="Cancelar"
+                    alHacerClic={() => setEditando(null)}
+                  />
+                </div>
+              </div>
+            ) : null}
           </div>
           <div className={estilos.acciones}>
             <Boton
@@ -57,6 +100,15 @@ function Criterios({ criterios, motivo, ocupado, alMover, alAlternar }) {
               deshabilitado={indice === criterios.length - 1 || !motivo || ocupado}
               alHacerClic={() => alMover(indice, 1)}
             />
+            {criterio.tipo === 'seccion' ? (
+              <Boton
+                tipo="Secundario"
+                texto="Editar"
+                aria-label={`Editar ${criterio.nombre}`}
+                deshabilitado={ocupado}
+                alHacerClic={() => abrirEdicion(criterio)}
+              />
+            ) : null}
             <Boton
               tipo="Secundario"
               texto={criterio.activo ? 'Desactivar' : 'Activar'}
@@ -202,6 +254,16 @@ export function PrioridadPage({ propsPantalla }) {
       `${criterio.nombre} quedó ${criterio.activo ? 'inactivo' : 'activo'}`
     );
 
+  const editar = (criterio, datos) =>
+    ejecutar(
+      () =>
+        editarCriterio.mutateAsync({
+          id: criterio.id,
+          cuerpo: { ...datos, motivo, version: criterio.version },
+        }),
+      `Criterio ${datos.nombre} actualizado`
+    );
+
   const asignar = (seccion, criterioId) =>
     ejecutar(
       () =>
@@ -254,6 +316,7 @@ export function PrioridadPage({ propsPantalla }) {
               ocupado={ocupado}
               alMover={mover}
               alAlternar={alternar}
+              alEditar={editar}
             />
             <NuevoCriterio motivo={motivo} ocupado={ocupado} alCrear={crear} />
           </>

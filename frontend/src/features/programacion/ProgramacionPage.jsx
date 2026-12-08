@@ -31,7 +31,7 @@ const NOMBRES_CARGA = {
   dinamica_urgencias: 'Lista de urgencias',
 };
 
-function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
+function Borrador({ consulta, puedePublicar, publicadaDefinitiva, alPublicar, alRetirar, ocupado }) {
   const [motivo, setMotivo] = useState('');
   if (consulta.isPending) return <Cargando mensaje="Armando el borrador…" />;
   if (consulta.isError) {
@@ -85,15 +85,17 @@ function Borrador({ consulta, alPublicar, alRetirar, ocupado }) {
           detalle="Carga la lista de Dinámica de esta franja y corrige sus observaciones para poder publicar."
         />
       )}
-      <div className={estilos.acciones}>
-        <Boton
-          texto={`Publicar versión ${borrador.numero}`}
-          deshabilitado={!listas.length || ocupado}
-          notaDeshabilitado={listas.length ? undefined : 'Primero carga la lista de esta franja.'}
-          alHacerClic={() => alPublicar(borrador)}
-        />
-      </div>
-      {borrador.version_vigente_id ? (
+      {puedePublicar ? (
+        <div className={estilos.acciones}>
+          <Boton
+            texto={`Publicar versión ${borrador.numero}`}
+            deshabilitado={!listas.length || ocupado}
+            notaDeshabilitado={listas.length ? undefined : 'Primero carga la lista de esta franja.'}
+            alHacerClic={() => alPublicar(borrador)}
+          />
+        </div>
+      ) : null}
+      {puedePublicar && borrador.version_vigente_id && !publicadaDefinitiva ? (
         <div className={estilos.seccion}>
           <CampoTexto
             etiqueta="Motivo para retirar la versión publicada"
@@ -230,6 +232,8 @@ export function ProgramacionPage({ propsPantalla }) {
         <>
           <Borrador
             consulta={borrador}
+            puedePublicar={puede('programacion.publicar')}
+            publicadaDefinitiva={Boolean(publicado.data?.definitiva)}
             alPublicar={alPublicar}
             alRetirar={alRetirar}
             ocupado={publicar.isPending || retirar.isPending}
