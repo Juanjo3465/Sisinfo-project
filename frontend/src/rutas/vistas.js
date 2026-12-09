@@ -33,6 +33,12 @@ import {
   NuevaPeticionExtraPage,
   PeticionesExtraPage,
 } from '../features/peticiones/index.js';
+import {
+  DetalleEnvioPage,
+  HistorialEnviosPage,
+  ContingenciaEnviosPage,
+  PorDespacharPage,
+} from '../features/envios/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -63,6 +69,12 @@ export const VISTAS_POR_RUTA = {
   '/nutricion/programacion/versiones/:id': VersionPublicadaPage,
   // P4 · peticiones extra (T6–T8)
   '/nutricion/peticiones': PeticionesExtraPage,
+  '/contratista/despacho': PorDespacharPage,
+  '/contratista/contingencia': ContingenciaEnviosPage,
+  '/contratista/historial': HistorialEnviosPage,
+  '/hoteleria/historiales/envios': HistorialEnviosPage,
+  '/contratista/envios/:id': DetalleEnvioPage,
+  '/hoteleria/envios/:id': DetalleEnvioPage,
   '/nutricion/peticiones/nueva': NuevaPeticionExtraPage,
   '/nutricion/peticiones/:id': DetallePeticionExtraPage,
   '/nutricion/historiales/peticiones': HistorialPeticionesExtraPage,

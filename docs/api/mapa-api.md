@@ -684,6 +684,7 @@ Respuesta 201:
   - **Tardío:** si se confirma después del **fin de la franja** de sus elementos, el envío queda `tardio`. Se acepta hasta el **inicio de la siguiente franja normal** (para la última del día, la primera del día siguiente; para peticiones de una franja intermedia, la franja normal que la sigue). Después, 409 `envio_vencido` ("Los envíos del almuerzo se recibían hasta el inicio de las onces, 15:00; la novedad ya quedó para hotelería").
   - Periodo: ver 1.10. Evento `envio_confirmado`.
 - **Marcar:** cuerpo `{"marca": "no_elaborada" | "no_entregada", "clase": "dieta" | "observacion" | "peticion", "id", "justificacion"}`.
+  - Responde **200** con `{clase, id, estado, marcada_por, marcada_en}`: cambia el estado de un elemento y no crea un recurso nuevo, por eso no es 201.
   - `no_elaborada`: solo elementos sin enviar. No se liquida nunca.
   - `no_entregada`: solo elementos enviados. Se liquida o no según cómo se resuelva su novedad.
   - Cualquier usuario del contratista. `justificacion` obligatoria.

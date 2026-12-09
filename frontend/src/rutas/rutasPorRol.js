@@ -180,6 +180,14 @@ export const RUTAS_POR_ROL = {
       horario: 'NoAplica',
     },
     {
+      ruta: '/contratista/envios/:id',
+      titulo: 'Detalle del envío',
+      paquete: 'P5',
+      horario: 'NoAplica',
+      rutaMenu: '/contratista/historial',
+      permiso: 'envios.consultar',
+    },
+    {
       ruta: '/contratista/peticiones/:id',
       titulo: 'Detalle de la petición',
       paquete: 'P4',
@@ -279,6 +287,14 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de envíos',
       paquete: 'P5',
       horario: 'NoAplica',
+    },
+    {
+      ruta: '/hoteleria/envios/:id',
+      titulo: 'Detalle del envío',
+      paquete: 'P5',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/envios',
+      permiso: 'envios.consultar',
     },
     {
       ruta: '/hoteleria/historiales/cargas',

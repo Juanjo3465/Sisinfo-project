@@ -696,3 +696,108 @@ def contar_pacientes_en_censo(db: Session, ultimos: dict[int, datetime]) -> int:
         )
         or 0
     )
+
+
+# --- Lectura para envíos (P5, T2a): sin bloquear -----------------------------------------
+
+
+def dietas_de_seccion(
+    db: Session, fecha: date, franja_id: int, seccion_id: int
+) -> list[DietaProgramada]:
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.seccion_id == seccion_id,
+            )
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def dietas_por_ids(db: Session, ids: list[int]) -> list[DietaProgramada]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.id.in_(sorted(set(ids))))
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def observaciones_por_ids(db: Session, ids: list[int]) -> list[ObservacionDieta]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.id.in_(sorted(set(ids))))
+            .order_by(ObservacionDieta.id)
+        )
+    )
+
+
+# --- Lectura para consultas de envíos (P5, T3a) -----------------------------------------
+
+
+def dietas_de_envio(db: Session, envio_id: int) -> list[DietaProgramada]:
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.envio_id == envio_id)
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def observaciones_de_envio(db: Session, envio_id: int) -> list[ObservacionDieta]:
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.envio_id == envio_id)
+            .order_by(ObservacionDieta.id)
+        )
+    )
+
+
+def secciones_que_coinciden(db: Session, texto: str) -> list[int]:
+    patron = f"%{texto}%"
+    return list(
+        db.scalars(
+            select(Seccion.id).where(or_(Seccion.codigo.like(patron), Seccion.nombre.like(patron)))
+        )
+    )
+
+
+def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    return (
+        db.scalar(
+            select(DietaProgramada.id)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.paciente_id == paciente_id,
+                DietaProgramada.envio_id.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )
+
+
+def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
+    return list(
+        db.scalars(
+            select(DietaProgramada.seccion_id)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.estado == "programada",
+            )
+            .distinct()
+        )
+    )

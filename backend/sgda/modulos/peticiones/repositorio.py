@@ -329,3 +329,44 @@ def de_las_franjas(db: Session, claves: set[tuple[int, date, int]]) -> list[Peti
             .order_by(PeticionExtra.hora_entrega, PeticionExtra.id)
         )
     )
+
+
+def por_ids_para_envio(db: Session, peticion_ids: list[int]) -> list[PeticionExtra]:
+    """Lectura sin bloquear para P5 (envíos, T2a)."""
+    if not peticion_ids:
+        return []
+    return list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.id.in_(sorted(set(peticion_ids))))
+            .order_by(PeticionExtra.id)
+        )
+    )
+
+
+def de_envio(db: Session, envio_id: int) -> list[PeticionExtra]:
+    """Lectura para el detalle de un envío (P5, T3a)."""
+    return list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.envio_id == envio_id)
+            .order_by(PeticionExtra.id)
+        )
+    )
+
+
+def hay_peticion_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """¿Ya se envió una petición de ese paciente en la franja? (P5, contingencia PC-02)."""
+    return (
+        db.scalar(
+            select(PeticionExtra.id)
+            .where(
+                PeticionExtra.fecha == fecha,
+                PeticionExtra.franja_id == franja_id,
+                PeticionExtra.paciente_id == paciente_id,
+                PeticionExtra.envio_id.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )
