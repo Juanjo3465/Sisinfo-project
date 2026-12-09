@@ -101,19 +101,47 @@ def eventos(e, nombre) -> list[dict]:
         ]
 
 
-def insertar_dieta(e, franja="Almuerzo") -> int:
-    """Petición de dieta puesta a mano (el registro por API es la parte 2 de T2)."""
+def insertar_dieta(e, franja="Almuerzo", editable_hasta=None) -> int:
+    """Petición de dieta puesta a mano (el registro por API es la parte 2 de T2).
+    `editable_hasta` acepta un `datetime` aware para fijar ventanas de edición atípicas."""
+    limite = (editable_hasta or bog(11, 30)).replace(tzinfo=None)
     with e.fabrica() as db:
         p = PeticionExtra(
             paciente_id=e.paciente_id, servicio_id=e.servicio_id, seccion_id=e.seccion_id,
             cama_id=e.cama_id, menu_dieta_id=e.items["dieta"], es_dieta=True, cantidad=1,
             fecha=DIA, entrega_tipo="franja", hora_entrega=bog(12).replace(tzinfo=None),
-            editable_hasta=bog(11, 30).replace(tzinfo=None), franja_id=e.franjas[franja],
+            editable_hasta=limite, franja_id=e.franjas[franja],
             estado="registrada", registrada_por=1, registrada_en=bog(9).replace(tzinfo=None),
         )  # fmt: skip
         db.add(p)
         db.commit()
         return p.id
+
+
+def insertar_volumen(e, cantidad: int = 200) -> None:
+    """Rellena `peticion_extra` para que `EXPLAIN` tenga estadísticas reales (sin volumen,
+    el optimizador hace table scan y `key` sale NULL). Todas `cancelada`: las columnas
+    generadas `clave_unica`/`clave_cambio_dieta` quedan NULL (CL-12) → sin choques de
+    unicidad. Se reparten entre las franjas del día para dar cardinalidad al índice
+    `fecha_franja_estado`."""
+    franja_ids = list(e.franjas.values())
+    with e.fabrica() as db:
+        db.add_all(
+            [
+                PeticionExtra(
+                    paciente_id=e.paciente_id, servicio_id=e.servicio_id,
+                    seccion_id=e.seccion_id, cama_id=e.cama_id, menu_dieta_id=e.items["GEL"],
+                    es_dieta=False, cantidad=1, fecha=DIA, entrega_tipo="franja",
+                    hora_entrega=bog(12).replace(tzinfo=None),
+                    franja_id=franja_ids[i % len(franja_ids)], estado="cancelada",
+                    motivo_cancelacion="usuario", cancelada_por=1,
+                    cancelada_en=bog(10).replace(tzinfo=None),
+                    registrada_por=1, registrada_en=bog(9).replace(tzinfo=None),
+                )
+                for i in range(cantidad)
+            ]
+        )  # fmt: skip
+        db.commit()
 
 
 def crear_envio(e, franja="Almuerzo") -> int:

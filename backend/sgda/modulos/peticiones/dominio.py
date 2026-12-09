@@ -425,11 +425,14 @@ def validar_puede_modificar(peticion: EstadoPeticion, ahora: datetime) -> None:
 
 
 def puede_cancelar(peticion: EstadoPeticion, ahora: datetime) -> bool:
-    """Regla única de cancelación (D1, S-42): una «Ahora» se cancela mientras siga
-    registrada (no salió de cocina); las demás, hasta su `editable_hasta`.
+    """Regla única de cancelación (D1, S-42, S-44): una petición de dieta no se cancela
+    (S-44, ver `validar_puede_cancelar`); una «Ahora» se cancela mientras siga registrada
+    (no salió de cocina); las demás, hasta su `editable_hasta`.
 
     Para bloquear también la cancelación de «Ahora», basta devolver `False` en ese caso.
     """
+    if peticion.es_dieta:
+        return False
     if peticion.estado != ESTADO_REGISTRADA:
         return False
     if peticion.entrega_tipo == ENTREGA_AHORA:
