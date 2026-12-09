@@ -207,7 +207,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
   2. `envio_registrado` con paciente comprueba si una dieta suya está enviada en la franja; sin paciente, si hay un envío de la sección. Las peticiones de un paciente no entran en esa comprobación.
   3. `crear_envio_contingencia` no exige periodo abierto (PC-02 también se sube con el periodo en revisión) y marca como enviado lo pendiente de la sección o del paciente.
   4. Las semillas de envíos siembran un envío a tiempo de la primera sección con dietas de almuerzo, un envío tardío de la segunda sección y una dieta marcada «no elaborada». La guía pedía un envío a tiempo por sección y un individual tardío: es una desviación deliberada para que P8 a P11 tengan un caso de cada tipo. Esos paquetes deben tomar de esta semilla solo ese caso, no un conjunto completo.
-  5. La tarea mira la ventana de 2 h tras el límite de cada franja. Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
+  5. La tarea mira la ventana de 2 h tras el límite de cada franja (SUP S-45). Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
 
 - **Orden real (G-2):** `GET /envios` y `GET /envios/{id}` se implementaron en T3a (`0315236`), después de T2. La guía los ubica en T3 y no se adelantaron a T2.
 
