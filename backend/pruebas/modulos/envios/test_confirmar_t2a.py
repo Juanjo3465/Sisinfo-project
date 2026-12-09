@@ -287,3 +287,35 @@ def test_misma_clave_devuelve_la_misma_respuesta_sin_repetir_el_envio(entorno):
     assert primera.status_code == segunda.status_code == 201
     assert primera.json()["id"] == segunda.json()["id"]
     assert len(e.envios()) == 1
+
+
+def test_d1_envio_individual_de_dos_pisos_responde_400(entorno):
+    from sgda.modulos.programacion.modelos import Area, Seccion, Servicio
+
+    e = entorno
+    with e.fabrica() as db:
+        area_id = db.scalar(select(Area.id).limit(1))
+        servicio = Servicio(area_id=area_id, piso=99, nombre="Piso 99")
+        db.add(servicio)
+        db.flush()
+        seccion = Seccion(
+            servicio_id=servicio.id, codigo="99X", nombre="NOVENA", asignada_a_mano=False, version=1
+        )
+        db.add(seccion)
+        db.commit()
+        otro_servicio, otra_seccion = servicio.id, seccion.id
+    (de_este_piso,) = e.programar([("dieta", "programada", e.paciente_id)])["dietas"]
+    (de_otro_piso,) = e.programar(
+        [("dieta", "programada", e.paciente_sin_prioridad_id)],
+        servicio_id=otro_servicio,
+        seccion_id=otra_seccion,
+    )["dietas"]
+
+    r = e.post(
+        CONTRATISTA,
+        _individual(e, [("dieta", de_este_piso), ("dieta", de_otro_piso)]),
+    )
+
+    assert r.status_code == 400
+    assert e.dieta_estado(de_este_piso) == ("programada", None)
+    assert e.envios() == []
