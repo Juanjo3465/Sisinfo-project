@@ -700,8 +700,9 @@ def crear_envio_contingencia(
 
 # --- Tarea de límites, enriquecedor, liquidación y resumen (T3b) -----------------------
 
-# Ventana de la tarea [CL-10]: solo cuentan las franjas cuyo límite venció en estas
-# últimas horas. Con la ventana, una ejecución repetida no vuelve a publicar lo mismo.
+# Supuesto S-45 [SUP]: ventana de la tarea [CL-10]. Solo cuentan las franjas cuyo límite
+# venció en estas últimas horas. Una ejecución repetida no vuelve a publicar lo mismo
+# (ver `_limite_ya_publicado`).
 VENTANA_REVISION = timedelta(hours=2)
 
 

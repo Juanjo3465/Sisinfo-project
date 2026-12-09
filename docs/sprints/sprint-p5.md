@@ -13,7 +13,7 @@ Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (
 - **N2 (dependencia de P4):** P5 importa el `servicio` público de P4 (`9d4e568`). **Aprobado**.
 - **N3 (orden con P8):** P5 entra a `main` antes que P8. **Aprobado**.
 - **Permiso `envios.consultar`:** contratista y hotelería. **Implementado** (semillas de P1). Confirmación del dueño de P1: **Pendiente** (M-P5-1).
-- **Ventana de la tarea `revisar_limites_envio`:** 2 h tras el límite, una vez por sección y franja. **Pendiente de confirmar con el cliente:** SUP S-40.
+- **Ventana de la tarea `revisar_limites_envio`:** 2 h tras el límite, una vez por sección y franja. **Pendiente de confirmar con el cliente:** SUP S-45.
 - **Periodo en la contingencia PC-02:** se acepta con `en_revision`; se rechaza con `aprobado` y con `cerrando`. **Implementado** (`test_f_p5_1_…`).
 
 ## Entregables por tarea
@@ -70,7 +70,7 @@ Frontend (`features/envios`, Vitest + MSW, 19 pruebas): historial, detalle, Por 
 - H-2: dueño de las lecturas añadidas a P3 y P4 (decidido aparte).
 - M-P5-1: confirmar con el dueño de B2 (`CargaConResultado`, prop `subtipos`) y de P1 (`envios.consultar`).
 - H-P5-5: aprobación del contrato de `ENTREGA_MARCADA` por P9.
-- S-40: confirmación de la ventana de 2 h con el cliente.
+- S-45: confirmación de la ventana de 2 h con el cliente (SUP S-45).
 - Merge de `paquete/p5` a `main`: lo decide quien supervisa.
 - Integración de P8 (rama remota `paquete/p8`).
 - Verificación de anchura real (1440 y 390 px) con navegador.
