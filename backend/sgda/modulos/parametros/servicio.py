@@ -814,6 +814,12 @@ def obtener_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int) 
     return _item_a_dict(db, item, fecha_hoy())
 
 
+def buscar_items_por_nombre(db: Session, q: str) -> list[int]:
+    """Ids de ítems del catálogo cuyo nombre o código coincide con `q` (prefijo, como el
+    catálogo). Contrato público de P2 para la búsqueda `q` de P4 [API 8]."""
+    return repositorio.ids_de_items_por_nombre(db, q)
+
+
 def franjas_de_item(db: Session, menu_dieta_id: int) -> list[int]:
     """Franjas normales (`menu_franja`) en las que se ofrece un ítem del catálogo.
 

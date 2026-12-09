@@ -83,13 +83,22 @@ def avisos_contratista(db: Session, _usuario, desde: datetime) -> list[dict]:
     return [_aviso(p, desde_utc, productos, franjas) for p in peticiones]
 
 
+def enriquecer_dietas(db: Session, dieta_ids: list[int]) -> dict[int, list[dict]]:
+    """Enriquecedor de dietas de P3: recibe `dieta_ids`, resuelve su clave de franja con P3
+    (`claves_de_dietas`) y devuelve `{dieta_id: [peticiones de la franja]}` (D2)."""
+    claves = puertos.programacion().claves_de_dietas(db, dieta_ids)
+    return peticiones.peticiones_por_dieta(db, claves)
+
+
 def registrar() -> None:
     inicio.registrar_resumen("enfermeria", resumen_enfermeria)
     inicio.registrar_avisos("contratista", avisos_contratista)
-    # Historial de consumos del paciente en P3. El enriquecedor de las dietas
-    # (`peticiones.peticiones_por_dieta`) espera a que P3 entregue paciente, fecha y
-    # franja de cada dieta (hoy solo `dieta_ids`).
-    puertos.programacion().registrar_proveedor_consumos_peticiones(peticiones.consumos_de_paciente)
+    programacion = puertos.programacion()
+    # Historial de consumos del paciente en P3.
+    programacion.registrar_proveedor_consumos_peticiones(peticiones.consumos_de_paciente)
+    # Enriquecedor de las dietas de P3 con sus peticiones de la franja: P3 entrega los
+    # `dieta_ids` y `enriquecer_dietas` resuelve la clave de franja con `claves_de_dietas`.
+    programacion.registrar_enriquecedor_peticiones(enriquecer_dietas)
 
 
 registrar()

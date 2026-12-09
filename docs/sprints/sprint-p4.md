@@ -270,6 +270,18 @@ Rama `p4/endurecimiento-t3-t4` (sacada de `paquete/p4` tras fusionar T0–T2).
 - **Pendientes (dependen de otros paquetes, sin acción en P4):** **H-b** 409 `ya_enviado` sin quién/hora (lo expone P5); **H-c** búsqueda `q` por nombre de producto (falta lectura pública en P2); **H-e** D6 del frontend (PR a F1, tramo T7); **M-b** pedidos de lectura a P3 (`resumen_pacientes`, `codigos_de_camas`, `claves_de_dietas`); **M-c** enviar a B1 el arreglo del helper de concurrencia (`ejecutar_en_paralelo`). Todos ya registrados en «Pendiente» más abajo.
 - **Verificación:** `ruff check`/`ruff format` en verde; **379 passed, 1 skipped** (interruptor CL-06) de `pruebas/modulos/peticiones/` + `pruebas/modulos/parametros/` contra MySQL 8 (~9 min).
 
+### Endurecimiento dependencias — Implementado (2026-12-08)
+
+Rama `p4/endurecimiento-dependencias` (sacada de `paquete/p4` tras fusionar T3–T4). Como B1, P2 y P3 ya están integrados, los hallazgos que dependían de ellos se aplican ahora; el único que pertenece a un paquete **no** integrado (P5) se deja anotado para su guía.
+
+- **M-b · lecturas en lote de P3 + enriquecedor de dietas:** se añadieron a `programacion.servicio` (delegando en `repositorio.por_ids`, sin `select` crudo en el servicio) `resumen_pacientes`, `codigos_de_camas` y `claves_de_dietas`, y al `Protocol` de `peticiones.puertos.ServicioProgramacion`. `peticiones._respuestas._nombres`/`_campos_salida` ya rellenan `paciente.nombre`, `paciente.historia_clinica` y `cama.codigo` en lista y detalle (antes siempre `null`). `peticiones.resumen` registra por fin el gancho `enriquecedor_peticiones` (`enriquecer_dietas`: `claves_de_dietas` → `peticiones_por_dieta`), así las peticiones de la franja aparecen en el detalle de dieta de P3 (D2).
+  - **Privacidad (LT 11.5):** la identidad del paciente solo se resuelve si el usuario **ve datos de salud**; `peticiones` reutiliza la regla única de P3 vía el puerto (`ve_datos_de_salud`), sin duplicar el conjunto de permisos. Hotelería tiene `peticiones.consultar` pero **no** ese permiso: recibe `null` en nombre, historia y código de cama. Nutrición, enfermería y contratista (este por `envios.confirmar`, que necesita para la entrega) sí los ven. Pruebas `test_mb_identidad_visible_con_permiso_de_salud` y `test_mb_hoteleria_no_ve_identidad_del_paciente` en `test_consultas_t4.py`.
+- **H-c · búsqueda `q` por nombre o código de producto (P2):** nuevos `parametros.buscar_items_por_nombre` y `repositorio.ids_de_items_por_nombre` (prefijo por `nombre_normalizado` o `codigo`); `repositorio.consulta_lista(..., menus=...)` admite la lista de `menu_dieta_id` y la petición entra si coincide **por paciente o por producto**. Prueba `test_hc_q_busca_por_nombre_o_codigo_de_producto`.
+- **H-e · `confirmar(extra)` del frontend (D6):** `useAccionConConfirmacion` fusiona un objeto plano extra sobre el último argumento (`{...ultimoArgumento, ...extra}`), para enviar `justificacion` desde el diálogo de confirmación; un evento de `onClick` **no** se fusiona (guardia `constructor === Object`). Pruebas nuevas en `src/api/__tests__/ayudas.test.jsx` (fusiona el extra; ignora un evento). ESLint en verde.
+- **M-c · ayuda de concurrencia de B1:** `backend/pruebas/concurrencia/ayudas.py` crea el pool sin `with` y lo cierra con `shutdown(wait=False, cancel_futures=True)` en un `finally`, para que un bloqueo real falle a los 15 s en vez de esperar `innodb_lock_wait_timeout`.
+- **H-b · deferido a P5 (no integrado):** el 409 `ya_enviado` sin quién/hora necesita que `envios` (P5) exponga esos datos; P5 no está integrado ni tiene guía en este repositorio (vive en `docs/guias-p5-p8-p11`). Queda por **anotar en la guía de P5** cuando esa rama se integre; sin acción posible en P4 hoy.
+- **Verificación:** `ruff check` en verde sobre peticiones, `programacion/servicio.py` y parametros; `lint-imports` **14 contratos KEPT, 0 rotos**; **156 passed, 225 skipped** (unitarias; las de integración con MySQL quedaron en *skip* en este entorno). ESLint del frontend en verde. **Pendiente de ejecutar la suite de integración MySQL** (incluye las dos pruebas nuevas `test_mb_…`) antes de fusionar a `paquete/p4`.
+
 ## Pruebas
 
 - `pruebas/modulos/peticiones/test_dominio.py` (sin base de datos): CL-01 a CL-09, CL-11 a CL-16 y `test_s14_…`, `test_s16_…`, `test_s20_…`, `test_s24_…`, `test_s30_…`, `test_s42_…`, `test_s43_…`.
@@ -279,23 +291,17 @@ Rama `p4/endurecimiento-t3-t4` (sacada de `paquete/p4` tras fusionar T0–T2).
 
 ## Pendiente
 
-- **Pedidos a P3 (sin editar su código):**
-  - `resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict]` con `{"nombre", "historia_clinica"}`, para la lista, el detalle y la búsqueda.
-  - `codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]`, para `cama.codigo` fuera del POST.
-  - `claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]` (`paciente_id`, `fecha`, `franja_id`), o que el gancho `enriquecedor_peticiones` reciba esas claves. Así P4 registra `peticiones_por_dieta`; hoy recibe solo `dieta_ids` y P4 no puede leer `dieta_programada`.
+- ~~**Pedidos a P3 (sin editar su código):** `resumen_pacientes`, `codigos_de_camas`, `claves_de_dietas` y registro de `peticiones_por_dieta`.~~ **Resuelto en el endurecimiento de dependencias (2026-12-08, M-b):** P3 ya está integrado, así que las tres lecturas se añadieron a `programacion.servicio` y el gancho `enriquecedor_peticiones` quedó registrado.
 - ~~**PR a P2 `franjas_de_item`:** cuando se fusione, cambiar `_producto_para_registrar` a `parametros.franjas_de_item`.~~ **Resuelto en el endurecimiento T0–T2 (2026-12-08):** `parametros.franjas_de_item` ya existe y `peticiones._comun._producto_para_registrar` lo usa.
 - `crear_peticion_contingencia`: formato PC-01 sin ver (S-17); P8 debe pasar `usuario` para que quede en la bitácora.
-- La tabla «Peticiones extra» de `DetalleDieta` (P3) lee `tipo`/`detalle`, pero el gancho de P4 entrega `{id, producto, cantidad, franja, hora_entrega, estado}` ([API 7]). Cuando P3 registre el enriquecedor, debe ajustar ese mapeo (código de P3).
+- La tabla «Peticiones extra» de `DetalleDieta` (P3) lee `tipo`/`detalle`, pero el gancho de P4 entrega `{id, producto, cantidad, franja, hora_entrega, estado}` ([API 7]). El enriquecedor ya está registrado (M-b); **P3 debe ajustar ese mapeo** en su propio código (`DetalleDieta`) para leer los campos que entrega P4.
 - Peticiones de franja intermedia no se adjuntan a la dieta de la franja normal (D2: por `franja_id`). El ejemplo de [API 7] muestra una «Entre almuerzo y onces» en el almuerzo; queda por confirmar.
-- 409 `ya_enviado` sin quién ni a qué hora: esos datos están en `envio` (P5, nivel superior). Hace falta que P5 los exponga.
+- 409 `ya_enviado` sin quién ni a qué hora (H-b): esos datos están en `envio` (P5, nivel superior). P5 **no está integrado** ni tiene guía en este repositorio; queda **por anotar en la guía de P5** cuando esa rama se integre. Sin acción posible en P4.
 - Evento `peticion_modificada` sin la fecha anterior (core solo admite `*_id`, `fecha`, `desde`, `hasta` o banderas). P9 recibe `franja_anterior_id`.
-- Búsqueda `q` por nombre de producto: falta una lectura pública en P2.
-- **Defecto en la ayuda de concurrencia de B1** (`backend/pruebas/concurrencia/ayudas.py`, `ejecutar_en_paralelo`):
-  - `futuro.result(timeout=15)` lanza `TimeoutError`, pero al salir el `with ThreadPoolExecutor` llama a `shutdown(wait=True)` y espera sin límite al hilo colgado.
-  - Un bloqueo real dejaría la prueba esperando hasta `innodb_lock_wait_timeout` o para siempre, en vez de fallar a los 15 s.
-  - Arreglo propuesto para B1: crear el pool sin `with` y cerrarlo con `shutdown(wait=False, cancel_futures=True)` en un `finally`. P4 no lo toca.
-- ¿Hotelería debe ver `justificacion`? [API 1.4] no lo restringe; queda la pregunta abierta.
+- ~~Búsqueda `q` por nombre de producto: falta una lectura pública en P2.~~ **Resuelto (2026-12-08, H-c):** `parametros.buscar_items_por_nombre` + `repositorio.ids_de_items_por_nombre`.
+- ~~**Defecto en la ayuda de concurrencia de B1** (`ejecutar_en_paralelo`): el `with ThreadPoolExecutor` espera sin límite al hilo colgado.~~ **Resuelto (2026-12-08, M-c):** pool sin `with`, `shutdown(wait=False, cancel_futures=True)` en `finally`.
+- ¿Hotelería debe ver `justificacion`? [API 1.4] no lo restringe; queda la pregunta abierta. (Nota: con M-b, hotelería **no** ve identidad del paciente —nombre, historia, cama— por no tener permiso de datos de salud; `justificacion` sí sigue visible, pendiente de confirmar.)
 
 ## Siguiente acción
 
-Antes del PR: suite completa del backend (~7 min), los pedidos a P3 de arriba y la revisión visual contra Figma del detalle y el historial.
+Antes de fusionar `p4/endurecimiento-dependencias` a `paquete/p4`: correr la suite de integración con MySQL (`SGDA_TEST_BD_URL`), que incluye las dos pruebas `test_mb_…` del gate de identidad. Antes del PR del paquete: suite completa del backend (~7 min), ajuste del mapeo de `DetalleDieta` en P3 (código de P3) y la revisión visual contra Figma del detalle y el historial. Al integrar P5: anotar H-b en su guía.

@@ -29,12 +29,13 @@ class _Nombres:
     servicios: dict[int, str] = field(default_factory=dict)
     secciones: dict[int, tuple[str, str]] = field(default_factory=dict)
     criterios: dict[int, str] = field(default_factory=dict)
+    pacientes: dict[int, dict] = field(default_factory=dict)
+    camas_codigo: dict[int, str] = field(default_factory=dict)
 
 
 def _catalogo_de_ubicaciones(db: Session, nombres: _Nombres) -> None:
     """Nombres de servicio, sección y criterio desde los catálogos públicos de P3 (dos
-    consultas por respuesta, sin N+1). Paciente, historia y código de cama no tienen
-    lectura en lote en P3: quedan vacíos fuera del registro (pendiente pedido a P3)."""
+    consultas por respuesta, sin N+1)."""
     programacion = puertos.programacion()
     for area in programacion.listar_servicios(db).areas:
         for servicio_piso in area.servicios:
@@ -44,7 +45,11 @@ def _catalogo_de_ubicaciones(db: Session, nombres: _Nombres) -> None:
     nombres.criterios = {c.id: c.nombre for c in programacion.listar_criterios(db).criterios}
 
 
-def _nombres(db: Session, peticiones: list[PeticionExtra]) -> _Nombres:
+def _nombres(
+    db: Session, peticiones: list[PeticionExtra], ve_datos_de_salud: bool = False
+) -> _Nombres:
+    """`ve_datos_de_salud` decide si se resuelve la identidad del paciente (nombre, historia
+    y código de cama). Por defecto no, para que roles sin ese permiso reciban `null` [LT 11.5]."""
     nombres = _Nombres()
     for menu_id in {p.menu_dieta_id for p in peticiones}:
         nombres.productos[menu_id] = _producto(parametros.obtener_item(db, menu_id))
@@ -69,7 +74,15 @@ def _nombres(db: Session, peticiones: list[PeticionExtra]) -> _Nombres:
         for uid, r in acceso.obtener_usuarios_resumen(db, ids_usuarios).items()
     }
     if peticiones:
+        programacion = puertos.programacion()
         _catalogo_de_ubicaciones(db, nombres)
+        if ve_datos_de_salud:
+            nombres.pacientes = programacion.resumen_pacientes(
+                db, {p.paciente_id for p in peticiones}
+            )
+            nombres.camas_codigo = programacion.codigos_de_camas(
+                db, {p.cama_id for p in peticiones if p.cama_id is not None}
+            )
     return nombres
 
 
@@ -84,9 +97,11 @@ def _campos_salida(
     nombres: _Nombres,
     ubicacion: puertos.UbicacionPaciente | None = None,
 ) -> dict:
-    """Forma de [API 8]. Servicio, sección y criterio salen de los catálogos de P3; el
-    código de cama solo en el registro (`ubicacion`): P3 no expone camas en lote."""
+    """Forma de [API 8]. Servicio, sección, criterio, paciente y cama salen de los catálogos
+    y lecturas en lote de P3; en el registro el código de cama viene de `ubicacion`."""
     producto = nombres.productos[peticion.menu_dieta_id]
+    paciente = nombres.pacientes.get(peticion.paciente_id, {})
+    cama_codigo = ubicacion.cama_codigo if ubicacion else nombres.camas_codigo.get(peticion.cama_id)
     nombre_franja, tipo_franja = nombres.franjas.get(peticion.franja_id, (None, None))
     prioridad = None
     if peticion.prioridad_orden is not None and peticion.criterio_prioridad_id is not None:
@@ -99,9 +114,13 @@ def _campos_salida(
     return {
         "id": peticion.id,
         "estado": peticion.estado,
-        "paciente": {"id": peticion.paciente_id},
+        "paciente": {
+            "id": peticion.paciente_id,
+            "nombre": paciente.get("nombre"),
+            "historia_clinica": paciente.get("historia_clinica"),
+        },
         "cama": (
-            {"id": peticion.cama_id, "codigo": ubicacion.cama_codigo if ubicacion else None}
+            {"id": peticion.cama_id, "codigo": cama_codigo}
             if peticion.cama_id is not None
             else None
         ),
