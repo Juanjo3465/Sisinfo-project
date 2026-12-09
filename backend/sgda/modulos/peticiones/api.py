@@ -32,23 +32,23 @@ def listar(filtros: Annotated[FiltrosPeticiones, Query()], usuario: Usuario, db:
     return servicio.listar(db, usuario, filtros)
 
 
-@router.get("/{peticion_id}")
+@router.get("/{peticion_id:int}")
 def detalle(peticion_id: int, usuario: Usuario, db: Db) -> dict:
     return servicio.detalle(db, usuario, peticion_id)
 
 
-@router.patch("/{peticion_id}")
+@router.patch("/{peticion_id:int}")
 def modificar(peticion_id: int, datos: PeticionEditar, usuario: Usuario, db: Db) -> dict:
     return servicio.modificar(db, usuario, peticion_id, datos)
 
 
-@router.post("/{peticion_id}/cancelar")
+@router.post("/{peticion_id:int}/cancelar")
 @con_idempotencia
 def cancelar(peticion_id: int, usuario: Usuario, db: Db) -> dict:
     return servicio.cancelar(db, usuario, peticion_id)
 
 
-@router.post("/{peticion_id}/vista")
+@router.post("/{peticion_id:int}/vista")
 @con_idempotencia
 def marcar_vista(peticion_id: int, usuario: Usuario, db: Db) -> dict:
     return servicio.marcar_vista(db, usuario, peticion_id)
