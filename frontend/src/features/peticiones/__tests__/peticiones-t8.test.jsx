@@ -16,6 +16,7 @@ import {
   AccionNuevaPeticionDieta,
   DetallePeticionExtraPage,
   HistorialPeticionesExtraPage,
+  registrarPeticiones,
 } from '../index.js';
 import { crearManejadoresPeticiones, MENSAJES_API, PETICIONES_MOCK } from '../simulacion.js';
 
@@ -168,7 +169,16 @@ describe('Detalle de la petición extra (P4 T8)', () => {
 
   it('409 edicion_vencida al cancelar: lo explica y recarga el detalle', async () => {
     const usuario = userEvent.setup();
-    configurar('enfermeria', { ahora: '2099-06-01T12:00:00Z' }); // el servidor ya venció
+    // El detalle llega cancelable (M-4), pero el servidor rechaza la acción porque venció
+    // entre la carga y el clic: así se prueba el manejo del 409, no el reloj del navegador.
+    configurar('enfermeria', {
+      extra: [
+        http.post(
+          '/api/v1/peticiones-extra/:id/cancelar',
+          errorPara(409, 'edicion_vencida', MENSAJES_API.vencidaCancelar)
+        ),
+      ],
+    });
     abrirDetalle('enfermeria', 1);
     await usuario.click(await screen.findByRole('button', { name: 'Cancelar petición' }));
     await usuario.click(screen.getByRole('button', { name: 'Sí, cancelar' }));
@@ -195,7 +205,15 @@ describe('Detalle de la petición extra (P4 T8)', () => {
 
   it('409 edicion_vencida al editar: avisa y cierra el formulario', async () => {
     const usuario = userEvent.setup();
-    configurar('enfermeria', { ahora: '2099-06-01T12:00:00Z' });
+    // Editable al cargar (M-4); el PATCH rechaza por vencimiento entre la carga y el guardado.
+    configurar('enfermeria', {
+      extra: [
+        http.patch(
+          '/api/v1/peticiones-extra/:id',
+          errorPara(409, 'edicion_vencida', MENSAJES_API.vencidaModificar)
+        ),
+      ],
+    });
     abrirDetalle('enfermeria', 1);
     await usuario.click(await screen.findByRole('button', { name: 'Editar' }));
     await usuario.clear(screen.getByLabelText('Cantidad'));
@@ -219,6 +237,16 @@ describe('Detalle de la petición extra (P4 T8)', () => {
     expect(screen.queryByRole('button', { name: 'Cancelar petición' })).toBeNull();
   });
 
+  it('F-4: una dieta registrada no ofrece «Cancelar» (S-44), pero sí «Editar»', async () => {
+    const dietaRegistrada = { ...PETICIONES_MOCK[2], estado: 'registrada', editable_hasta: FUTURO };
+    configurar('enfermeria', { peticiones: [dietaRegistrada] });
+    abrirDetalle('enfermeria', dietaRegistrada.id);
+
+    expect(await screen.findByText('Dieta blanda')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Editar' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Cancelar petición' })).toBeNull();
+  });
+
   it('Contratista: solo lectura y un único POST /vista aun en StrictMode', async () => {
     configurar('contratista');
     abrirDetalle('contratista', 1, { estricto: true });
@@ -233,6 +261,19 @@ describe('Detalle de la petición extra (P4 T8)', () => {
     expect(vistas()[0].clave).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Editar' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Cancelar petición' })).toBeNull();
+  });
+
+  it('M-6: al reabrir el detalle ya marcado no repite el POST /vista', async () => {
+    configurar('contratista');
+    const { unmount } = abrirDetalle('contratista', 1);
+    expect(await screen.findByText('Gelatina sin azúcar')).toBeInTheDocument();
+    await waitFor(() => expect(vistas()).toHaveLength(1));
+    unmount();
+
+    abrirDetalle('contratista', 1);
+    expect(await screen.findByText('Gelatina sin azúcar')).toBeInTheDocument();
+    await act(async () => {});
+    expect(vistas()).toHaveLength(1);
   });
 
   it('Contratista: si ya estaba vista no vuelve a marcarla', async () => {
@@ -286,7 +327,8 @@ describe('Historial de peticiones extra (P4 T8)', () => {
 });
 
 describe('Integración con P3 y rutas (P4 T8)', () => {
-  it('registra «Nueva petición extra» en el slot de DetalleDieta', () => {
+  it('registra «Nueva petición extra» en el slot de DetalleDieta (M-5: registro explícito)', () => {
+    registrarPeticiones(); // en la app lo llama main.jsx al arrancar; es idempotente.
     expect(accionesDieta()).toContain(AccionNuevaPeticionDieta);
   });
 

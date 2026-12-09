@@ -277,6 +277,33 @@ def test_fa_notificaciones_paginan_con_cursor_sin_perder_avisos(con_inicio):
     assert p2["siguiente"] is None
 
 
+def test_f3_cursor_corta_entre_dos_hitos_de_una_misma_peticion(con_inicio):
+    # F-3: una petición con dos hitos (nueva y modificada) a ambos lados del corte de página
+    # NO pierde ninguno. `a` se registra a las 8 y se modifica a las 9 (dos avisos: nueva@8 y
+    # modificada@9); `b` se registra a las 8:30. Con limite=2, la 1ª página toma modificada@9
+    # y nueva-b@8:30, dejando nueva-a@8 para la 2ª. Con el cursor por actividad máxima (bug
+    # anterior) `a` quedaba fuera de la 2ª página (actividad=9 ≥ antes) y su «nueva» se perdía.
+    e = con_inicio
+    e.reloj.ahora = bog(8)
+    a = crear(e, item="GEL")
+    e.reloj.ahora = bog(8, 30)
+    b = crear(e, item="YOG")
+    e.reloj.ahora = bog(9)
+    patch(e, "dsuarez", a["id"], {"version": 1, "cantidad": 2})
+    cliente, _ = e.cliente("jrios.ext")
+    p1 = cliente.get("/notificaciones", params={"desde": iso(bog(7)), "limite": 2}).json()
+    assert [x["id"] for x in p1["elementos"]] == [
+        f"peticion_modificada-{a['id']}",
+        f"peticion_nueva-{b['id']}",
+    ]
+    assert p1["siguiente"] is not None
+    p2 = cliente.get(
+        "/notificaciones", params={"desde": iso(bog(7)), "antes": p1["siguiente"], "limite": 2}
+    ).json()
+    assert [x["id"] for x in p2["elementos"]] == [f"peticion_nueva-{a['id']}"]
+    assert p2["siguiente"] is None
+
+
 # --- Concurrencia (dos peticiones a la vez) ---------------------------------------------------
 
 

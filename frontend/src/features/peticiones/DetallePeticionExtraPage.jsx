@@ -63,10 +63,6 @@ const TITULO_CONFLICTO = {
   cambio_concurrente: 'La petición cambió',
 };
 
-function vigente(instante) {
-  return Boolean(instante) && new Date(instante).getTime() > Date.now();
-}
-
 function detalleHito(h) {
   if (h.hito === 'cancelada') return MOTIVO_CANCELACION[h.detalle] ?? h.detalle;
   return h.detalle;
@@ -227,9 +223,10 @@ function Contenido({ consulta, puedeEditar, puedeCancelar, alEditar, alCancelar 
   });
   if (!estado.listo) return estado.elemento;
   const p = consulta.data;
-  const registrada = p.estado === 'registrada';
-  const editable = registrada && p.entrega_tipo !== 'ahora' && vigente(p.editable_hasta);
-  const cancelable = registrada && (p.entrega_tipo === 'ahora' || vigente(p.editable_hasta));
+  // M-4/F-4: el servidor decide editable/cancelable (estado, es_dieta/S-44 y ventana); la UI
+  // no lo recalcula con el reloj del navegador. Una dieta llega con puede_cancelar=false.
+  const editable = Boolean(p.puede_editar);
+  const cancelable = Boolean(p.puede_cancelar);
   const ubicacion = [p.seccion?.codigo, p.seccion?.nombre].filter(Boolean).join(' · ');
 
   return (

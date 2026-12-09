@@ -40,6 +40,18 @@ describe('Inicio: Campana y PanelDeInicio (T11)', () => {
     expect(screen.queryByRole('button', { name: /Avisos/i })).not.toBeInTheDocument();
   });
 
+  it('H-7: Campana avisa cuando el feed viene incompleto', async () => {
+    const usuario = userEvent.setup();
+    servidor.use(
+      http.get('/api/v1/notificaciones', () =>
+        HttpResponse.json({ marca: '2026-12-09T12:00:00Z', elementos: [], incompleto: true })
+      )
+    );
+    renderizar(<Campana rolBase="nutricion" />);
+    await usuario.click(await screen.findByRole('button', { name: /Avisos/i }));
+    expect(await screen.findByText(/no se pudieron cargar/i)).toBeInTheDocument();
+  });
+
   it('PanelDeInicio arma las tarjetas indicador desde GET /panel', async () => {
     renderizar(<PanelDeInicio />);
     await waitFor(() => expect(screen.getByText('Almuerzo')).toBeInTheDocument());

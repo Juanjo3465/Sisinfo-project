@@ -122,6 +122,11 @@ class PeticionDetalle(PeticionSalida):
     motivo_cancelacion: str | None = None
     justificacion_marca: str | None = None
     seguimiento: list[Hito]
+    # M-4/F-4: el servidor decide si se puede editar/cancelar (estado, es_dieta/S-44 y
+    # ventana) para que la UI no lo calcule con el reloj del navegador. Una petición de
+    # dieta sale con `puede_cancelar = False` (S-44), así «Cancelar» no se ofrece.
+    puede_editar: bool = False
+    puede_cancelar: bool = False
 
 
 class FiltrosPeticiones(FiltrosBase, RangoFechas):

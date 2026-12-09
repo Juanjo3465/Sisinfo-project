@@ -5,11 +5,13 @@ import { api } from '../../api/cliente.js';
 export function useAvisos({ usuarioId = null, habilitado = true, intervaloMs = 25_000 } = {}) {
   const marcaRef = useRef(null);
   const acumuladosRef = useRef([]);
+  const incompletoRef = useRef(false);
   const [vistosEstado, setVistosEstado] = useState(() => ({ uid: usuarioId, ids: new Set() }));
 
   useEffect(() => {
     marcaRef.current = null;
     acumuladosRef.current = [];
+    incompletoRef.current = false;
   }, [usuarioId]);
 
   const vistos = vistosEstado.uid === usuarioId ? vistosEstado.ids : new Set();
@@ -23,11 +25,17 @@ export function useAvisos({ usuarioId = null, habilitado = true, intervaloMs = 2
         : '/notificaciones';
       const datos = await api(ruta);
       if (datos === null) {
-        return { marca: marcaRef.current, elementos: acumuladosRef.current };
+        return {
+          marca: marcaRef.current,
+          elementos: acumuladosRef.current,
+          incompleto: incompletoRef.current,
+        };
       }
       if (datos.marca) {
         marcaRef.current = datos.marca;
       }
+      // H-7: el backend marca `incompleto` cuando algún proveedor de avisos falló.
+      incompletoRef.current = Boolean(datos.incompleto);
       const porId = new Map(acumuladosRef.current.map((el) => [el.id, el]));
       for (const nuevo of datos.elementos ?? []) {
         porId.set(nuevo.id, nuevo);
@@ -36,7 +44,7 @@ export function useAvisos({ usuarioId = null, habilitado = true, intervaloMs = 2
         (a, b) => new Date(b.en).getTime() - new Date(a.en).getTime()
       );
       acumuladosRef.current = combinados;
-      return { marca: marcaRef.current, elementos: combinados };
+      return { marca: marcaRef.current, elementos: combinados, incompleto: incompletoRef.current };
     },
     refetchInterval: intervaloMs,
     refetchIntervalInBackground: false,
@@ -58,6 +66,7 @@ export function useAvisos({ usuarioId = null, habilitado = true, intervaloMs = 2
   return {
     ...consulta,
     elementos,
+    incompleto: consulta.data?.incompleto ?? false,
     cantidadNuevos: nuevos.length,
     marcarTodosVistos,
   };

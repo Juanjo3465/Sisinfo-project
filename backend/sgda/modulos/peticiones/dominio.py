@@ -413,6 +413,17 @@ def _vencida(peticion: EstadoPeticion, ahora: datetime) -> bool:
     return peticion.editable_hasta is None or _utc(ahora) > _utc(peticion.editable_hasta)
 
 
+def puede_modificar(peticion: EstadoPeticion, ahora: datetime) -> bool:
+    """¿Se puede editar ahora? Registrada, no «Ahora» y dentro de `editable_hasta` (CL-14,
+    CL-15). Es el booleano que el servidor manda a la UI (M-4): la UI no decide con el reloj
+    del navegador, y el `PATCH` igual revalida con `validar_puede_modificar`."""
+    if peticion.estado != ESTADO_REGISTRADA:
+        return False
+    if peticion.entrega_tipo == ENTREGA_AHORA:
+        return False
+    return not _vencida(peticion, ahora)
+
+
 def validar_puede_modificar(peticion: EstadoPeticion, ahora: datetime) -> None:
     """Se modifica hasta `editable_hasta` (inclusive); una «Ahora» nunca (CL-14, CL-15)."""
     _validar_estado_editable(peticion)

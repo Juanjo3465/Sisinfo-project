@@ -341,11 +341,18 @@ export function crearManejadoresPeticiones({
     http.get(`${BASE}/peticiones-extra/:id`, ({ params }) => {
       const p = buscar(params.id);
       if (!p) return error(404, 'no_encontrado', MENSAJES_API.noExiste);
+      // M-4/F-4: el servidor decide editable/cancelable (igual que `peticiones.dominio`).
+      const registrada = p.estado === 'registrada';
+      const puedeEditar = registrada && p.entrega_tipo !== 'ahora' && editable(p);
+      const puedeCancelar =
+        registrada && !p.es_dieta && (p.entrega_tipo === 'ahora' || editable(p));
       return HttpResponse.json({
         ...p,
         motivo_cancelacion: p.estado === 'cancelada' ? (p.motivo_cancelacion ?? 'usuario') : null,
         justificacion_marca: null,
         seguimiento: seguimiento(p),
+        puede_editar: puedeEditar,
+        puede_cancelar: puedeCancelar,
       });
     }),
 

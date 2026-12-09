@@ -9,7 +9,10 @@ import estilos from './Campana.module.css';
 export function Campana({ rolBase = 'nutricion', usuarioId = null }) {
   const [abierto, setAbierto] = useState(false);
   const habilitado = rolBase !== 'admin_ti';
-  const { elementos, cantidadNuevos, marcarTodosVistos } = useAvisos({ habilitado, usuarioId });
+  const { elementos, cantidadNuevos, incompleto, marcarTodosVistos } = useAvisos({
+    habilitado,
+    usuarioId,
+  });
 
   if (!habilitado) return null;
 
@@ -33,6 +36,11 @@ export function Campana({ rolBase = 'nutricion', usuarioId = null }) {
       </button>
 
       <PanelDeslizante abierto={abierto} titulo="Avisos" alCerrar={() => setAbierto(false)}>
+        {incompleto ? (
+          <p role="status" className={`${estilos.incompleto} texto-etiqueta`}>
+            Algunos avisos no se pudieron cargar. La lista puede estar incompleta.
+          </p>
+        ) : null}
         {elementos.length === 0 ? (
           <Vacio titulo="Sin avisos nuevos" detalle="No hay novedades recientes." />
         ) : (

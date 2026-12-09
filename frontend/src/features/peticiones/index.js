@@ -1,8 +1,14 @@
 import { registrarAccionDieta } from '../programacion/index.js';
 import { AccionNuevaPeticionDieta } from './AccionNuevaPeticionDieta.jsx';
 
-// Slot de acciones de `DetalleDieta` (P3): se registra al importar el módulo.
-registrarAccionDieta(AccionNuevaPeticionDieta);
+/**
+ * Registra la acción «Nueva petición extra» en el slot de `DetalleDieta` (P3). Se llama en
+ * el arranque de la app (`main.jsx`), no como efecto de importar este módulo (M-5): así el
+ * registro es explícito y no depende de que alguien importe el barril. Es idempotente.
+ */
+export function registrarPeticiones() {
+  registrarAccionDieta(AccionNuevaPeticionDieta);
+}
 
 export {
   etiquetaEstado,
