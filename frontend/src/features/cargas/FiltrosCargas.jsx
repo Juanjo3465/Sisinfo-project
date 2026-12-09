@@ -55,7 +55,9 @@ export function FiltrosCargas({ tipos, valores, alCambiar }) {
         etiqueta="Hasta"
         fecha
         valor={valores.hasta ?? ''}
-        mensajeError={rangoInvalido ? 'La fecha inicial no puede ser mayor que la final.' : undefined}
+        mensajeError={
+          rangoInvalido ? 'La fecha inicial no puede ser mayor que la final.' : undefined
+        }
         alCambiar={cambiar('hasta')}
       />
     </div>

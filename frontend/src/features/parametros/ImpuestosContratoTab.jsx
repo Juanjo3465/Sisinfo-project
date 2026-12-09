@@ -259,10 +259,7 @@ export function ContratoTab({ puedeEditar, alNuevoContrato }) {
       ) : null}
 
       {editarContrato ? (
-        <DialogoEditarContrato
-          contrato={editarContrato}
-          alCerrar={() => setEditarContrato(null)}
-        />
+        <DialogoEditarContrato contrato={editarContrato} alCerrar={() => setEditarContrato(null)} />
       ) : null}
     </>
   );
@@ -414,9 +411,7 @@ function DialogoEditarContrato({ contrato, alCerrar }) {
         <Boton
           tipo="Secundario"
           texto="Agregar vigencia"
-          alHacerClic={() =>
-            setVigencias((prev) => [...prev, { anio: '', valor: '', motivo: '' }])
-          }
+          alHacerClic={() => setVigencias((prev) => [...prev, { anio: '', valor: '', motivo: '' }])}
         />
         <CampoTexto
           etiqueta="Motivo"

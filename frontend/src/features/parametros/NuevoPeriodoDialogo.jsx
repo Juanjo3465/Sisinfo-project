@@ -77,11 +77,7 @@ function NuevoPeriodoContenido({ alCerrar, alCreado }) {
           <label htmlFor="periodo-tipo" className="texto-etiqueta">
             Tipo de periodo
           </label>
-          <select
-            id="periodo-tipo"
-            value={form.tipo}
-            onChange={(e) => set('tipo', e.target.value)}
-          >
+          <select id="periodo-tipo" value={form.tipo} onChange={(e) => set('tipo', e.target.value)}>
             <option value="">Predeterminado</option>
             <option value="mensual">Mensual</option>
             <option value="quincenal">Quincenal</option>

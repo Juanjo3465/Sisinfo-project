@@ -66,7 +66,9 @@ describe('Ayudas de API (T6)', () => {
       }
       intentosConfirmar += 1;
       if (intentosConfirmar === 1) {
-        throw new ErrorApi(503, { error: { codigo: 'servicio_no_disponible', mensaje: 'Reintenta' } });
+        throw new ErrorApi(503, {
+          error: { codigo: 'servicio_no_disponible', mensaje: 'Reintenta' },
+        });
       }
       return { ok: true };
     });

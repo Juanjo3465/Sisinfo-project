@@ -57,9 +57,7 @@ export function IngresoPage() {
         setErrorMsg('Demasiados intentos seguidos. Espera un minuto e intenta de nuevo.');
       } else if (err?.estado === 403) {
         setErrorTipo('Error');
-        setErrorMsg(
-          err.message || 'La cuenta está desactivada o fuera de su vigencia de acceso.'
-        );
+        setErrorMsg(err.message || 'La cuenta está desactivada o fuera de su vigencia de acceso.');
       } else if (err?.estado === 401) {
         setErrorTipo('Error');
         setErrorMsg('Usuario o contraseña incorrectos.');

@@ -263,7 +263,10 @@ export function MiCuentaPage({
               pares={[
                 { clave: 'Usuario', valor: cuenta.usuario },
                 { clave: 'Activa desde', valor: cuenta.acceso_desde ?? 'Sin registro' },
-                { clave: 'Último cambio de contraseña', valor: formatearFechaHora(cuenta.contrasena_cambiada_en) },
+                {
+                  clave: 'Último cambio de contraseña',
+                  valor: formatearFechaHora(cuenta.contrasena_cambiada_en),
+                },
                 { clave: 'Último ingreso', valor: formatearFechaHora(cuenta.ultimo_ingreso) },
               ]}
             />
