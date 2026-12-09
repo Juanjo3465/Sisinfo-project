@@ -430,7 +430,9 @@ def test_s42_peticion_ahora_enviada_no_se_cancela():
 def test_s44_peticion_de_dieta_no_se_cancela_directamente():
     # F1/M1 (provisional, S-44; S-13 es otro caso): cancelar una petición de dieta dejaría
     # al paciente sin dieta activa en la franja, así que se bloquea con 409
-    # operacion_no_permitida. La regla vive solo en `validar_puede_cancelar`.
+    # operacion_no_permitida. La regla está en la fuente única `puede_cancelar` (D1) y el
+    # código 409 correcto lo pone `validar_puede_cancelar` (F-a).
+    assert d.puede_cancelar(estado(es_dieta=True), bog(9)) is False
     assert (
         codigo_conflicto(d.validar_puede_cancelar, estado(es_dieta=True), bog(9))
         == Codigos.OPERACION_NO_PERMITIDA

@@ -260,6 +260,10 @@ def modificar(
     if peticion.es_dieta:
         if cantidad != 1:
             raise DatosInvalidos({"cantidad": "Una dieta se pide de a una."})
+        if cambia_entrega and franja is not None:
+            # H-d: al mover la entrega de una dieta hay que revalidar su ventana
+            # (corte / fin + ventana_dietas), igual que en el registro (CL-08).
+            dominio.validar_ventana_dieta(ahora, franja)
     elif franja is not None:
         dominio.validar_producto_y_cantidad(producto, franja, cantidad)
 
@@ -400,10 +404,15 @@ def marcar_vista(
     db: Session, usuario: UsuarioActual, peticion_id: int, ahora: datetime | None = None
 ) -> dict:
     """`POST /peticiones-extra/{id}/vista` (D3: `envios.confirmar`). Idempotente aun con
-    otra clave: si ya estaba vista, conserva el instante original (CL-18)."""
+    otra clave: si ya estaba vista, conserva el instante original (CL-18).
+
+    No exige periodo abierto (F-b/G-b): marcar que la cocina vio la petición es un acuse
+    operativo que no edita su contenido y debe poder hacerse aunque el periodo esté
+    `en_revision` o `aprobado` (CL-17 solo cubre `POST`, `PATCH` y cancelar). Solo bloquea
+    la fila (nivel `registros` de ORDEN_BLOQUEO)."""
     exigir_permiso(usuario, "envios.confirmar")
     ahora = ahora or ahora_utc()
-    peticion = _bloquear_con_periodo(db, peticion_id)
+    peticion = _bloquear_fila(db, peticion_id)
     if peticion.vista_por_cocina_en is None:
         peticion.vista_por_cocina_en = _sin_zona(ahora)
         db.flush()

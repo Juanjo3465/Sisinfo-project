@@ -10,7 +10,17 @@ from sgda.core.errores import Codigos
 from sgda.modulos.peticiones import repositorio
 from sgda.modulos.peticiones.esquemas import FiltrosPeticiones
 
-from .ayudas import accion, bitacora, crear, error, forzar, get, insertar_dieta, patch
+from .ayudas import (
+    accion,
+    bitacora,
+    crear,
+    error,
+    forzar,
+    get,
+    insertar_dieta,
+    insertar_volumen,
+    patch,
+)
 from .conftest import DIA, bog, iso
 
 RANGO = {"desde": DIA.isoformat(), "hasta": DIA.isoformat()}
@@ -159,6 +169,18 @@ def test_contratista_marca_vista(entorno):
     assert len(bitacora(entorno, p["id"], "marcar_vista")) == 1
 
 
+@pytest.mark.parametrize("estado", ["en_revision", "aprobado"])
+def test_fb_vista_no_exige_periodo_abierto(entorno, estado):
+    # F-b/G-b: marcar «vista» es un acuse de cocina, no una edición; funciona aunque el
+    # periodo esté en revisión o aprobado (CL-17 solo cubre POST, PATCH y cancelar).
+    p = crear(entorno)
+    entorno.fijar_estado_periodo(estado)
+    entorno.reloj.ahora = bog(9, 15)
+    r = accion(entorno, "jrios.ext", p["id"], "vista")
+    assert r.status_code == 200, r.text
+    assert r.json()["vista_por_cocina_en"] == iso(bog(9, 15))
+
+
 def test_cl18_vista_dos_veces_con_otra_clave_conserva_el_primer_instante(entorno):
     p = crear(entorno)
     entorno.reloj.ahora = bog(9, 15)
@@ -196,6 +218,9 @@ def test_vista_inexistente_responde_404(entorno):
     ],
 )
 def test_explain_lista_considera_los_indices(entorno, filtros, indice):
+    # Con volumen real el optimizador tiene estadísticas; `possible_keys` deja de ser
+    # trivial (en una tabla de 2 filas MySQL lista índices que nunca usaría).
+    insertar_volumen(entorno)
     f = FiltrosPeticiones(**RANGO, **filtros)
     consulta = repositorio.consulta_lista(f, None)
     with entorno.fabrica() as db:
@@ -205,7 +230,27 @@ def test_explain_lista_considera_los_indices(entorno, filtros, indice):
     assert indice in (filas[0]["possible_keys"] or "")
 
 
+def test_explain_franja_estado_usa_un_indice_con_volumen(entorno):
+    # F-c/M-a: `possible_keys` solo dice que el índice es candidato; con volumen real hay
+    # que verificar que el plan **usa** un índice (`key` no nulo) y **no** hace table scan
+    # (`type != 'ALL'`), que es la exigencia de [LT 9.4]. No se fija un índice concreto: con
+    # todo el volumen `cancelada`, MySQL puede preferir el índice FK de `franja_id` al
+    # compuesto `fecha_franja_estado` (ambos son uso legítimo de índice); el compuesto se
+    # comprueba como candidato en `test_explain_lista_considera_los_indices`.
+    insertar_volumen(entorno)
+    f = FiltrosPeticiones(**RANGO, franja_id=1, estado="registrada")
+    consulta = repositorio.consulta_lista(f, None)
+    with entorno.fabrica() as db:
+        sql = consulta.compile(db.get_bind(), compile_kwargs={"literal_binds": True})
+        fila = db.execute(text(f"EXPLAIN {sql}")).mappings().first()
+    print("\nEXPLAIN franja+estado:", dict(fila))
+    assert "fecha_franja_estado" in (fila["possible_keys"] or "")
+    assert fila["key"] is not None
+    assert fila["type"] != "ALL"
+
+
 def test_explain_busqueda_por_paciente_considera_su_indice(entorno):
+    insertar_volumen(entorno)
     f = FiltrosPeticiones(**RANGO)
     consulta = repositorio.consulta_lista(f, [1, 2])
     with entorno.fabrica() as db:

@@ -129,6 +129,22 @@ def test_cl13_dieta_no_cambia_de_franja(entorno):
     assert "franja_id" in error(r)["campos"]
 
 
+def test_hd_editar_la_entrega_de_una_dieta_revalida_la_ventana(entorno):
+    # H-d: mover la entrega de una dieta revalida su ventana (CL-08). Con una editable_hasta
+    # holgada (atípica, para aislar la regla), editar en la misma franja mucho después de
+    # fin + ventana_dietas del almuerzo responde 409 fuera_de_ventana.
+    pid = insertar_dieta(entorno, editable_hasta=bog(23))
+    entorno.reloj.ahora = bog(20)
+    r = patch(
+        entorno,
+        "dsuarez",
+        pid,
+        {"version": 1, "entrega_tipo": "franja", "franja_id": entorno.franjas["Almuerzo"]},
+    )
+    assert r.status_code == 409
+    assert error(r)["codigo"] == Codigos.FUERA_DE_VENTANA
+
+
 def test_cl13_cambiar_a_una_franja_donde_ya_esta_el_producto_responde_ya_existe(entorno):
     p = crear(entorno)
     crear(entorno, franja="Comida")

@@ -80,6 +80,38 @@ def test_crear_dieta_con_costo_por_franja(cliente, fabrica_sesion_pruebas):
     assert cuerpo["costos"][0]["valor"] == "21675.92000"  # 5 decimales exactos
 
 
+def test_franjas_de_item_dieta_y_adicional(cliente, fabrica_sesion_pruebas):
+    # H-a: contrato público franjas_de_item (usado por P4). Una dieta devuelve sus franjas
+    # normales; un adicional (sin menu_franja, S-43) devuelve lista vacía.
+    from sgda.modulos.parametros import servicio as parametros_servicio
+
+    _, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
+    csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")
+    dieta = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "dieta", "nombre": "Normal", "codigo": "N",
+            "disponible_desde": "2026-12-01", "motivo": "x",
+            "franjas": [{"franja_id": franja_id, "costo": "100.00000"}],
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )  # fmt: skip
+    assert dieta.status_code == 201, dieta.text
+    adicional = cliente.post(
+        "/menus-dietas",
+        json={
+            "categoria": "adicional", "nombre": "Gelatina", "codigo": "GEL",
+            "disponible_desde": "2026-12-01", "motivo": "x", "cantidad_maxima": 2,
+            "costo": "1500.00000",
+        },
+        headers={"X-CSRF-Token": csrf, **_idem()},
+    )  # fmt: skip
+    assert adicional.status_code == 201, adicional.text
+    with fabrica_sesion_pruebas() as db:
+        assert parametros_servicio.franjas_de_item(db, dieta.json()["id"]) == [franja_id]
+        assert parametros_servicio.franjas_de_item(db, adicional.json()["id"]) == []
+
+
 def test_nombre_duplicado_responde_409(cliente, fabrica_sesion_pruebas):
     _, franja_id = _contrato_con_franja(fabrica_sesion_pruebas)
     csrf = iniciar_sesion(cliente, fabrica_sesion_pruebas, "hoteleria_lider")

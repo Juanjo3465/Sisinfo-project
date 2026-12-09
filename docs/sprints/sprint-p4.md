@@ -257,6 +257,19 @@ Rama `p4/endurecimiento-t0-t2` (sacada de `paquete/p4`). Hallazgos revisados con
 - **M3 · higiene:** trabajo en rama por tramo `p4/endurecimiento-t0-t2`; la migración D7 (`1722ef7`) ya es un commit aislado (migración + 3 líneas en `modelos.py`), separable como PR de propiedad de **B1**.
 - **Verificación:** `ruff check`/`ruff format` en verde; `lint-imports` 14 contratos KEPT, 0 rotos; **374 passed, 1 skipped** (interruptor CL-06) de `pruebas/modulos/peticiones/` + `pruebas/modulos/parametros/` contra MySQL 8 (7 min).
 
+### Endurecimiento T3–T4 — Implementado (2026-12-08)
+
+Rama `p4/endurecimiento-t3-t4` (sacada de `paquete/p4` tras fusionar T0–T2).
+
+- **F-a · `puede_cancelar` no revisaba `es_dieta`:** la regla única de cancelación (D1) ahora bloquea las dietas en `dominio.puede_cancelar` (devuelve `False`); `validar_puede_cancelar` conserva el 409 `operacion_no_permitida` (S-44) poniéndolo antes del chequeo de vencimiento. `test_s44` de dominio cubre ambas.
+- **F-b/G-b · `POST /vista` ya no exige periodo abierto:** marcar vista es un acuse de cocina, no una edición; `marcar_vista` bloquea solo la fila (`_bloquear_fila`) en vez de `_bloquear_con_periodo`. CL-17 solo cubre `POST`/`PATCH`/cancelar. Prueba `test_fb_vista_no_exige_periodo_abierto` (`en_revision` y `aprobado` → 200). Guía P4 (CL-17 y T4) aclarada.
+- **F-c/M-a · EXPLAIN:** el test solo miraba `possible_keys`. Con volumen real (`insertar_volumen`, 200 filas) se añade `test_explain_franja_estado_usa_un_indice_con_volumen` que verifica que el plan **usa** un índice (`key` no nulo) y **no** hace table scan (`type != 'ALL'`); los de `possible_keys` ahora corren con volumen. No se fija un índice concreto: con todo el volumen `cancelada`, MySQL puede preferir el índice FK de `franja_id` al compuesto `fecha_franja_estado` (uso legítimo de índice); el compuesto se comprueba como candidato.
+- **H-a · test de `franjas_de_item`:** `test_franjas_de_item_dieta_y_adicional` en `pruebas/modulos/parametros/test_catalogo_t3.py` (dieta → sus franjas; adicional → `[]`). El cambio de P2 se mantiene en esta integración por decisión del supervisor (no se mueve a un PR aparte de P2).
+- **H-d · revalidar la ventana al editar una dieta:** `modificar` llama `validar_ventana_dieta` cuando `es_dieta=True` y cambia la entrega. Prueba `test_hd_editar_la_entrega_de_una_dieta_revalida_la_ventana` (editar en la misma franja tras fin+ventana → 409 `fuera_de_ventana`; requiere `editable_hasta` holgada porque en el flujo normal esa validación queda cubierta antes por `editable_hasta`).
+- **G-a · orden de validación en T3:** la guía ahora refleja que `PATCH` valida el estado (`validar_puede_modificar`) **antes** que la `version`, para dar el 409 específico en vez de un `cambio_concurrente` genérico.
+- **Pendientes (dependen de otros paquetes, sin acción en P4):** **H-b** 409 `ya_enviado` sin quién/hora (lo expone P5); **H-c** búsqueda `q` por nombre de producto (falta lectura pública en P2); **H-e** D6 del frontend (PR a F1, tramo T7); **M-b** pedidos de lectura a P3 (`resumen_pacientes`, `codigos_de_camas`, `claves_de_dietas`); **M-c** enviar a B1 el arreglo del helper de concurrencia (`ejecutar_en_paralelo`). Todos ya registrados en «Pendiente» más abajo.
+- **Verificación:** `ruff check`/`ruff format` en verde; **379 passed, 1 skipped** (interruptor CL-06) de `pruebas/modulos/peticiones/` + `pruebas/modulos/parametros/` contra MySQL 8 (~9 min).
+
 ## Pruebas
 
 - `pruebas/modulos/peticiones/test_dominio.py` (sin base de datos): CL-01 a CL-09, CL-11 a CL-16 y `test_s14_…`, `test_s16_…`, `test_s20_…`, `test_s24_…`, `test_s30_…`, `test_s42_…`, `test_s43_…`.
