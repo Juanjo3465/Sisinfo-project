@@ -159,7 +159,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Aceptación**
 - Pruebas puras (`pruebas/modulos/envios/test_dominio.py`, 27 casos) cubriendo `test_s15_…`, la frontera de medianoche en Bogotá y los casos CL-02, CL-03 y CL-05. Los casos de S-33 (Nada vía oral) van en T2, porque dependen de datos de la base.
-- Estado: **Implementado** en `paquete/p5` (pendiente de commit).
+- Estado: **Implementado** en `paquete/p5` (`ce7a247`, rama `p5/t1-dominio`). Sin `envios/puertos.py`: P4 ya está en `main` (`9d4e568`) y P5 importa su `servicio` público.
 
 ---
 
@@ -178,6 +178,13 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Aceptación**
 - Pruebas contra MySQL 8: envío por sección (excluye NVO, incluye múltiples registros S-30), envío individual de solo peticiones antes del corte (CL-02), envío tardío vs vencido (`test_s15_…`), lote atómico con 1 elemento ya enviado (CL-07), `no_elaborada` y `no_entregada` (CL-05), y concurrencia con `dos_peticiones_a_la_vez` (CL-04).
+- Estado: **Implementado** en `paquete/p5`. T2a `POST /envios` (`c844544`, rama `p5/t2a-confirmar-envio`) y T2b `POST /marcas-entrega` (`a1aed52`, rama `p5/t2b-marcas-entrega`). 56 pruebas de envíos en verde contra MySQL 8, incluidas CL-04 (concurrencia) y D1 (dos pisos).
+- **Lecturas públicas añadidas a P3 y P4** (solo agregan funciones): `programacion.elementos_de_seccion_para_envio`, `elementos_por_ids_para_envio`, `bloquear_version_para_envio`, `nombre_de_servicio`, `resumen_de_seccion`; `peticiones.estado_para_envio`.
+- **Desviaciones respecto del texto de arriba:**
+  1. `puertos.py` no se creó (P4 ya está en `main`); se importa el `servicio` público de P4.
+  2. Se bloquea la versión con `programacion.bloquear_version_para_envio` antes de leer elementos, para cumplir el orden periodo → versión → elementos.
+  3. El evento `entrega_marcada` usa `dieta_id`, `observacion_id` o `peticion_id`, más `no_elaborada` (bandera). El catálogo de eventos no admite `clase` ni `marca` como texto.
+  4. `POST /marcas-entrega` responde 200 (cambia el estado de un elemento, no crea uno nuevo). El router de `envios` no lleva prefijo común; las rutas van completas.
 
 ---
 
