@@ -174,6 +174,7 @@ def entorno(fabrica_sesion_pruebas, esquema_creable, sesion_de, monkeypatch) -> 
     monkeypatch.setattr("sgda.core.seguridad.FabricaSesion", fabrica_sesion_pruebas)
     monkeypatch.setattr("sgda.core.idempotencia.FabricaSesion", fabrica_sesion_pruebas)
     import sgda.modulos.auditoria.manejadores  # noqa: F401 - gancho de bitácora
+    import sgda.modulos.envios.manejadores  # noqa: F401 - ganchos de P5 hacia P3 y P4 (H-b)
     import sgda.semillas  # noqa: F401 - registra los grupos
     from sgda.core.seguridad import registrar_resolutor_sesion
     from sgda.modulos.peticiones import api as peticiones_api

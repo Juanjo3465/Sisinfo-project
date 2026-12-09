@@ -780,3 +780,54 @@ def resumen_envios_periodo(db: Session, desde: date, hasta: date) -> dict:
         **total,
         "porcentaje_tardios": round(100 * total["tardios"] / envios_n, 1) if envios_n else 0.0,
     }
+
+
+# --- H-b (T5): quién confirmó o marcó, para los 409 `ya_enviado` de P4 ----------------
+
+
+def _texto_envio(
+    db: Session, que: str, envio_id, marcada_por, marcada_en, estado: str
+) -> str | None:
+    if envio_id is not None:
+        envio = repositorio.envio_por_id(db, envio_id)
+        if envio is None:
+            return None
+        quien, cuando = _quien_cuando(db, envio)
+        return mensaje_conflicto(que, quien, cuando, accion="enviada")
+    if estado in MARCAS and marcada_por is not None and marcada_en is not None:
+        return mensaje_conflicto(
+            que,
+            _nombre(db, marcada_por) or "otra persona",
+            marcada_en,
+            accion=f"marcada como {estado.replace('_', ' ')}",
+        )
+    return None
+
+
+def describir_envio(db: Session, tipo: str, elemento_id: int) -> str | None:
+    """Gancho de P4 (y de P3, si se registra): el texto del 409 `ya_enviado` con quién y
+    cuándo. Devuelve `None` si el elemento no tiene envío ni marca."""
+    if tipo == "peticion":
+        peticion = peticiones.estado_para_envio(db, [elemento_id]).get(elemento_id)
+        if peticion is None:
+            return None
+        return _texto_envio(
+            db,
+            "Esta petición",
+            peticion["envio_id"],
+            peticion["marcada_por"],
+            peticion["marcada_en"],
+            peticion["estado"],
+        )
+    base = programacion.elementos_por_ids_para_envio(db, [elemento_id], [])
+    dieta = next((d for d in base["dietas"] if d["id"] == elemento_id), None)
+    if dieta is None:
+        return None
+    return _texto_envio(
+        db,
+        "Esta dieta",
+        dieta["envio_id"],
+        dieta["marcada_por"],
+        dieta["marcada_en"],
+        dieta["estado"],
+    )
