@@ -29,7 +29,7 @@ Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (
 | T4a | Historial y detalle (frontend) | `0238f6c` | Implementado |
 | T4b | Por despachar (frontend) | `b710049` | Implementado |
 | T4c | Contingencia PC-02 (frontend) | `73de06c` | Implementado |
-| T4d | Accesibilidad a 1440 y 390 px, marcas de Por despachar | `67a3ba3` | Implementado |
+| T4d | Accesibilidad a 1440 y 390 px, marcas de Por despachar | `39a781c` | Implementado |
 | T5 | H-b: 409 `ya_enviado` con quién y hora | `a9d31e9` | Implementado |
 | Revisión | F-1, F-2, M-1, H-1 | `ced8e3a` | Implementado |
 
