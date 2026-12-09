@@ -39,6 +39,8 @@ def test_contratista_y_hoteleria_ven_el_historial_con_quien_y_cuando(entorno):
         assert r.status_code == 200, r.text
         cuerpo = r.json()
         assert cuerpo["total"] == 1 and cuerpo["elementos"][0]["id"] == envio_id
+        assert cuerpo["elementos"][0]["franja"]["nombre"] == "Almuerzo"
+        assert cuerpo["elementos"][0]["seccion"]["codigo"] == "12S"
         assert cuerpo["elementos"][0]["confirmado_por"]["nombre"] == "Julián Ríos"
         assert cuerpo["elementos"][0]["confirmado_en"].endswith("Z")
 

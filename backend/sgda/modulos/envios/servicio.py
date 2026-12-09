@@ -497,10 +497,33 @@ def _nombres(db: Session, ids: list[int | None]) -> dict[int, str]:
     return {uid: r["nombre_completo"] for uid, r in resumen.items()}
 
 
-def _resumen_envio(envio: Envio, nombres: dict[int, str]) -> dict:
+def _lugares(db: Session, envios: list[Envio]) -> dict:
+    """Nombres de franja, piso y sección de una página de envíos (para la lista y el detalle)."""
+    return {
+        "franjas": {
+            f: parametros.obtener_franja(db, f).nombre for f in {e.franja_id for e in envios}
+        },
+        "servicios": {
+            s: programacion.nombre_de_servicio(db, s) for s in {e.servicio_id for e in envios}
+        },
+        "secciones": {
+            s: programacion.resumen_de_seccion(db, s)
+            for s in {e.seccion_id for e in envios if e.seccion_id is not None}
+        },
+    }
+
+
+def _resumen_envio(envio: Envio, nombres: dict[int, str], lugares: dict) -> dict:
+    seccion = lugares["secciones"].get(envio.seccion_id) if envio.seccion_id else None
     return {
         "id": envio.id,
         "fecha": envio.fecha.isoformat(),
+        "franja": {"id": envio.franja_id, "nombre": lugares["franjas"].get(envio.franja_id)},
+        "servicio": {
+            "id": envio.servicio_id,
+            "nombre": lugares["servicios"].get(envio.servicio_id),
+        },
+        "seccion": seccion,
         "franja_id": envio.franja_id,
         "servicio_id": envio.servicio_id,
         "seccion_id": envio.seccion_id,
@@ -525,8 +548,9 @@ def listar(db: Session, usuario: UsuarioActual, filtros) -> dict:
     )
     pagina = paginar(db, repositorio.consulta_listado(filtros, secciones_q), filtros)
     nombres = _nombres(db, [e.confirmado_por for e in pagina.elementos])
+    lugares = _lugares(db, pagina.elementos)
     return {
-        "elementos": [_resumen_envio(e, nombres) for e in pagina.elementos],
+        "elementos": [_resumen_envio(e, nombres, lugares) for e in pagina.elementos],
         "total": pagina.total,
         "pagina": pagina.pagina,
         "tamano": pagina.tamano,
@@ -541,7 +565,7 @@ def detalle(db: Session, usuario: UsuarioActual, envio_id: int) -> dict:
         raise NoEncontrado("El envío no existe.")
     elementos = programacion.elementos_de_envio(db, envio.id)
     nombres = _nombres(db, [envio.confirmado_por])
-    resumen = _resumen_envio(envio, nombres)
+    resumen = _resumen_envio(envio, nombres, _lugares(db, [envio]))
     return {
         **resumen,
         "servicio": {
