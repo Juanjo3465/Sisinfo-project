@@ -6,6 +6,7 @@ devuelve el servicio real de P3. Las pruebas de API corren contra P3 real en MyS
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from datetime import date, datetime
 from typing import Any, Protocol
 
@@ -79,6 +80,33 @@ class ServicioProgramacion(Protocol):
 
     def listar_criterios(self, db: Session) -> Any:
         """`RespuestaCriterios`: criterios de prioridad con su nombre."""
+        ...
+
+    def resumen_pacientes(
+        self, db: Session, paciente_ids: Iterable[int]
+    ) -> dict[int, dict[str, Any]]:
+        """`{paciente_id: {"nombre", "historia_clinica"}}` en lote, para nombre e historia
+        en listas y detalle (sin N+1)."""
+        ...
+
+    def codigos_de_camas(self, db: Session, cama_ids: Iterable[int]) -> dict[int, str]:
+        """`{cama_id: codigo}` en lote, para el código de cama en listas y detalle."""
+        ...
+
+    def claves_de_dietas(
+        self, db: Session, dieta_ids: Iterable[int]
+    ) -> dict[int, tuple[int, date, int]]:
+        """`{dieta_id: (paciente_id, fecha, franja_id)}`: clave de franja (D2) de cada dieta,
+        para el enriquecedor de peticiones."""
+        ...
+
+    def registrar_enriquecedor_peticiones(self, funcion: Any) -> None:
+        """P3 llama `funcion(db, dieta_ids)` y espera `{dieta_id: [peticiones de la franja]}`."""
+        ...
+
+    def ve_datos_de_salud(self, usuario: Any) -> bool:
+        """Regla única de P3 para quién puede ver identidad del paciente (nombre, historia,
+        cama). P4 la reutiliza para no duplicar el conjunto de permisos [LT 11.5]."""
         ...
 
 

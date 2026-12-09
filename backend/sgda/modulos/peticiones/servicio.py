@@ -59,6 +59,13 @@ from .esquemas import (
 )
 from .modelos import PeticionExtra
 
+
+def _ve_datos_de_salud(usuario: UsuarioActual) -> bool:
+    """Quién ve identidad del paciente (nombre, historia, cama) en las respuestas: la regla
+    única de P3, reutilizada por su puerto para no duplicar permisos [LT 11.5]."""
+    return puertos.programacion().ve_datos_de_salud(usuario)
+
+
 # --- POST /peticiones-extra (T2) -------------------------------------------------------------
 
 
@@ -181,6 +188,9 @@ def registrar(
         productos={producto.id: producto},
         franjas={entrega.franja.id: (entrega.franja.nombre, entrega.franja.tipo)},
         usuarios={usuario.id: usuario.nombre},
+        # Quien registra siempre tiene permiso de datos de salud: identidad en la respuesta
+        # (M-b), igual que en lista y detalle. La cama sale de `ubicacion` (ya consultada).
+        pacientes=programacion.resumen_pacientes(db, {peticion.paciente_id}),
     )
     _catalogo_de_ubicaciones(db, nombres)
     return _salida(peticion, nombres, ubicacion=ubicacion, novedad_creada=novedad)
@@ -285,7 +295,7 @@ def modificar(
     }
     antes_cambio, despues_cambio = auditoria.diferencias(antes, {**antes, **nuevos})
     if not despues_cambio:  # nada que cambiar: no se escribe ni se avisa
-        return _salida(peticion, _nombres(db, [peticion]))
+        return _salida(peticion, _nombres(db, [peticion], _ve_datos_de_salud(usuario)))
 
     claves = SimpleNamespace(
         id=peticion.id,
@@ -319,7 +329,7 @@ def modificar(
         _datos_evento(peticion, franja_anterior_id=franja_anterior),
         ahora=ahora,
     )
-    return _salida(peticion, _nombres(db, [peticion]))
+    return _salida(peticion, _nombres(db, [peticion], _ve_datos_de_salud(usuario)))
 
 
 def _cancelar(
@@ -355,7 +365,7 @@ def cancelar(
         antes={"estado": dominio.ESTADO_REGISTRADA},
         despues={**despues, "motivo_cancelacion": "usuario"},
     )
-    return _salida(peticion, _nombres(db, [peticion]))
+    return _salida(peticion, _nombres(db, [peticion], _ve_datos_de_salud(usuario)))
 
 
 # --- Consultas y vista (T4) ------------------------------------------------------------------
@@ -364,16 +374,17 @@ def cancelar(
 @caso_de_uso
 def listar(db: Session, usuario: UsuarioActual, filtros: FiltrosPeticiones) -> dict:
     """`GET /peticiones-extra` con lista blanca de filtros [API 8]. `q` busca pacientes
-    (cama, nombre o historia) con P3; la búsqueda por nombre de producto queda pendiente
-    de una lectura pública de P2."""
+    (cama, nombre o historia) con P3 **y** nombre o código de producto con P2; la petición
+    entra si coincide por paciente o por producto."""
     exigir_permiso(usuario, "peticiones.consultar")
-    pacientes = None
+    pacientes = menus = None
     if filtros.q:
         pacientes = puertos.programacion().pacientes_que_coinciden(
             db, filtros.q, servicio_id=filtros.servicio_id, seccion_id=filtros.seccion_id
         )
-    pagina = paginar(db, repositorio.consulta_lista(filtros, pacientes), filtros)
-    nombres = _nombres(db, pagina.elementos)
+        menus = parametros.buscar_items_por_nombre(db, filtros.q)
+    pagina = paginar(db, repositorio.consulta_lista(filtros, pacientes, menus), filtros)
+    nombres = _nombres(db, pagina.elementos, _ve_datos_de_salud(usuario))
     return {
         "elementos": [_salida(p, nombres) for p in pagina.elementos],
         "total": pagina.total,
@@ -389,7 +400,7 @@ def detalle(db: Session, usuario: UsuarioActual, peticion_id: int) -> dict:
     peticion = repositorio.obtener(db, peticion_id)
     if peticion is None:
         raise NoEncontrado("La petición no existe.")
-    nombres = _nombres(db, [peticion])
+    nombres = _nombres(db, [peticion], _ve_datos_de_salud(usuario))
     datos = {
         **_campos_salida(peticion, nombres),
         "motivo_cancelacion": peticion.motivo_cancelacion,

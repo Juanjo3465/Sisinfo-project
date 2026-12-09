@@ -85,10 +85,18 @@ def bloquear_varias(db: Session, peticion_ids: list[int]) -> list[PeticionExtra]
     )
 
 
-def consulta_lista(filtros: FiltrosPeticiones, pacientes: list[int] | None) -> Select:
+def consulta_lista(
+    filtros: FiltrosPeticiones,
+    pacientes: list[int] | None,
+    menus: list[int] | None = None,
+) -> Select:
     """Lista con lista blanca de filtros, orden estable `fecha DESC, id DESC` [LT 9.4].
     Índices: `servicio_fecha` (piso), `fecha_franja_estado` (franja/estado) y
-    `paciente_fecha_franja` (búsqueda por paciente)."""
+    `paciente_fecha_franja` (búsqueda por paciente).
+
+    Cuando hay búsqueda `q`, `pacientes` y `menus` traen los paciente_id y menu_dieta_id
+    que coinciden (en P3 y P2); la petición entra si coincide por paciente **o** por
+    producto. `None` en ambos = sin búsqueda `q`."""
     consulta = select(PeticionExtra).where(
         PeticionExtra.fecha.between(filtros.desde, filtros.hasta)
     )
@@ -102,8 +110,13 @@ def consulta_lista(filtros: FiltrosPeticiones, pacientes: list[int] | None) -> S
     ):
         if valor is not None:
             consulta = consulta.where(columna == valor)
-    if pacientes is not None:
-        consulta = consulta.where(PeticionExtra.paciente_id.in_(pacientes))
+    if pacientes is not None or menus is not None:
+        consulta = consulta.where(
+            or_(
+                PeticionExtra.paciente_id.in_(pacientes or []),
+                PeticionExtra.menu_dieta_id.in_(menus or []),
+            )
+        )
     return consulta.order_by(PeticionExtra.fecha.desc(), PeticionExtra.id.desc())
 
 

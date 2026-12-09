@@ -593,6 +593,7 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
   - Un solo cambio de dieta por paciente y franja (409 `cambio_dieta_repetido`).
   - Si la dieta de la lista ya se envió, `justificacion` es obligatoria (400) y se crea la novedad `cambio_dieta_enviada`.
 - **Modificar y cancelar:** hasta `editable_hasta` (hora de entrega menos la antelación general, que configura el líder de Nutrición). Una petición "Ahora" no se modifica, y ninguna se modifica ni cancela después de su `editable_hasta` o si ya se envió (409 `edicion_vencida` o `ya_enviado`). Cancelar la última petición de una novedad `muchas_peticiones` la cierra sola.
+- **Identidad del paciente (LT 11.5):** `paciente.nombre`, `paciente.historia_clinica` y `cama.codigo` solo se devuelven a quien tiene permiso de datos de salud (Nutrición, Enfermería y Contratista —este para la entrega—). Hotelería consulta la lista y el detalle, pero recibe esos tres campos en `null` (el `id` del paciente y de la cama siempre viajan). Los avisos del contratista en Inicio nunca traen identidad.
 - **Periodo:** ver 1.10.
 - **Estados:** `registrada` → `enviada` → (`no_entregada`); `registrada` → `no_elaborada`; `registrada` → `cancelada`. `motivo_cancelacion`: `usuario`, `cambio_de_dieta` o `novedad`.
 - Eventos `peticion_registrada`, `peticion_modificada`, `peticion_cancelada`.

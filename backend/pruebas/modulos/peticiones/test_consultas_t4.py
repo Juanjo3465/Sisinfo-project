@@ -86,6 +86,46 @@ def test_q_busca_pacientes_con_programacion(entorno):
     assert ids(get(entorno, "npardo", **RANGO, q="otra")) == []
 
 
+@pytest.mark.parametrize("usuario", ["dsuarez", "npardo", "jrios.ext"])
+def test_mb_identidad_visible_con_permiso_de_salud(entorno, usuario):
+    """M-b: nutrición, enfermería y contratista (ven datos de salud) reciben nombre,
+    historia y código de cama del paciente en lista y detalle [API 8], [LT 11.5]."""
+    p = crear(entorno)
+    fila = get(entorno, usuario, **RANGO).json()["elementos"][0]
+    assert fila["paciente"] == {
+        "id": entorno.paciente_id,
+        "nombre": "Paciente Sintético Uno",
+        "historia_clinica": "9000000001",
+    }
+    assert fila["cama"] == {"id": entorno.cama_id, "codigo": "122701"}
+    detalle = get(entorno, usuario, ruta=f"/{p['id']}").json()
+    assert detalle["paciente"]["nombre"] == "Paciente Sintético Uno"
+    assert detalle["paciente"]["historia_clinica"] == "9000000001"
+    assert detalle["cama"]["codigo"] == "122701"
+
+
+def test_mb_hoteleria_no_ve_identidad_del_paciente(entorno):
+    """M-b/LT 11.5: hotelería consulta peticiones pero no tiene permiso de datos de salud;
+    nombre, historia y código de cama llegan en `null` (sin fuga de identidad)."""
+    p = crear(entorno)
+    fila = get(entorno, "lmartinez", **RANGO).json()["elementos"][0]
+    assert fila["paciente"] == {"id": entorno.paciente_id, "nombre": None, "historia_clinica": None}
+    assert fila["cama"] == {"id": entorno.cama_id, "codigo": None}
+    detalle = get(entorno, "lmartinez", ruta=f"/{p['id']}").json()
+    assert detalle["paciente"]["nombre"] is None
+    assert detalle["paciente"]["historia_clinica"] is None
+    assert detalle["cama"]["codigo"] is None
+
+
+def test_hc_q_busca_por_nombre_o_codigo_de_producto(entorno):
+    # H-c: `q` también coincide por nombre o código de producto (P2), no solo por paciente
+    # (P3). La petición entra si coincide por paciente o por producto.
+    gel = crear(entorno, item="GEL")
+    crear(entorno, item="YOG")
+    assert ids(get(entorno, "npardo", **RANGO, q="gelat")) == [gel["id"]]  # por nombre
+    assert ids(get(entorno, "npardo", **RANGO, q="gel")) == [gel["id"]]  # por código
+
+
 def test_paginacion_orden_estable(entorno):
     primera = crear(entorno, item="GEL")
     segunda = crear(entorno, item="YOG")

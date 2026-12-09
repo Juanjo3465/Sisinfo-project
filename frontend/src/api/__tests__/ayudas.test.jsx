@@ -94,6 +94,48 @@ describe('Ayudas de API (T6)', () => {
     expect(result.current.confirmacionPendiente).toBeNull();
   });
 
+  it('useAccionConConfirmacion fusiona los datos extra de confirmar(extra) sobre el último argumento (H-e/D6)', async () => {
+    let datosConfirmados = null;
+    const ejecutar = vi.fn(async (datos, { confirmar }) => {
+      if (!confirmar) {
+        throw new ErrorApi(409, { error: { codigo: 'requiere_confirmacion', mensaje: '¿?' } });
+      }
+      datosConfirmados = datos;
+      return { ok: true };
+    });
+
+    const { result } = renderHook(() => useAccionConConfirmacion(ejecutar));
+    await act(async () => {
+      await result.current.lanzar({ id: 1, cantidad: 2 });
+    });
+    await act(async () => {
+      await result.current.confirmar({ justificacion: 'La dieta ya se envió' });
+    });
+    expect(datosConfirmados).toEqual({ id: 1, cantidad: 2, justificacion: 'La dieta ya se envió' });
+  });
+
+  it('useAccionConConfirmacion ignora un evento pasado a confirmar (no lo fusiona en el cuerpo)', async () => {
+    let datosConfirmados = null;
+    const ejecutar = vi.fn(async (datos, { confirmar }) => {
+      if (!confirmar) {
+        throw new ErrorApi(409, { error: { codigo: 'requiere_confirmacion', mensaje: '¿?' } });
+      }
+      datosConfirmados = datos;
+      return { ok: true };
+    });
+
+    const { result } = renderHook(() => useAccionConConfirmacion(ejecutar));
+    await act(async () => {
+      await result.current.lanzar({ id: 1 });
+    });
+    // onClick entregaría un SyntheticEvent: no debe mezclarse en el cuerpo.
+    const eventoFalso = new Event('click');
+    await act(async () => {
+      await result.current.confirmar(eventoFalso);
+    });
+    expect(datosConfirmados).toEqual({ id: 1 });
+  });
+
   it('erroresDeCampo enfoca el primer campo con error', () => {
     const focus = vi.fn();
     const res = erroresDeCampo(
