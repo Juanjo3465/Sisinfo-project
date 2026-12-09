@@ -1,0 +1,361 @@
+"""Despacho y envíos (P5) [API 9]. Un caso de uso por transacción [LT 7.2].
+
+Orden de bloqueo fijo [LT 7.4]: periodo (`exigir_periodo_abierto`) → versión
+(`bloquear_version_para_envio`) → elementos (lo bloquea P3 y P4 por id, en orden).
+Todas las validaciones van antes de escribir: un solo elemento que no cuadre deja el
+envío completo sin crear (CL-07).
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta
+
+from sqlalchemy.orm import Session
+
+from sgda.core import eventos
+from sgda.core.concurrencia import mensaje_conflicto
+from sgda.core.db import caso_de_uso
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.seguridad import UsuarioActual, exigir_permiso
+from sgda.core.tiempo import a_iso_utc, ahora_utc
+from sgda.modulos.acceso import servicio as acceso
+from sgda.modulos.auditoria import servicio as auditoria
+from sgda.modulos.parametros import servicio as parametros
+from sgda.modulos.peticiones import servicio as peticiones
+from sgda.modulos.programacion import servicio as programacion
+
+from . import dominio, repositorio
+from .dominio import FranjaEnvio
+from .esquemas import EnvioIndividual, EnvioNuevo, EnvioSeccion
+from .modelos import Envio
+
+TABLA = "envio"
+PERMISO_CONFIRMAR = "envios.confirmar"
+PROGRAMADA = "programada"
+REGISTRADA = "registrada"
+ENVIADA = "enviada"
+MARCAS = ("no_elaborada", "no_entregada")
+
+
+def _sin_zona(instante: datetime) -> datetime:
+    """Los instantes se guardan en UTC sin zona [MD 1]."""
+    return instante.astimezone(UTC).replace(tzinfo=None) if instante.tzinfo else instante
+
+
+def _nombre(db: Session, usuario_id: int | None) -> str | None:
+    if usuario_id is None:
+        return None
+    resumen = acceso.obtener_usuarios_resumen(db, [usuario_id]).get(usuario_id)
+    return resumen["nombre_completo"] if resumen else None
+
+
+def _quien_cuando(db: Session, envio: Envio) -> tuple[str, datetime]:
+    return _nombre(db, envio.confirmado_por) or "otra persona", envio.confirmado_en
+
+
+def _franjas(db: Session, fecha: date) -> list[FranjaEnvio]:
+    return dominio.franjas_desde_parametros(parametros.obtener_franjas_del_dia(db, fecha), fecha)
+
+
+def _franja(franjas: list[FranjaEnvio], franja_id: int) -> FranjaEnvio:
+    for franja in franjas:
+        if franja.id == franja_id:
+            return franja
+    raise DatosInvalidos({"franja_id": "La franja no existe ese día."})
+
+
+def _tardio(
+    db: Session, fecha: date, franja: FranjaEnvio, franjas: list[FranjaEnvio], ahora: datetime
+) -> bool:
+    """S-15: `tardio` o `409 envio_vencido`, según el límite de la franja (CL-03)."""
+    normales = [f for f in franjas if f.tipo == dominio.FRANJA_NORMAL]
+    siguiente_dia = _franjas(db, fecha + timedelta(days=1))
+    primera_manana = min(
+        (f for f in siguiente_dia if f.tipo == dominio.FRANJA_NORMAL),
+        key=lambda f: f.inicio,
+        default=None,
+    )
+    limite = dominio.limite_envio(franja, normales, primera_manana)
+    return dominio.evaluar_oportunidad_envio(ahora, franja, limite)
+
+
+def _ya_enviado(db: Session, que: str, envio_id: int) -> Conflicto:
+    envio = repositorio.envio_por_id(db, envio_id)
+    if envio is None:  # no debería pasar: el id viene de un envío existente
+        return Conflicto(f"{que} ya fue enviada.", Codigos.YA_ENVIADO)
+    quien, cuando = _quien_cuando(db, envio)
+    return Conflicto(mensaje_conflicto(que, quien, cuando, accion="enviada"), Codigos.YA_ENVIADO)
+
+
+def _ya_marcado(
+    db: Session, que: str, marca: str, usuario_id: int | None, cuando: datetime | None
+) -> Conflicto:
+    texto = f"{que} ya fue marcada como {marca.replace('_', ' ')}."
+    if usuario_id is not None and cuando is not None:
+        texto = mensaje_conflicto(
+            que, _nombre(db, usuario_id) or "otra persona", cuando,
+            accion=f"marcada como {marca.replace('_', ' ')}",
+        )  # fmt: skip
+    return Conflicto(texto, Codigos.YA_ENVIADO)
+
+
+def _dieta_pendiente(db: Session, dieta: dict, que: str) -> None:
+    estado = dieta["estado"]
+    if estado == PROGRAMADA:
+        return
+    if estado in MARCAS:
+        raise _ya_marcado(db, que, estado, dieta["marcada_por"], dieta["marcada_en"])
+    if dieta["envio_id"] is not None:
+        raise _ya_enviado(db, que, dieta["envio_id"])
+    raise Conflicto(f"{que} ya no está programada.", Codigos.OPERACION_NO_PERMITIDA)
+
+
+def _peticion_pendiente(db: Session, peticion: dict) -> None:
+    estado = peticion["estado"]
+    if estado == REGISTRADA:
+        return
+    que = "Esta petición"
+    if estado in MARCAS:
+        raise _ya_marcado(db, que, estado, peticion["marcada_por"], peticion["marcada_en"])
+    if peticion["envio_id"] is not None:
+        raise _ya_enviado(db, que, peticion["envio_id"])
+    raise Conflicto("La petición ya no está registrada.", Codigos.OPERACION_NO_PERMITIDA)
+
+
+def _mismo_envio(fecha: date, franja_id: int, datos: EnvioIndividual) -> None:
+    if fecha != datos.fecha or franja_id != datos.franja_id:
+        raise DatosInvalidos(
+            {"elementos": "Todos los elementos deben ser de la misma fecha y franja del envío."}
+        )
+
+
+def _plan_seccion(db: Session, datos: EnvioSeccion) -> dict:
+    base = programacion.elementos_de_seccion_para_envio(
+        db, datos.fecha, datos.franja_id, datos.seccion_id
+    )
+    dieta_por_id = {d["id"]: d for d in base["dietas"]}
+    dietas = [d for d in base["dietas"] if d["estado"] == PROGRAMADA and not d["sin_servicio"]]
+    observaciones = [
+        o
+        for o in base["observaciones"]
+        if o["estado"] == PROGRAMADA and dieta_por_id[o["dieta_id"]]["estado"] == PROGRAMADA
+    ]
+    pendientes_peticion = peticiones.peticiones_pendientes_de_envio(
+        db, datos.fecha, datos.franja_id, datos.seccion_id
+    )
+    if not (dietas or observaciones or pendientes_peticion):
+        return {"vacio": True}
+    servicios = {d["servicio"]["id"] for d in dietas}
+    servicios |= {dieta_por_id[o["dieta_id"]]["servicio"]["id"] for o in observaciones}
+    servicios |= {p["servicio_id"] for p in pendientes_peticion}
+    return {
+        "vacio": False,
+        "dietas": [d["id"] for d in dietas],
+        "observaciones": [o["id"] for o in observaciones],
+        "peticiones": [p["id"] for p in pendientes_peticion],
+        "versiones": {d["version_id"] for d in dietas}
+        | {dieta_por_id[o["dieta_id"]]["version_id"] for o in observaciones},
+        "servicios": servicios,
+        "secciones": {datos.seccion_id},
+    }
+
+
+def _plan_individual(db: Session, datos: EnvioIndividual) -> dict:
+    claves = [(e.clase, e.id) for e in datos.elementos]
+    if len(set(claves)) != len(claves):
+        raise DatosInvalidos({"elementos": "Hay elementos repetidos en el envío."})
+    dieta_ids = [e.id for e in datos.elementos if e.clase == "dieta"]
+    observacion_ids = [e.id for e in datos.elementos if e.clase == "observacion"]
+    peticion_ids = [e.id for e in datos.elementos if e.clase == "peticion"]
+
+    base = programacion.elementos_por_ids_para_envio(db, dieta_ids, observacion_ids)
+    dietas = {d["id"]: d for d in base["dietas"]}
+    observaciones = {o["id"]: o for o in base["observaciones"]}
+    peticiones_por_id = peticiones.estado_para_envio(db, peticion_ids)
+    if (
+        any(i not in dietas for i in dieta_ids)
+        or any(i not in observaciones for i in observacion_ids)
+        or any(i not in peticiones_por_id for i in peticion_ids)
+    ):
+        raise NoEncontrado("Alguno de los elementos no existe.")
+
+    servicios: set[int] = set()
+    secciones: set[int] = set()
+    versiones: set[int] = set()
+    for i in dieta_ids:
+        d = dietas[i]
+        _mismo_envio(d["fecha"], d["franja_id"], datos)
+        if d["sin_servicio"]:  # S-33: nada vía oral no se envía ni se marca (CL-08)
+            raise DatosInvalidos({"elementos": "«Nada vía oral» no se envía ni se marca."})
+        _dieta_pendiente(db, d, "Esta dieta")
+        servicios.add(d["servicio"]["id"])
+        secciones.add(d["seccion"]["id"])
+        versiones.add(d["version_id"])
+    for i in observacion_ids:
+        o = observaciones[i]
+        d = dietas[o["dieta_id"]]
+        _mismo_envio(d["fecha"], d["franja_id"], datos)
+        if d["estado"] != PROGRAMADA:
+            raise Conflicto(
+                "La dieta de esta observación ya no está programada.",
+                Codigos.OPERACION_NO_PERMITIDA,
+            )
+        if o["estado"] != PROGRAMADA:
+            if o["estado"] in MARCAS:
+                raise _ya_marcado(
+                    db, "Esta observación", o["estado"], o["marcada_por"], o["marcada_en"]
+                )
+            if o["envio_id"] is not None:
+                raise _ya_enviado(db, "Esta observación", o["envio_id"])
+            raise Conflicto("La observación ya no está programada.", Codigos.OPERACION_NO_PERMITIDA)
+        servicios.add(d["servicio"]["id"])
+        secciones.add(d["seccion"]["id"])
+        versiones.add(d["version_id"])
+    for i in peticion_ids:
+        p = peticiones_por_id[i]
+        _mismo_envio(p["fecha"], p["franja_id"], datos)
+        _peticion_pendiente(db, p)
+        servicios.add(p["servicio_id"])
+        secciones.add(p["seccion_id"])
+
+    if len(servicios) > 1:  # D1: un envío individual es de un solo piso
+        raise DatosInvalidos({"elementos": "Un envío individual debe ser de un solo piso."})
+    return {
+        "vacio": False,
+        "dietas": dieta_ids,
+        "observaciones": observacion_ids,
+        "peticiones": peticion_ids,
+        "versiones": versiones,
+        "servicios": servicios,
+        "secciones": secciones,
+    }
+
+
+def _sin_pendientes_en_seccion(db: Session, datos: EnvioSeccion) -> Conflicto:
+    """CL-01: nada pendiente en la sección; el 409 dice quién confirmó el último envío."""
+    ultimo = repositorio.ultimo_envio_de_seccion(db, datos.fecha, datos.franja_id, datos.seccion_id)
+    if ultimo is None:
+        return Conflicto("No queda nada pendiente de envío en esta sección.", Codigos.YA_ENVIADO)
+    quien, cuando = _quien_cuando(db, ultimo)
+    return Conflicto(
+        mensaje_conflicto("Esta sección", quien, cuando, accion="confirmada"), Codigos.YA_ENVIADO
+    )
+
+
+def _exigir_version(version: dict | None, franja: FranjaEnvio, plan: dict) -> None:
+    """CL-02: con dietas u observaciones, la versión tiene que ser definitiva y vigente."""
+    if not (plan["dietas"] or plan["observaciones"]):
+        return
+    dominio.exigir_version_definitiva(version, franja.nombre, franja.corte)
+    if plan["versiones"] != {version["id"]}:
+        raise Conflicto(
+            "Esa lista ya no es la vigente; recarga Por despachar.",
+            Codigos.VERSION_NO_VIGENTE,
+        )
+
+
+def _respuesta(
+    db: Session,
+    envio: Envio,
+    franja: FranjaEnvio,
+    version: dict | None,
+    plan: dict,
+    usuario: UsuarioActual,
+) -> dict:
+    return {
+        "id": envio.id,
+        "modo": envio.modo,
+        "fecha": envio.fecha.isoformat(),
+        "franja": {"id": franja.id, "nombre": franja.nombre},
+        "servicio": {
+            "id": envio.servicio_id,
+            "nombre": programacion.nombre_de_servicio(db, envio.servicio_id),
+        },
+        "seccion": (
+            programacion.resumen_de_seccion(db, envio.seccion_id) if envio.seccion_id else None
+        ),
+        "version": _version_salida(version, plan),
+        "elementos": {
+            "dietas": len(plan["dietas"]),
+            "observaciones": len(plan["observaciones"]),
+            "peticiones": len(plan["peticiones"]),
+        },
+        "tardio": envio.tardio,
+        "confirmado_por": {"id": usuario.id, "nombre": _nombre(db, usuario.id)},
+        "confirmado_en": a_iso_utc(envio.confirmado_en),
+    }
+
+
+def _version_salida(version: dict | None, plan: dict) -> dict | None:
+    if version is None or not plan["versiones"]:
+        return None
+    return {"id": version["id"], "numero": version["numero"]}
+
+
+@caso_de_uso
+def confirmar(
+    db: Session, usuario: UsuarioActual, datos: EnvioNuevo, ahora: datetime | None = None
+) -> dict:
+    """`POST /envios` [API 9]: confirma lo pendiente de una sección o elementos concretos."""
+    exigir_permiso(usuario, PERMISO_CONFIRMAR)
+    ahora = ahora or ahora_utc()
+
+    parametros.exigir_periodo_abierto(db, datos.fecha)  # periodo (CL-09)
+    franjas = _franjas(db, datos.fecha)
+    franja = _franja(franjas, datos.franja_id)
+    version = programacion.obtener_version_definitiva(db, datos.fecha, franja.id)
+    if version is not None:
+        programacion.bloquear_version_para_envio(db, version["id"])  # versión
+    tardio = _tardio(db, datos.fecha, franja, franjas, ahora)  # S-15 y CL-03
+
+    if isinstance(datos, EnvioSeccion):
+        plan = _plan_seccion(db, datos)
+        if plan["vacio"]:
+            raise _sin_pendientes_en_seccion(db, datos)
+    else:
+        plan = _plan_individual(db, datos)
+    _exigir_version(version, franja, plan)
+
+    total = len(plan["dietas"]) + len(plan["observaciones"]) + len(plan["peticiones"])
+    if len(plan["servicios"]) != 1:
+        raise DatosInvalidos({"elementos": "No hay un piso único para este envío."})
+    envio = repositorio.crear_envio(
+        db,
+        fecha=datos.fecha,
+        franja_id=franja.id,
+        servicio_id=next(iter(plan["servicios"])),
+        seccion_id=next(iter(plan["secciones"])) if len(plan["secciones"]) == 1 else None,
+        modo=datos.modo,
+        version_id=version["id"] if plan["versiones"] and version else None,
+        origen="sistema",
+        fila_carga_id=None,
+        elementos=total,
+        tardio=tardio,
+        confirmado_por=usuario.id,
+        confirmado_en=_sin_zona(ahora),
+    )
+    if plan["dietas"] or plan["observaciones"]:
+        programacion.marcar_enviadas(db, envio.id, plan["dietas"], plan["observaciones"])
+    if plan["peticiones"]:
+        peticiones.marcar_enviadas(db, plan["peticiones"], envio.id)
+
+    auditoria.registrar(
+        db,
+        usuario,
+        "confirmar",
+        tabla=TABLA,
+        registro_id=envio.id,
+        despues={"modo": datos.modo, "elementos": total, "tardio": tardio},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.ENVIO_CONFIRMADO,
+        {
+            "envio_id": envio.id,
+            "fecha": datos.fecha.isoformat(),
+            "franja_id": franja.id,
+            "tardio": tardio,
+        },
+        ahora=ahora,
+    )
+    return _respuesta(db, envio, franja, version, plan, usuario)

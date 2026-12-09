@@ -650,3 +650,23 @@ def crear_peticion_contingencia(
     auditoria.registrar(db, usuario, "crear", tabla=TABLA, registro_id=peticion.id, despues=despues)
     eventos.publicar(db, eventos.Evento.PETICION_REGISTRADA, _datos_evento(peticion), ahora=ahora)
     return peticion.id
+
+
+def estado_para_envio(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
+    """Lectura para P5 (envíos, T2a): estado, envío y marca de cada petición, sin bloquear.
+
+    P5 la usa para decidir qué se puede enviar y para armar el 409 `ya_enviado` con quién
+    y cuándo, sin importar el modelo de `peticion_extra`."""
+    return {
+        p.id: {
+            "fecha": p.fecha,
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "seccion_id": p.seccion_id,
+            "estado": p.estado,
+            "envio_id": p.envio_id,
+            "marcada_por": p.marcada_por,
+            "marcada_en": p.marcada_en,
+        }
+        for p in repositorio.por_ids_para_envio(db, peticion_ids)
+    }

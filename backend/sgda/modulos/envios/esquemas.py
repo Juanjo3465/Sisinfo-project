@@ -1,0 +1,38 @@
+"""Cuerpos de `POST /envios` [API 9]. `extra="forbid"`: un campo desconocido responde 400."""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+
+class _Base(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class ElementoEnvio(_Base):
+    clase: Literal["dieta", "observacion", "peticion"]
+    id: int
+
+
+class EnvioSeccion(_Base):
+    """Confirma lo pendiente de una sección en una franja (dietas, observaciones y peticiones)."""
+
+    modo: Literal["seccion"]
+    fecha: date
+    franja_id: int
+    seccion_id: int
+
+
+class EnvioIndividual(_Base):
+    """Confirma elementos concretos, todos de la misma fecha, franja y piso (D1)."""
+
+    modo: Literal["individual"]
+    fecha: date
+    franja_id: int
+    elementos: list[ElementoEnvio] = Field(min_length=1, max_length=500)
+
+
+EnvioNuevo = Annotated[EnvioSeccion | EnvioIndividual, Field(discriminator="modo")]
