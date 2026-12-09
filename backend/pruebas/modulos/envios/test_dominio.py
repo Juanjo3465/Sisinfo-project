@@ -9,7 +9,7 @@ from datetime import UTC, date, datetime, time
 
 import pytest
 
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos
+from sgda.core.errores import Codigos, ConfiguracionIncompleta, Conflicto, DatosInvalidos
 from sgda.core.tiempo import ZONA_LOCAL
 from sgda.modulos.envios import dominio as d
 
@@ -77,9 +77,11 @@ def test_cl03_intermedia_sin_siguiente_cierra_el_dia_con_el_desayuno():
     assert d.limite_envio(sin_siguiente, NORMALES, DESAYUNO_MANANA) is DESAYUNO_MANANA
 
 
-def test_cl03_configuracion_incompleta_lanza_value_error():
-    with pytest.raises(ValueError):
+def test_cl03_configuracion_incompleta_da_error_con_codigo_500():
+    with pytest.raises(ConfiguracionIncompleta) as e:
         d.limite_envio(CENA_F, NORMALES, None)
+    assert e.value.http == 500
+    assert e.value.codigo == Codigos.CONFIGURACION_INCOMPLETA
 
 
 # --- S-15: tardío y vencido ------------------------------------------------------------

@@ -58,6 +58,8 @@ class Codigos:
     CONTRASENA_REUTILIZADA = "contrasena_reutilizada"
     ENLACE_VENCIDO = "enlace_vencido"
     OPERACION_NO_PERMITIDA = "operacion_no_permitida"
+    # 500 (configuración incompleta del sistema: no la arregla el usuario)
+    CONFIGURACION_INCOMPLETA = "configuracion_incompleta"
     # 503 (infraestructura: no es un bug, el usuario reintenta)
     SISTEMA_OCUPADO = "sistema_ocupado"
     SERVICIO_NO_DISPONIBLE = "servicio_no_disponible"
@@ -113,6 +115,14 @@ class ErrorDominio(Exception):
         self.campos = campos or {}
         self.efectos = efectos
         super().__init__(mensaje)
+
+
+class ConfiguracionIncompleta(ErrorDominio):
+    """Falta un dato de configuración (p. ej. una franja del día siguiente): es un problema
+    del sistema, no del usuario [API 1.9]. Responde 500 con su código."""
+
+    http = 500
+    codigo = Codigos.CONFIGURACION_INCOMPLETA
 
 
 class DatosInvalidos(ErrorDominio):
