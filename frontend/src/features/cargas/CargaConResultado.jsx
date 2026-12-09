@@ -16,7 +16,13 @@ const SUBTIPOS_DE_HOTELERIA = SUBTIPOS_CONTINGENCIA.filter((s) => s.valor !== 'p
  * Subida y resultado en la misma pantalla (biométrico y contingencia): al validar aparece
  * «Resultado de validación» con la revisión de la carga y «Aplicar carga».
  */
-export function CargaConResultado({ propsPantalla, tipo, titulo, destino }) {
+export function CargaConResultado({
+  propsPantalla,
+  tipo,
+  titulo,
+  destino,
+  subtipos = SUBTIPOS_DE_HOTELERIA,
+}) {
   const navegar = useNavigate();
   const { puede } = useSesion();
   const franjas = useFranjas();
@@ -35,7 +41,7 @@ export function CargaConResultado({ propsPantalla, tipo, titulo, destino }) {
       <FormularioCarga
         tipo={tipo}
         franjas={franjas.data ?? []}
-        subtipos={SUBTIPOS_DE_HOTELERIA}
+        subtipos={subtipos}
         alTerminar={setCarga}
         alCancelar={() => navegar(destino)}
       />
