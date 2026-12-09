@@ -97,3 +97,19 @@ def test_contingencia_de_paciente_solo_marca_a_ese_paciente(entorno):
         assert db.get(DietaProgramada, dos).estado == "programada"
     assert _registrado(e, e.paciente_id) is True
     assert _registrado(e, e.paciente_sin_prioridad_id) is False
+
+
+def test_envio_registrado_por_paciente_tambien_mira_peticiones(entorno):
+    from .test_confirmar_t2a import _peticion_almuerzo
+
+    e = entorno
+    peticion = _peticion_almuerzo(e, e.paciente_id)
+    assert _registrado(e, e.paciente_id) is False
+    e.reloj.ahora = bog(12, 30)
+    from .conftest import CONTRATISTA as _C
+    from .test_confirmar_t2a import _individual as _ind
+
+    assert e.post(_C, _ind(e, [("peticion", peticion)])).status_code == 201
+
+    assert _registrado(e, e.paciente_id) is True
+    assert _registrado(e, e.paciente_sin_prioridad_id) is False

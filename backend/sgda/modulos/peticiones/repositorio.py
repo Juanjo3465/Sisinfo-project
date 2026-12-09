@@ -353,3 +353,20 @@ def de_envio(db: Session, envio_id: int) -> list[PeticionExtra]:
             .order_by(PeticionExtra.id)
         )
     )
+
+
+def hay_peticion_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """¿Ya se envió una petición de ese paciente en la franja? (P5, contingencia PC-02)."""
+    return (
+        db.scalar(
+            select(PeticionExtra.id)
+            .where(
+                PeticionExtra.fecha == fecha,
+                PeticionExtra.franja_id == franja_id,
+                PeticionExtra.paciente_id == paciente_id,
+                PeticionExtra.envio_id.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )

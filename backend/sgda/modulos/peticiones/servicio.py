@@ -675,3 +675,8 @@ def estado_para_envio(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
 def peticiones_de_envio(db: Session, envio_id: int) -> list[int]:
     """Ids de las peticiones que trae un envío (detalle de P5, T3a)."""
     return [p.id for p in repositorio.de_envio(db, envio_id)]
+
+
+def hay_peticion_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """Contrato con P5 (contingencia PC-02): ¿hay una petición del paciente ya enviada?"""
+    return repositorio.hay_peticion_enviada(db, fecha, franja_id, paciente_id)
