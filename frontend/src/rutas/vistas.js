@@ -27,6 +27,12 @@ import {
   MedicosConveniosPage,
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
+import {
+  DetallePeticionExtraPage,
+  HistorialPeticionesExtraPage,
+  NuevaPeticionExtraPage,
+  PeticionesExtraPage,
+} from '../features/peticiones/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -55,6 +61,18 @@ export const VISTAS_POR_RUTA = {
   '/nutricion/configuracion/equivalencias': EquivalenciasPage,
   '/nutricion/configuracion/prioridad': PrioridadPage,
   '/nutricion/programacion/versiones/:id': VersionPublicadaPage,
+  // P4 · peticiones extra (T6–T8)
+  '/nutricion/peticiones': PeticionesExtraPage,
+  '/nutricion/peticiones/nueva': NuevaPeticionExtraPage,
+  '/nutricion/peticiones/:id': DetallePeticionExtraPage,
+  '/nutricion/historiales/peticiones': HistorialPeticionesExtraPage,
+  '/enfermeria/peticiones': PeticionesExtraPage,
+  '/enfermeria/peticiones/nueva': NuevaPeticionExtraPage,
+  '/enfermeria/peticiones/:id': DetallePeticionExtraPage,
+  '/enfermeria/historiales/peticiones': HistorialPeticionesExtraPage,
+  '/contratista/peticiones/:id': DetallePeticionExtraPage,
+  '/hoteleria/peticiones/:id': DetallePeticionExtraPage,
+  '/hoteleria/historiales/peticiones': HistorialPeticionesExtraPage,
   // P6 · convenios de médicos (T5 y T6)
   '/docencia/convenios': ConveniosMesPage,
   '/docencia/festivos': CalendarioFestivosPage,

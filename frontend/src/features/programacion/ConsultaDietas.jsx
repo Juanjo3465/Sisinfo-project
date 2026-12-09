@@ -98,7 +98,10 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {} }) {
             etiqueta="Franja"
             valor={filtros.franja_id}
             placeholder="Todas"
-            opciones={(franjas.data ?? []).map((f) => ({ valor: String(f.id), etiqueta: f.nombre }))}
+            opciones={(franjas.data ?? []).map((f) => ({
+              valor: String(f.id),
+              etiqueta: f.nombre,
+            }))}
             alCambiar={(franja_id) => cambiar({ franja_id })}
             mostrarAyuda={false}
           />

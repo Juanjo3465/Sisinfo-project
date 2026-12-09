@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -796,6 +796,29 @@ def pacientes_que_coinciden(
     return repositorio.pacientes_en_ultimo_censo(
         db, repositorio.ultimos_censos(db), texto, servicio_id, seccion_id, limite
     )
+
+
+def resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """`{paciente_id: {"nombre", "historia_clinica"}}` en una consulta (sin N+1). Para que
+    P4/P5 muestren nombre e historia en listas y detalle sin leer `paciente` fila a fila."""
+    pacientes = repositorio.por_ids(db, Paciente, {p for p in paciente_ids if p is not None})
+    return {
+        p.id: {"nombre": p.nombre, "historia_clinica": p.historia_clinica}
+        for p in pacientes.values()
+    }
+
+
+def codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]:
+    """`{cama_id: codigo}` en una consulta (sin N+1), para el código de cama en lote."""
+    camas = repositorio.por_ids(db, Cama, {c for c in cama_ids if c is not None})
+    return {c.id: c.codigo for c in camas.values()}
+
+
+def claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]:
+    """`{dieta_id: (paciente_id, fecha, franja_id)}` en una consulta: la clave de franja (D2)
+    que el enriquecedor de peticiones de P4 necesita a partir de los `dieta_ids`."""
+    dietas = repositorio.por_ids(db, DietaProgramada, {d for d in dieta_ids if d is not None})
+    return {d.id: (d.paciente_id, d.fecha, d.franja_id) for d in dietas.values()}
 
 
 def _registrar_gancho(nombre: str, funcion: Callable[..., Any]) -> None:
