@@ -151,6 +151,27 @@ export const RUTAS_POR_ROL = {
   hoteleria: [
     { ruta: '/hoteleria/periodo', titulo: 'Periodo actual', paquete: 'P9', horario: 'NoAplica' },
     {
+      ruta: '/hoteleria/periodo/datos',
+      titulo: 'Datos del periodo',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodo',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/datos',
+      titulo: 'Datos del periodo',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/registros/:fuente/:registroId',
+      titulo: 'Trazabilidad del registro',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
       ruta: '/hoteleria/medicos/comidas',
       titulo: 'Comidas de médicos',
       paquete: 'P7',
