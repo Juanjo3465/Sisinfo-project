@@ -12,6 +12,13 @@ import { ProveedorDialogos, ProveedorNotificaciones } from '../../../components/
 import { DetalleEnvioPage } from '../DetalleEnvioPage.jsx';
 import { HistorialEnviosPage } from '../HistorialEnviosPage.jsx';
 
+/** Auditoría axe a una anchura dada (mismo criterio que P4: 1440 px escritorio, 390 px móvil). */
+async function auditarAxe(contenedor, ancho) {
+  window.innerWidth = ancho;
+  const resultado = await axe.run(contenedor, { rules: { 'color-contrast': { enabled: false } } });
+  expect(resultado.violations).toEqual([]);
+}
+
 const USUARIO = {
   id: 7,
   usuario: 'jrios.ext',
@@ -106,16 +113,41 @@ describe('Historial de envíos (P5 T4a)', () => {
     expect(pedidas.at(-1).has('estado')).toBe(false);
   });
 
-  it('no tiene violaciones de accesibilidad a 1440 y 390 px', async () => {
+  it.each([1440, 390])('axe sin violaciones a %i px', async (ancho) => {
     const { container } = renderizarConRouter(
       <HistorialEnviosPage propsPantalla={propsPantalla()} />,
-      { rutaInicial: '/contratista/historial' }
+      {
+        rutaInicial: '/contratista/historial',
+      }
     );
     await screen.findByRole('table');
-    const resultado = await axe.run(container, {
-      rules: { 'color-contrast': { enabled: false } },
-    });
-    expect(resultado.violations).toEqual([]);
+    await auditarAxe(container, ancho);
+  });
+});
+
+describe('Detalle del envío a 1440 y 390 px (P5 T4a)', () => {
+  it.each([1440, 390])('axe sin violaciones a %i px', async (ancho) => {
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/hoteleria/envios/:id',
+          element: <DetalleEnvioPage propsPantalla={propsPantalla('hoteleria')} />,
+        },
+      ],
+      { initialEntries: ['/hoteleria/envios/1204'] }
+    );
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { container } = render(
+      <QueryClientProvider client={qc}>
+        <ProveedorNotificaciones>
+          <ProveedorDialogos>
+            <RouterProvider router={router} />
+          </ProveedorDialogos>
+        </ProveedorNotificaciones>
+      </QueryClientProvider>
+    );
+    await screen.findByText('Almuerzo');
+    await auditarAxe(container, ancho);
   });
 });
 
