@@ -7,8 +7,10 @@ from __future__ import annotations
 
 from datetime import timedelta
 
+import pytest
 from sqlalchemy import select
 
+from pruebas.concurrencia.ayudas import dos_peticiones_a_la_vez
 from sgda.core.errores import Codigos
 from sgda.core.modelos import EventoPendiente
 from sgda.modulos.auditoria.modelos import Bitacora
@@ -319,3 +321,47 @@ def test_d1_envio_individual_de_dos_pisos_responde_400(entorno):
     assert r.status_code == 400
     assert e.dieta_estado(de_este_piso) == ("programada", None)
     assert e.envios() == []
+
+
+def _ultima_normal(e) -> str:
+    normales = sorted(
+        (f for f in e.franjas_info.values() if f.tipo == "normal"), key=lambda f: f.inicio
+    )
+    return normales[-1].nombre
+
+
+def test_f1_falta_la_franja_del_dia_siguiente_responde_500_con_codigo(entorno, monkeypatch):
+    from sgda.modulos.envios import servicio
+
+    e = entorno
+    original = servicio._franjas
+    monkeypatch.setattr(
+        servicio,
+        "_franjas",
+        lambda db, fecha: [] if fecha == DIA + timedelta(days=1) else original(db, fecha),
+    )
+    e.programar([("dieta", "programada", e.paciente_id)], franja=_ultima_normal(e))
+    r = e.post(
+        CONTRATISTA,
+        {**_seccion(e), "franja_id": e.franjas[_ultima_normal(e)]},
+    )
+
+    assert r.status_code == 500
+    assert _error(r)["codigo"] == Codigos.CONFIGURACION_INCOMPLETA
+    assert e.envios() == []
+
+
+@pytest.mark.concurrencia
+def test_cl04_dos_envios_de_la_misma_seccion_a_la_vez_una_gana_y_la_otra_409(entorno):
+    e = entorno
+    (dieta,) = e.programar([("dieta", "programada", e.paciente_id)])["dietas"]
+    e.reloj.ahora = bog(12, 30)
+
+    def confirmar():
+        return e.post(CONTRATISTA, _seccion(e)).status_code
+
+    estados = sorted(dos_peticiones_a_la_vez(confirmar, confirmar))
+
+    assert estados == [201, 409]
+    assert e.dieta_estado(dieta) == ("enviada", e.envios()[0].id)
+    assert len(e.envios()) == 1

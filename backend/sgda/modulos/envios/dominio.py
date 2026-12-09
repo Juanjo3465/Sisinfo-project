@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 
 from sgda.core import tiempo
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos
+from sgda.core.errores import Codigos, ConfiguracionIncompleta, Conflicto, DatosInvalidos
 from sgda.core.tiempo import ZONA_LOCAL
 
 FRANJA_NORMAL = "normal"
@@ -56,17 +56,20 @@ def limite_envio(
     - Intermedia: la normal indicada en `siguiente_id`; si no tiene, la primera normal
       del día siguiente (la intermedia cierra el día).
 
-    Lanza `ValueError` si la configuración de P2 no tiene la franja que hace falta.
+    Lanza `ConfiguracionIncompleta` (500) si la configuración de P2 no tiene la franja
+    que hace falta.
     """
     if franja.tipo == FRANJA_INTERMEDIA:
         if franja.siguiente_id is None:
             if primera_normal_del_dia_siguiente is None:
-                raise ValueError("Falta la primera franja normal del día siguiente.")
+                raise ConfiguracionIncompleta("Falta la primera franja normal del día siguiente.")
             return primera_normal_del_dia_siguiente
         for normal in normales_del_dia:
             if normal.id == franja.siguiente_id:
                 return normal
-        raise ValueError(f"La franja siguiente {franja.siguiente_id} no es una normal del día.")
+        raise ConfiguracionIncompleta(
+            f"La franja siguiente {franja.siguiente_id} no es una normal del día."
+        )
 
     ordenadas = sorted(normales_del_dia, key=lambda f: f.inicio)
     for posicion, normal in enumerate(ordenadas):
@@ -74,9 +77,9 @@ def limite_envio(
             if posicion + 1 < len(ordenadas):
                 return ordenadas[posicion + 1]
             if primera_normal_del_dia_siguiente is None:
-                raise ValueError("Falta la primera franja normal del día siguiente.")
+                raise ConfiguracionIncompleta("Falta la primera franja normal del día siguiente.")
             return primera_normal_del_dia_siguiente
-    raise ValueError(f"La franja {franja.id} no está entre las normales del día.")
+    raise ConfiguracionIncompleta(f"La franja {franja.id} no está entre las normales del día.")
 
 
 def evaluar_oportunidad_envio(
@@ -96,7 +99,7 @@ def evaluar_oportunidad_envio(
         return True
     raise Conflicto(
         f"Los envíos de «{franja.nombre}» se recibían hasta el inicio de «{limite.nombre}», "
-        f"a las {_hora_local(limite.inicio)}; la novedad ya quedó para hotelería.",
+        f"a las {_hora_local(limite.inicio)}.",
         Codigos.ENVIO_VENCIDO,
     )
 
