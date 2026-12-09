@@ -201,6 +201,14 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 **Aceptación**
 - Pruebas contra MySQL 8: filtros válidos, filtro desconocido → 400 `filtro_no_permitido`, `EXPLAIN` en el PR, `revisar_limites_envio` publica `LIMITE_ENVIO_PASADO` sin datos personales, `GET /panel` para `jrios.ext` devuelve resumen del contratista, semillas idempotentes y `lint-imports` en verde.
 
+- Estado: **Implementado** en `paquete/p5`. T3a consultas y contrato con P8 (`0315236`, rama `p5/t3a-consultas`): `GET /envios`, `GET /envios/{id}`, `listar`, `detalle`, `envio_registrado`, `crear_envio_contingencia`. T3b (`30ea0a2`, rama `p5/t3b-tarea-registros`): tarea `revisar_limites_envio`, enriquecedor de P3, bloque «Envíos de hoy» de Inicio, `obtener_envio_para_liquidacion`, `resumen_envios_periodo` y semillas. Pruebas de envíos, semillas, arranque, importación, inicio y trabajador en verde (107).
+- **Desviaciones respecto del texto de arriba:**
+  1. Permiso nuevo `envios.consultar` (contratista y hotelería) en las semillas de acceso (P1). La lista de permisos no tenía ninguno para consultar envíos.
+  2. `envio_registrado` con paciente comprueba si una dieta suya está enviada en la franja; sin paciente, si hay un envío de la sección. Las peticiones de un paciente no entran en esa comprobación.
+  3. `crear_envio_contingencia` no exige periodo abierto (PC-02 también se sube con el periodo en revisión) y marca como enviado lo pendiente de la sección o del paciente.
+  4. Las semillas siembran solo un envío a tiempo; los tardíos y las marcas no se siembran.
+  5. La tarea mira la ventana de 2 h tras el límite de cada franja. Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
+
 ---
 
 ### T4 · Frontend: Por despachar, Historial de envíos, Detalle y Contingencia PC-02
