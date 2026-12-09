@@ -342,3 +342,14 @@ def por_ids_para_envio(db: Session, peticion_ids: list[int]) -> list[PeticionExt
             .order_by(PeticionExtra.id)
         )
     )
+
+
+def de_envio(db: Session, envio_id: int) -> list[PeticionExtra]:
+    """Lectura para el detalle de un envío (P5, T3a)."""
+    return list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.envio_id == envio_id)
+            .order_by(PeticionExtra.id)
+        )
+    )

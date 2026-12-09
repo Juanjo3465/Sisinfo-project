@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from sgda.core.db import sesion_bd
@@ -12,7 +12,7 @@ from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 
 from . import servicio
-from .esquemas import EnvioNuevo, MarcaEntregaNueva
+from .esquemas import EnvioNuevo, FiltrosEnvios, MarcaEntregaNueva
 
 router = APIRouter(tags=["envios"])
 
@@ -30,3 +30,13 @@ def confirmar(datos: EnvioNuevo, usuario: Usuario, db: Db) -> dict:
 @con_idempotencia
 def marcar_entrega(datos: MarcaEntregaNueva, usuario: Usuario, db: Db) -> dict:
     return servicio.marcar_entrega(db, usuario, datos)
+
+
+@router.get("/envios")
+def listar(filtros: Annotated[FiltrosEnvios, Query()], usuario: Usuario, db: Db) -> dict:
+    return servicio.listar(db, usuario, filtros)
+
+
+@router.get("/envios/{envio_id:int}")
+def detalle(envio_id: int, usuario: Usuario, db: Db) -> dict:
+    return servicio.detalle(db, usuario, envio_id)

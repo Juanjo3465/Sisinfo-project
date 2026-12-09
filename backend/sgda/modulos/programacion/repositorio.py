@@ -739,3 +739,51 @@ def observaciones_por_ids(db: Session, ids: list[int]) -> list[ObservacionDieta]
             .order_by(ObservacionDieta.id)
         )
     )
+
+
+# --- Lectura para consultas de envíos (P5, T3a) -----------------------------------------
+
+
+def dietas_de_envio(db: Session, envio_id: int) -> list[DietaProgramada]:
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.envio_id == envio_id)
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def observaciones_de_envio(db: Session, envio_id: int) -> list[ObservacionDieta]:
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.envio_id == envio_id)
+            .order_by(ObservacionDieta.id)
+        )
+    )
+
+
+def secciones_que_coinciden(db: Session, texto: str) -> list[int]:
+    patron = f"%{texto}%"
+    return list(
+        db.scalars(
+            select(Seccion.id).where(or_(Seccion.codigo.like(patron), Seccion.nombre.like(patron)))
+        )
+    )
+
+
+def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    return (
+        db.scalar(
+            select(DietaProgramada.id)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.paciente_id == paciente_id,
+                DietaProgramada.envio_id.is_not(None),
+            )
+            .limit(1)
+        )
+        is not None
+    )

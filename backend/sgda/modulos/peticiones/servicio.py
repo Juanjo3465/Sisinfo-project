@@ -670,3 +670,8 @@ def estado_para_envio(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
         }
         for p in repositorio.por_ids_para_envio(db, peticion_ids)
     }
+
+
+def peticiones_de_envio(db: Session, envio_id: int) -> list[int]:
+    """Ids de las peticiones que trae un envío (detalle de P5, T3a)."""
+    return [p.id for p in repositorio.de_envio(db, envio_id)]

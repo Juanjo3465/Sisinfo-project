@@ -9,6 +9,7 @@ envío completo sin crear (CL-07).
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, timedelta
+from types import SimpleNamespace
 
 from sqlalchemy.orm import Session
 
@@ -16,6 +17,7 @@ from sgda.core import eventos
 from sgda.core.concurrencia import mensaje_conflicto
 from sgda.core.db import caso_de_uso
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.paginacion import paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
 from sgda.core.tiempo import a_iso_utc, ahora_utc
 from sgda.modulos.acceso import servicio as acceso
@@ -470,3 +472,175 @@ def marcar_entrega(
         "marcada_por": {"id": usuario.id, "nombre": _nombre(db, usuario.id)},
         "marcada_en": a_iso_utc(ahora),
     }
+
+
+# --- Consultas (T3a) y servicios que P8 espera -----------------------------------------
+
+PERMISO_CONSULTAR = "envios.consultar"
+
+
+def _nombres(db: Session, ids: list[int | None]) -> dict[int, str]:
+    validos = [i for i in ids if i is not None]
+    if not validos:
+        return {}
+    resumen = acceso.obtener_usuarios_resumen(db, validos)
+    return {uid: r["nombre_completo"] for uid, r in resumen.items()}
+
+
+def _resumen_envio(envio: Envio, nombres: dict[int, str]) -> dict:
+    return {
+        "id": envio.id,
+        "fecha": envio.fecha.isoformat(),
+        "franja_id": envio.franja_id,
+        "servicio_id": envio.servicio_id,
+        "seccion_id": envio.seccion_id,
+        "modo": envio.modo,
+        "origen": envio.origen,
+        "tardio": envio.tardio,
+        "elementos": envio.elementos,
+        "confirmado_por": {
+            "id": envio.confirmado_por,
+            "nombre": nombres.get(envio.confirmado_por),
+        },
+        "confirmado_en": a_iso_utc(envio.confirmado_en),
+    }
+
+
+def listar(db: Session, usuario: UsuarioActual, filtros) -> dict:
+    """`GET /envios` [API 9]: historial con lista blanca de filtros. Lo usa también P8 con
+    su propio objeto de filtros (mismos nombres de atributo)."""
+    exigir_permiso(usuario, PERMISO_CONSULTAR)
+    secciones_q = (
+        programacion.secciones_que_coinciden(db, filtros.q) if getattr(filtros, "q", None) else None
+    )
+    pagina = paginar(db, repositorio.consulta_listado(filtros, secciones_q), filtros)
+    nombres = _nombres(db, [e.confirmado_por for e in pagina.elementos])
+    return {
+        "elementos": [_resumen_envio(e, nombres) for e in pagina.elementos],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
+
+
+def detalle(db: Session, usuario: UsuarioActual, envio_id: int) -> dict:
+    """`GET /envios/{id}` [API 9]: elementos que incluye, quién y cuándo, si fue tardío."""
+    exigir_permiso(usuario, PERMISO_CONSULTAR)
+    envio = repositorio.envio_por_id(db, envio_id)
+    if envio is None:
+        raise NoEncontrado("El envío no existe.")
+    elementos = programacion.elementos_de_envio(db, envio.id)
+    nombres = _nombres(db, [envio.confirmado_por])
+    resumen = _resumen_envio(envio, nombres)
+    return {
+        **resumen,
+        "servicio": {
+            "id": envio.servicio_id,
+            "nombre": programacion.nombre_de_servicio(db, envio.servicio_id),
+        },
+        "seccion": (
+            programacion.resumen_de_seccion(db, envio.seccion_id) if envio.seccion_id else None
+        ),
+        "version": {"id": envio.version_id} if envio.version_id else None,
+        "elementos": {
+            "dietas": elementos["dietas"],
+            "observaciones": elementos["observaciones"],
+            "peticiones": peticiones.peticiones_de_envio(db, envio.id),
+        },
+        "fila_carga_id": envio.fila_carga_id,
+    }
+
+
+def envio_registrado(
+    db: Session,
+    *,
+    fecha: date,
+    franja_id: int,
+    seccion_id: int,
+    paciente_id: int | None,
+) -> bool:
+    """Contrato con P8 (PC-02, `ya_registrado`): con paciente, ¿hay una dieta suya enviada
+    en la franja? Sin paciente, ¿hay un envío de la sección en esa franja?"""
+    if paciente_id is not None:
+        return programacion.hay_dieta_enviada(db, fecha, franja_id, paciente_id)
+    return repositorio.ultimo_envio_de_seccion(db, fecha, franja_id, seccion_id) is not None
+
+
+def crear_envio_contingencia(
+    db: Session,
+    *,
+    fecha: date,
+    franja_id: int,
+    seccion_id: int,
+    paciente_id: int | None,
+    enviado_en: datetime,
+    usuario_id: int,
+    fila_carga_id: int,
+) -> int:
+    """Contrato con P8 (PC-02): registra un envío que el contratista anotó en papel.
+
+    Marca como enviado lo que estaba pendiente de la sección (o del paciente), igual que
+    un envío normal, con `origen = 'contingencia'` y `tardio = True` [API 9]. No exige
+    periodo abierto: PC-02 también se sube con el periodo en revisión."""
+    servicio_id = programacion.servicio_de_seccion(db, seccion_id)
+    if servicio_id is None:
+        raise NoEncontrado("La sección no existe.")
+    base = programacion.elementos_de_seccion_para_envio(db, fecha, franja_id, seccion_id)
+    dieta_por_id = {d["id"]: d for d in base["dietas"]}
+
+    def del_paciente(paciente: int) -> bool:
+        return paciente_id is None or paciente == paciente_id
+
+    dietas = [
+        d["id"]
+        for d in base["dietas"]
+        if d["estado"] == PROGRAMADA and not d["sin_servicio"] and del_paciente(d["paciente_id"])
+    ]
+    observaciones = [
+        o["id"]
+        for o in base["observaciones"]
+        if o["estado"] == PROGRAMADA
+        and dieta_por_id[o["dieta_id"]]["estado"] == PROGRAMADA
+        and del_paciente(dieta_por_id[o["dieta_id"]]["paciente_id"])
+    ]
+    peticiones_ids = [
+        p["id"]
+        for p in peticiones.peticiones_pendientes_de_envio(db, fecha, franja_id, seccion_id)
+        if del_paciente(p["paciente_id"])
+    ]
+    versiones = {dieta_por_id[i]["version_id"] for i in dietas}
+    total = len(dietas) + len(observaciones) + len(peticiones_ids)
+    envio = repositorio.crear_envio(
+        db,
+        fecha=fecha,
+        franja_id=franja_id,
+        servicio_id=servicio_id,
+        seccion_id=seccion_id,
+        modo="individual" if paciente_id is not None else "seccion",
+        version_id=next(iter(versiones)) if len(versiones) == 1 else None,
+        origen="contingencia",
+        fila_carga_id=fila_carga_id,
+        elementos=total,
+        tardio=True,
+        confirmado_por=usuario_id,
+        confirmado_en=_sin_zona(enviado_en),
+    )
+    if dietas or observaciones:
+        programacion.marcar_enviadas(db, envio.id, dietas, observaciones)
+    if peticiones_ids:
+        peticiones.marcar_enviadas(db, peticiones_ids, envio.id)
+    auditoria.registrar(
+        db,
+        SimpleNamespace(id=usuario_id),
+        "confirmar",
+        tabla=TABLA,
+        registro_id=envio.id,
+        despues={"modo": envio.modo, "origen": "contingencia", "elementos": total},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.ENVIO_CONFIRMADO,
+        {"envio_id": envio.id, "fecha": fecha.isoformat(), "franja_id": franja_id, "tardio": True},
+        ahora=enviado_en,
+    )
+    return envio.id

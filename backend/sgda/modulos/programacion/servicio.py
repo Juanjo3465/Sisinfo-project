@@ -2445,3 +2445,25 @@ def resumen_de_seccion(db: Session, seccion_id: int) -> dict | None:
     if seccion is None:
         return None
     return {"id": seccion.id, "codigo": seccion.codigo, "nombre": seccion.nombre}
+
+
+def elementos_de_envio(db: Session, envio_id: int) -> dict:
+    """Ids de las dietas y observaciones de un envío, para su detalle (P5, T3a)."""
+    return {
+        "dietas": [d.id for d in repositorio.dietas_de_envio(db, envio_id)],
+        "observaciones": [o.id for o in repositorio.observaciones_de_envio(db, envio_id)],
+    }
+
+
+def secciones_que_coinciden(db: Session, texto: str) -> list[int]:
+    return repositorio.secciones_que_coinciden(db, texto)
+
+
+def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """¿Ya se envió una dieta de ese paciente en la franja? (contingencia PC-02, P5)."""
+    return repositorio.hay_dieta_enviada(db, fecha, franja_id, paciente_id)
+
+
+def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
+    seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
+    return seccion.servicio_id if seccion else None
