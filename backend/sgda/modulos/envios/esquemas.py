@@ -36,3 +36,12 @@ class EnvioIndividual(_Base):
 
 
 EnvioNuevo = Annotated[EnvioSeccion | EnvioIndividual, Field(discriminator="modo")]
+
+
+class MarcaEntregaNueva(_Base):
+    """Cuerpo de `POST /marcas-entrega` [API 9]. `justificacion` vacía responde 400 en dominio."""
+
+    marca: Literal["no_elaborada", "no_entregada"]
+    clase: Literal["dieta", "observacion", "peticion"]
+    id: int
+    justificacion: str = Field(default="", max_length=500)

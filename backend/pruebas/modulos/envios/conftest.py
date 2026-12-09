@@ -77,6 +77,16 @@ class Entorno:
             encabezados["Idempotency-Key"] = clave
         return cliente.post("/envios", json=cuerpo, headers=encabezados)
 
+    def marcar(self, usuario: str, cuerpo: dict, clave: str | None = "auto"):
+        """`POST /marcas-entrega` con la misma convención de cabeceras que `post`."""
+        cliente, csrf = self.cliente(usuario)
+        encabezados = {"X-CSRF-Token": csrf}
+        if clave == "auto":
+            clave = f"clave-marca-{next(_claves):06d}"
+        if clave is not None:
+            encabezados["Idempotency-Key"] = clave
+        return cliente.post("/marcas-entrega", json=cuerpo, headers=encabezados)
+
     def peticion(self, usuario: str, cuerpo: dict):
         cliente, csrf = self.cliente(usuario)
         encabezados = {"X-CSRF-Token": csrf, "Idempotency-Key": f"pet-{next(_claves):06d}"}
@@ -90,6 +100,8 @@ class Entorno:
         version_estado: str = "definitiva",
         observaciones: list[tuple[str, str]] = (),
         paciente_id: int | None = None,
+        servicio_id: int | None = None,
+        seccion_id: int | None = None,
     ) -> dict:
         """Versión de P3 para la franja con sus dietas `(item, estado, paciente_id)`, en
         registros 1, 2…; las observaciones cuelgan de la primera dieta."""
@@ -114,8 +126,8 @@ class Entorno:
                     franja_id=franja_id,
                     paciente_id=paciente or self.paciente_id,
                     registro=registro,
-                    servicio_id=self.servicio_id,
-                    seccion_id=self.seccion_id,
+                    servicio_id=servicio_id or self.servicio_id,
+                    seccion_id=seccion_id or self.seccion_id,
                     menu_dieta_id=self.items[codigo],
                     sin_dieta=False,
                     cambio="sin_cambios",

@@ -12,15 +12,21 @@ from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 
 from . import servicio
-from .esquemas import EnvioNuevo
+from .esquemas import EnvioNuevo, MarcaEntregaNueva
 
-router = APIRouter(prefix="/envios", tags=["envios"])
+router = APIRouter(tags=["envios"])
 
 Usuario = Annotated[UsuarioActual, Depends(usuario_actual)]
 Db = Annotated[Session, Depends(sesion_bd)]
 
 
-@router.post("", status_code=201)
+@router.post("/envios", status_code=201)
 @con_idempotencia
 def confirmar(datos: EnvioNuevo, usuario: Usuario, db: Db) -> dict:
     return servicio.confirmar(db, usuario, datos)
+
+
+@router.post("/marcas-entrega")
+@con_idempotencia
+def marcar_entrega(datos: MarcaEntregaNueva, usuario: Usuario, db: Db) -> dict:
+    return servicio.marcar_entrega(db, usuario, datos)

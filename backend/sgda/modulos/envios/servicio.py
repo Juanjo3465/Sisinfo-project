@@ -26,11 +26,12 @@ from sgda.modulos.programacion import servicio as programacion
 
 from . import dominio, repositorio
 from .dominio import FranjaEnvio
-from .esquemas import EnvioIndividual, EnvioNuevo, EnvioSeccion
+from .esquemas import EnvioIndividual, EnvioNuevo, EnvioSeccion, MarcaEntregaNueva
 from .modelos import Envio
 
 TABLA = "envio"
 PERMISO_CONFIRMAR = "envios.confirmar"
+PERMISO_MARCAR = "entregas.marcar"
 PROGRAMADA = "programada"
 REGISTRADA = "registrada"
 ENVIADA = "enviada"
@@ -359,3 +360,113 @@ def confirmar(
         ahora=ahora,
     )
     return _respuesta(db, envio, franja, version, plan, usuario)
+
+
+TABLA_POR_CLASE = {
+    "dieta": "dieta_programada",
+    "observacion": "observacion_dieta",
+    "peticion": "peticion_extra",
+}
+
+
+def _elemento_para_marca(db: Session, datos: MarcaEntregaNueva) -> dict:
+    """Estado, ubicación y versión del elemento, sin bloquear (P3 y P4 bloquean al marcar)."""
+    if datos.clase == "peticion":
+        peticion = peticiones.estado_para_envio(db, [datos.id]).get(datos.id)
+        if peticion is None:
+            raise NoEncontrado("El elemento no existe.")
+        return {
+            "estado": peticion["estado"],
+            "fecha": peticion["fecha"],
+            "franja_id": peticion["franja_id"],
+            "seccion_id": peticion["seccion_id"],
+            "version_id": None,
+            "sin_servicio": False,
+        }
+    base = programacion.elementos_por_ids_para_envio(
+        db,
+        [datos.id] if datos.clase == "dieta" else [],
+        [datos.id] if datos.clase == "observacion" else [],
+    )
+    if datos.clase == "dieta":
+        dieta = next((d for d in base["dietas"] if d["id"] == datos.id), None)
+        if dieta is None:
+            raise NoEncontrado("El elemento no existe.")
+        return {
+            "estado": dieta["estado"],
+            "fecha": dieta["fecha"],
+            "franja_id": dieta["franja_id"],
+            "seccion_id": dieta["seccion"]["id"],
+            "version_id": dieta["version_id"],
+            "sin_servicio": dieta["sin_servicio"],
+        }
+    observacion = next((o for o in base["observaciones"] if o["id"] == datos.id), None)
+    if observacion is None:
+        raise NoEncontrado("El elemento no existe.")
+    dieta = next(d for d in base["dietas"] if d["id"] == observacion["dieta_id"])
+    return {
+        "estado": observacion["estado"],
+        "fecha": dieta["fecha"],
+        "franja_id": dieta["franja_id"],
+        "seccion_id": dieta["seccion"]["id"],
+        "version_id": dieta["version_id"],
+        "sin_servicio": False,
+    }
+
+
+@caso_de_uso
+def marcar_entrega(
+    db: Session, usuario: UsuarioActual, datos: MarcaEntregaNueva, ahora: datetime | None = None
+) -> dict:
+    """`POST /marcas-entrega` [API 9]: no elaborada (antes de enviar) o no entregada (después)."""
+    exigir_permiso(usuario, PERMISO_MARCAR)
+    ahora = ahora or ahora_utc()
+    elemento = _elemento_para_marca(db, datos)
+    if elemento["sin_servicio"]:  # S-33: nada vía oral no se envía ni se marca
+        raise DatosInvalidos({"elementos": "«Nada vía oral» no se envía ni se marca."})
+
+    parametros.exigir_periodo_abierto(db, elemento["fecha"])  # periodo (CL-09)
+    if elemento["version_id"] is not None:
+        programacion.bloquear_version_para_envio(db, elemento["version_id"])  # versión
+    dominio.validar_marca_entrega(datos.marca, elemento["estado"], datos.justificacion)  # CL-05
+
+    if datos.clase == "peticion":
+        peticiones.marcar_entrega(db, datos.id, datos.marca, usuario, datos.justificacion, ahora)
+    else:
+        programacion.marcar_entrega(
+            db,
+            datos.marca,
+            [datos.id] if datos.clase == "dieta" else [],
+            [datos.id] if datos.clase == "observacion" else [],
+            usuario.id,
+            datos.justificacion,
+            ahora,
+        )
+    auditoria.registrar(
+        db,
+        usuario,
+        "marcar_entrega",
+        tabla=TABLA_POR_CLASE[datos.clase],
+        registro_id=datos.id,
+        antes={"estado": elemento["estado"]},
+        despues={"estado": datos.marca},
+    )
+    eventos.publicar(
+        db,
+        eventos.Evento.ENTREGA_MARCADA,
+        {
+            f"{datos.clase}_id": datos.id,
+            "fecha": elemento["fecha"].isoformat(),
+            "franja_id": elemento["franja_id"],
+            "seccion_id": elemento["seccion_id"],
+            "no_elaborada": datos.marca == "no_elaborada",
+        },
+        ahora=ahora,
+    )
+    return {
+        "clase": datos.clase,
+        "id": datos.id,
+        "estado": datos.marca,
+        "marcada_por": {"id": usuario.id, "nombre": _nombre(db, usuario.id)},
+        "marcada_en": a_iso_utc(ahora),
+    }
