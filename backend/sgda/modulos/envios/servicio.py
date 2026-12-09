@@ -570,9 +570,11 @@ def envio_registrado(
     paciente_id: int | None,
 ) -> bool:
     """Contrato con P8 (PC-02, `ya_registrado`): con paciente, ¿hay una dieta suya enviada
-    en la franja? Sin paciente, ¿hay un envío de la sección en esa franja?"""
+    en la franja, o una petición suya? Sin paciente, ¿hay un envío de la sección en esa franja?"""
     if paciente_id is not None:
-        return programacion.hay_dieta_enviada(db, fecha, franja_id, paciente_id)
+        return programacion.hay_dieta_enviada(
+            db, fecha, franja_id, paciente_id
+        ) or peticiones.hay_peticion_enviada(db, fecha, franja_id, paciente_id)
     return repositorio.ultimo_envio_de_seccion(db, fecha, franja_id, seccion_id) is not None
 
 
