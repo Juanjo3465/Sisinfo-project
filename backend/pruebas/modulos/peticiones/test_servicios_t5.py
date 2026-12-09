@@ -348,6 +348,37 @@ def test_f5_paginacion_no_pierde_avisos_con_peticion_de_dos_hitos(con_inicio):
     assert set(recogidos) == esperados  # sin pérdidas (ambos hitos de `a` presentes)
 
 
+def test_m9_novedades_para_cocina_una_sola_consulta(con_inicio):
+    # M-9: `novedades_para_cocina` resuelve el feed en UNA consulta sin importar cuántas
+    # peticiones coincidan (nada de N+1 por fila). Contamos el SQL de esa única llamada.
+    from sqlalchemy import event
+
+    from sgda.modulos.peticiones import repositorio
+
+    e = con_inicio
+    crear(e, item="GEL")
+    crear(e, item="YOG")
+    crear(e, item="CALDO")
+    crear(e, item="ARO")
+    crear(e, item="GEL", franja="Comida")  # otra franja: no choca con la primera GEL
+
+    conteo = {"n": 0}
+
+    def _contar(_conn, _cursor, _stmt, _params, _ctx, _executemany):
+        conteo["n"] += 1
+
+    with e.fabrica() as db:
+        motor = db.get_bind()
+        event.listen(motor, "before_cursor_execute", _contar)
+        try:
+            filas = repositorio.novedades_para_cocina(db, bog(7), DIA, limite=200)
+        finally:
+            event.remove(motor, "before_cursor_execute", _contar)
+
+    assert len(filas) == 5  # todas coincidieron (si no, el conteo=1 sería trampa)
+    assert conteo["n"] == 1  # una sola SELECT, independiente del número de filas
+
+
 # --- Concurrencia (dos peticiones a la vez) ---------------------------------------------------
 
 

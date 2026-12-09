@@ -127,6 +127,9 @@ class PeticionDetalle(PeticionSalida):
     # dieta sale con `puede_cancelar = False` (S-44), así «Cancelar» no se ofrece.
     puede_editar: bool = False
     puede_cancelar: bool = False
+    # M-8: instante de referencia del servidor (ISO UTC). El formulario de edición lo usa para
+    # ofrecer franjas (adicional: solo las que aún no empezaron) sin leer el reloj del navegador.
+    ahora_servidor: str
 
 
 class FiltrosPeticiones(FiltrosBase, RangoFechas):

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
@@ -249,7 +249,10 @@ describe('P6 T5 · Convenios del mes, Médicos y convenios y Detalle/Edición', 
     await usuario.type(await screen.findByLabelText('Motivo del cambio'), 'Cambio simultáneo');
     await usuario.click(screen.getByRole('button', { name: 'Guardar cambios' }));
     expect(await screen.findByText('Otro usuario modificó este convenio.')).toBeInTheDocument();
-    expect(recargasDetalle).toBeGreaterThan(recargasAntes);
+    // La invalidación tras el 409 dispara un refetch asíncrono: el mensaje de error puede
+    // pintarse antes de que la recarga termine. Esperamos a que ocurra en vez de leerla de una
+    // vez (evita el fallo intermitente de este test).
+    await waitFor(() => expect(recargasDetalle).toBeGreaterThan(recargasAntes));
 
     // Cancelar edición y probar error dentro del diálogo de terminar
     await usuario.click(screen.getByRole('button', { name: 'Cancelar' }));

@@ -182,6 +182,9 @@ def test_m4_detalle_trae_banderas_puede_editar_y_cancelar(entorno):
     p = crear(entorno)  # adicional registrada, dentro de la ventana
     d = get(entorno, "npardo", f"/{p['id']}").json()
     assert (d["puede_editar"], d["puede_cancelar"]) == (True, True)
+    # M-8: el detalle trae el reloj del servidor (ISO UTC) para que el formulario filtre
+    # franjas sin usar el reloj del navegador.
+    assert d["ahora_servidor"].endswith("Z")
 
     forzar(entorno, p["id"], es_dieta=True)  # S-44: una dieta no se cancela, pero sí se edita
     d = get(entorno, "npardo", f"/{p['id']}").json()

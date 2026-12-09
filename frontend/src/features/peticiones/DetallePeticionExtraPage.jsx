@@ -105,7 +105,9 @@ function FormularioEdicion({ peticion, alTerminar, alCerrar }) {
   const refFranja = useRef(null);
   const refHora = useRef(null);
 
-  const ahora = horaBogota();
+  // M-8: la hora para filtrar franjas viene del servidor (`ahora_servidor`), no del reloj del
+  // navegador; si faltara (caché vieja), `horaBogota` recae en la hora local como respaldo.
+  const ahora = horaBogota(peticion.ahora_servidor ? new Date(peticion.ahora_servidor) : undefined);
   const opcionesFranja = (franjas.data?.elementos ?? [])
     .filter((f) => (peticion.es_dieta ? f.tipo === 'normal' : ahora < f.desde))
     .map((f) => ({ valor: String(f.id), etiqueta: `${f.nombre} (${f.desde}–${f.hasta})` }));
