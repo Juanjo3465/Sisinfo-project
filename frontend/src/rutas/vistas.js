@@ -36,6 +36,7 @@ import {
 import {
   DetalleEnvioPage,
   HistorialEnviosPage,
+  ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
 
@@ -69,6 +70,7 @@ export const VISTAS_POR_RUTA = {
   // P4 · peticiones extra (T6–T8)
   '/nutricion/peticiones': PeticionesExtraPage,
   '/contratista/despacho': PorDespacharPage,
+  '/contratista/contingencia': ContingenciaEnviosPage,
   '/contratista/historial': HistorialEnviosPage,
   '/hoteleria/historiales/envios': HistorialEnviosPage,
   '/contratista/envios/:id': DetalleEnvioPage,
