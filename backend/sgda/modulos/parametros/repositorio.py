@@ -419,6 +419,18 @@ def consulta_items(
     return consulta.order_by(MenuDieta.categoria, MenuDieta.nombre, MenuDieta.id)
 
 
+def ids_de_items_por_nombre(db: Session, q: str) -> list[int]:
+    """Ids de ítems cuyo nombre o código coincide con `q` (misma semántica de prefijo que
+    el catálogo). Lectura transversal para la búsqueda `q` de P4 [API 8]."""
+    limpio = (q or "").strip().lower()
+    if not limpio:
+        return []
+    consulta = select(MenuDieta.id).where(
+        (MenuDieta.nombre_normalizado.like(f"{limpio}%")) | (MenuDieta.codigo.ilike(f"{limpio}%"))
+    )
+    return list(db.scalars(consulta))
+
+
 def costos_de_item(db: Session, menu_dieta_id: int) -> list[Costo]:
     """Historial de costos de un ítem (todas las franjas), más reciente primero."""
     return list(

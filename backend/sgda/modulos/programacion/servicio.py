@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -796,6 +796,29 @@ def pacientes_que_coinciden(
     return repositorio.pacientes_en_ultimo_censo(
         db, repositorio.ultimos_censos(db), texto, servicio_id, seccion_id, limite
     )
+
+
+def resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """`{paciente_id: {"nombre", "historia_clinica"}}` en una consulta (sin N+1). Para que
+    P4/P5 muestren nombre e historia en listas y detalle sin leer `paciente` fila a fila."""
+    pacientes = repositorio.por_ids(db, Paciente, {p for p in paciente_ids if p is not None})
+    return {
+        p.id: {"nombre": p.nombre, "historia_clinica": p.historia_clinica}
+        for p in pacientes.values()
+    }
+
+
+def codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]:
+    """`{cama_id: codigo}` en una consulta (sin N+1), para el código de cama en lote."""
+    camas = repositorio.por_ids(db, Cama, {c for c in cama_ids if c is not None})
+    return {c.id: c.codigo for c in camas.values()}
+
+
+def claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]:
+    """`{dieta_id: (paciente_id, fecha, franja_id)}` en una consulta: la clave de franja (D2)
+    que el enriquecedor de peticiones de P4 necesita a partir de los `dieta_ids`."""
+    dietas = repositorio.por_ids(db, DietaProgramada, {d for d in dieta_ids if d is not None})
+    return {d.id: (d.paciente_id, d.fecha, d.franja_id) for d in dietas.values()}
 
 
 def _registrar_gancho(nombre: str, funcion: Callable[..., Any]) -> None:
@@ -2375,3 +2398,130 @@ def resumen_nutricion(
             "tono": "neutro",
         },
     ]
+
+
+# --- Lectura para envíos (P5, T2a): sin bloquear; P5 bloquea en su orden fijo -----------
+
+
+def _dieta_para_envio(
+    dieta: DietaProgramada,
+    sin_servicio: set[int],
+    secciones: dict,
+    servicios: dict[int, str],
+) -> dict:
+    seccion = secciones.get(dieta.seccion_id)
+    return {
+        "id": dieta.id,
+        "version_id": dieta.version_id,
+        "fecha": dieta.fecha,
+        "franja_id": dieta.franja_id,
+        "paciente_id": dieta.paciente_id,
+        "registro": dieta.registro,
+        "servicio": {"id": dieta.servicio_id, "nombre": servicios.get(dieta.servicio_id)},
+        "seccion": {
+            "id": dieta.seccion_id,
+            "codigo": seccion.codigo if seccion else None,
+            "nombre": seccion.nombre if seccion else None,
+        },
+        "estado": dieta.estado,
+        "envio_id": dieta.envio_id,
+        "marcada_por": dieta.marcada_por,
+        "marcada_en": dieta.marcada_en,
+        # «Nada vía oral» (S-33): nunca entra en un envío ni se marca.
+        "sin_servicio": dieta.menu_dieta_id in sin_servicio,
+    }
+
+
+def _observacion_para_envio(observacion: ObservacionDieta) -> dict:
+    return {
+        "id": observacion.id,
+        "dieta_id": observacion.dieta_programada_id,
+        "estado": observacion.estado,
+        "envio_id": observacion.envio_id,
+        "marcada_por": observacion.marcada_por,
+        "marcada_en": observacion.marcada_en,
+    }
+
+
+def _elementos_para_envio(
+    db: Session, dietas: list[DietaProgramada], observaciones: list[ObservacionDieta]
+) -> dict:
+    menus = {d.menu_dieta_id for d in dietas if d.menu_dieta_id is not None}
+    sin_servicio = {
+        menu_id
+        for menu_id, item in parametros.obtener_items_por_ids(db, menus).items()
+        if item["sin_servicio"]
+    }
+    secciones = repositorio.secciones_por_id(db, {d.seccion_id for d in dietas})
+    servicios = {s.id: s.nombre for s in repositorio.listar_servicios(db)}
+    return {
+        "dietas": [_dieta_para_envio(d, sin_servicio, secciones, servicios) for d in dietas],
+        "observaciones": [_observacion_para_envio(o) for o in observaciones],
+    }
+
+
+def elementos_de_seccion_para_envio(
+    db: Session, fecha: date, franja_id: int, seccion_id: int
+) -> dict:
+    """Dietas de una sección en una franja y sus observaciones, sin bloquear (P5, T2a)."""
+    dietas = repositorio.dietas_de_seccion(db, fecha, franja_id, seccion_id)
+    observaciones = repositorio.observaciones_de_dietas(db, [d.id for d in dietas])
+    return _elementos_para_envio(db, dietas, observaciones)
+
+
+def elementos_por_ids_para_envio(
+    db: Session, dieta_ids: list[int], observacion_ids: list[int]
+) -> dict:
+    """Dietas y observaciones pedidas por id, sin bloquear (P5, envío individual).
+
+    Una observación trae también su dieta, para que P5 vea su fecha, franja y sección."""
+    observaciones = repositorio.observaciones_por_ids(db, observacion_ids)
+    dietas = repositorio.dietas_por_ids(db, dieta_ids)
+    faltan = {o.dieta_programada_id for o in observaciones} - {d.id for d in dietas}
+    dietas = [*dietas, *repositorio.dietas_por_ids(db, list(faltan))]
+    return _elementos_para_envio(db, dietas, observaciones)
+
+
+def bloquear_version_para_envio(db: Session, version_id: int) -> None:
+    """Bloquea la versión antes de leer sus elementos (nivel `version` de ORDEN_BLOQUEO)."""
+    repositorio.bloquear_version(db, version_id)
+
+
+def nombre_de_servicio(db: Session, servicio_id: int) -> str | None:
+    """Nombre de un servicio (piso) para respuestas de otros módulos (P5)."""
+    return next((s.nombre for s in repositorio.listar_servicios(db) if s.id == servicio_id), None)
+
+
+def resumen_de_seccion(db: Session, seccion_id: int) -> dict | None:
+    """`{id, codigo, nombre}` de una sección para respuestas de otros módulos (P5)."""
+    seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
+    if seccion is None:
+        return None
+    return {"id": seccion.id, "codigo": seccion.codigo, "nombre": seccion.nombre}
+
+
+def elementos_de_envio(db: Session, envio_id: int) -> dict:
+    """Ids de las dietas y observaciones de un envío, para su detalle (P5, T3a)."""
+    return {
+        "dietas": [d.id for d in repositorio.dietas_de_envio(db, envio_id)],
+        "observaciones": [o.id for o in repositorio.observaciones_de_envio(db, envio_id)],
+    }
+
+
+def secciones_que_coinciden(db: Session, texto: str) -> list[int]:
+    return repositorio.secciones_que_coinciden(db, texto)
+
+
+def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """¿Ya se envió una dieta de ese paciente en la franja? (contingencia PC-02, P5)."""
+    return repositorio.hay_dieta_enviada(db, fecha, franja_id, paciente_id)
+
+
+def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
+    seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
+    return seccion.servicio_id if seccion else None
+
+
+def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
+    """Secciones con dietas programadas en una franja (la tarea de límites de P5 las revisa)."""
+    return repositorio.secciones_con_dietas_de_franja(db, fecha, franja_id)

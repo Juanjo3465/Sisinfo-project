@@ -101,11 +101,7 @@ export function DietasMenusTab({ puedeEditar }) {
           <label htmlFor="filtro-vigente" className="texto-etiqueta">
             Vigencia
           </label>
-          <select
-            id="filtro-vigente"
-            value={vigente}
-            onChange={(e) => setVigente(e.target.value)}
-          >
+          <select id="filtro-vigente" value={vigente} onChange={(e) => setVigente(e.target.value)}>
             <option value="">Todos</option>
             <option value="true">Vigentes</option>
             <option value="false">No vigentes</option>
@@ -184,15 +180,9 @@ export function DietasMenusTab({ puedeEditar }) {
                         alHacerClic={() => navegar(`/hoteleria/parametros/menu/${f.id}`)}
                       />
                       {!f.sin_servicio ? (
-                        <AccionEnLinea
-                          texto="Cambiar costo"
-                          alHacerClic={() => setItemCosto(f)}
-                        />
+                        <AccionEnLinea texto="Cambiar costo" alHacerClic={() => setItemCosto(f)} />
                       ) : null}
-                      <AccionEnLinea
-                        texto="Eliminar"
-                        alHacerClic={() => setItemEliminar(f)}
-                      />
+                      <AccionEnLinea texto="Eliminar" alHacerClic={() => setItemEliminar(f)} />
                     </span>
                   ) : null,
                 })}
@@ -340,7 +330,9 @@ function DialogoCambiarCosto({ item, nombresFranja, alCerrar }) {
                     <td>{formatearPesos(h.valor)}</td>
                     <td>
                       {formatearFechaLarga(h.vigente_desde)}
-                      {h.vigente_hasta ? ` – ${formatearFechaLarga(h.vigente_hasta)}` : ' (Vigente)'}
+                      {h.vigente_hasta
+                        ? ` – ${formatearFechaLarga(h.vigente_hasta)}`
+                        : ' (Vigente)'}
                     </td>
                     <td>{h.motivo}</td>
                   </tr>

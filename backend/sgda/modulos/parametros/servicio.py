@@ -814,6 +814,24 @@ def obtener_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int) 
     return _item_a_dict(db, item, fecha_hoy())
 
 
+def buscar_items_por_nombre(db: Session, q: str) -> list[int]:
+    """Ids de ítems del catálogo cuyo nombre o código coincide con `q` (prefijo, como el
+    catálogo). Contrato público de P2 para la búsqueda `q` de P4 [API 8]."""
+    return repositorio.ids_de_items_por_nombre(db, q)
+
+
+def franjas_de_item(db: Session, menu_dieta_id: int) -> list[int]:
+    """Franjas normales (`menu_franja`) en las que se ofrece un ítem del catálogo.
+
+    Contrato público de P2 para P4/P5 (MD 6): un adicional o un «Nada vía oral»
+    (`sin_servicio`) no lleva franjas y devuelve `[]`. Evita que otros módulos tengan que
+    leer el detalle completo (`obtener_menu_dieta`) solo para conocer sus franjas."""
+    item = obtener_item(db, menu_dieta_id)
+    if item.categoria == "adicional" or item.sin_servicio:
+        return []
+    return repositorio.franjas_de_menu(db, item.id)
+
+
 def listar_menus_dietas(db: Session, usuario: UsuarioActual, filtros) -> dict:
     """Catálogo del contrato vigente con costo vigente por franja. Lectura abierta a
     cualquier usuario autenticado (filtros con lista blanca) [API 6]."""

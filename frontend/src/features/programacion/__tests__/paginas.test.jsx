@@ -591,7 +591,16 @@ describe('Filtros y estados compartidos de T8', () => {
           ...DIETA_BASE,
           version: { id: 7, numero: 2, estado: 'vigente' },
           envio: { id: 99, estado: 'enviada' },
-          peticiones: [{ id: 5, tipo: 'Cambio', detalle: 'Licuada', estado: 'aprobada' }],
+          peticiones: [
+            {
+              id: 5,
+              fecha: '2026-12-10',
+              producto: 'Licuada',
+              cantidad: 1,
+              franja: 'Almuerzo',
+              estado: 'registrada',
+            },
+          ],
         })
       ),
       http.post('/api/v1/dietas-programadas/31/cancelar', () => {

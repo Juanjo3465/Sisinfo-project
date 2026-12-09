@@ -1,0 +1,22 @@
+.filtros {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-2, 0.75rem);
+  align-items: flex-end;
+  margin-bottom: var(--espacio-2, 0.75rem);
+}
+
+.accionesFiltros {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--espacio-3, 1rem);
+}
+
+.enlaceAccion {
+  color: inherit;
+  text-decoration: underline;
+}
+
+.subtexto {
+  display: block;
+}

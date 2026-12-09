@@ -16,11 +16,33 @@ from pathlib import Path
 RAIZ_BACKEND = Path(__file__).resolve().parent.parent
 
 
-def _ejecutar_lint_imports() -> subprocess.CompletedProcess[str]:
+def _orden_lint_imports() -> list[str]:
+    """Orden que **de verdad** corre el análisis de import-linter.
+
+    `python -m importlinter.cli` NO sirve: el paquete no define `importlinter.__main__`,
+    así que ese módulo se importa y el proceso sale con código 0 sin analizar nada (falso
+    verde). Se usa, en orden: el script de consola `lint-imports` del PATH; el mismo script
+    junto al intérprete actual (venv sin activar en PATH); y, como red de seguridad, el
+    comando Click `lint_imports_command` invocado directamente (sí ejecuta el análisis y
+    propaga el código de salida)."""
     ejecutable = shutil.which("lint-imports")
-    orden = [ejecutable] if ejecutable else [sys.executable, "-m", "importlinter.cli"]
+    if ejecutable:
+        return [ejecutable]
+    carpeta = Path(sys.executable).parent
+    for nombre in ("lint-imports.exe", "lint-imports"):
+        candidato = carpeta / nombre
+        if candidato.exists():
+            return [str(candidato)]
+    return [
+        sys.executable,
+        "-c",
+        "from importlinter.cli import lint_imports_command; lint_imports_command()",
+    ]
+
+
+def _ejecutar_lint_imports() -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        orden,
+        _orden_lint_imports(),
         cwd=RAIZ_BACKEND,
         capture_output=True,
         text=True,

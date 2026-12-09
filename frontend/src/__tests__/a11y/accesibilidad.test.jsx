@@ -15,6 +15,7 @@ import {
   restablecerFiltrosVista,
 } from '../../preferencias.js';
 import { PaginaComponentes } from '../../rutas/PaginaComponentes.jsx';
+import { ProveedorDialogos, ProveedorNotificaciones } from '../../components/ui/index.js';
 import { RutasSgda } from '../../rutas/RutasSgda.jsx';
 
 async function auditarAxe(contenedor) {
@@ -70,9 +71,13 @@ describe('Accesibilidad, atajos y preferencias (T12)', () => {
 
       const { container, unmount } = render(
         <QueryClientProvider client={qc}>
-          <MemoryRouter initialEntries={[usuario.pantalla_inicio]}>
-            <RutasSgda />
-          </MemoryRouter>
+          <ProveedorNotificaciones>
+            <ProveedorDialogos>
+              <MemoryRouter initialEntries={[usuario.pantalla_inicio]}>
+                <RutasSgda />
+              </MemoryRouter>
+            </ProveedorDialogos>
+          </ProveedorNotificaciones>
         </QueryClientProvider>
       );
 
