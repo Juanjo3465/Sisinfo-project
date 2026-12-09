@@ -45,7 +45,9 @@ function DialogoCancelar({ abierto, alConfirmar, alCancelar }) {
         etiqueta="Motivo"
         valor={motivo}
         alCambiar={setMotivo}
-        mensajeError={(motivo || intentado) && !valido ? 'Escribe al menos 3 caracteres.' : undefined}
+        mensajeError={
+          (motivo || intentado) && !valido ? 'Escribe al menos 3 caracteres.' : undefined
+        }
         ayuda="Por ejemplo: paciente en ayuno para cirugía."
       />
     </DialogoConfirmacion>

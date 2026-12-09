@@ -31,7 +31,14 @@ const NOMBRES_CARGA = {
   dinamica_urgencias: 'Lista de urgencias',
 };
 
-function Borrador({ consulta, puedePublicar, publicadaDefinitiva, alPublicar, alRetirar, ocupado }) {
+function Borrador({
+  consulta,
+  puedePublicar,
+  publicadaDefinitiva,
+  alPublicar,
+  alRetirar,
+  ocupado,
+}) {
   const [motivo, setMotivo] = useState('');
   if (consulta.isPending) return <Cargando mensaje="Armando el borrador…" />;
   if (consulta.isError) {
