@@ -224,6 +224,13 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 **Aceptación**
 - Pruebas Vitest + MSW con `renderizarConRouter` para Contratista y Hotelería (verificando que Hotelería solo consulta en `/hoteleria/historiales/envios`), `npm run lint`, `npm run format:check`, `npm test`, `npm run build` y `axe` en verde en 1440 y 390 px.
 
+- Estado: **Implementado en lo principal** en `paquete/p5`. T4a historial y detalle (`0238f6c`, rama `p5/t4a-consulta-detalle`): `ConsultaEnvios`, `HistorialEnviosPage` y `DetalleEnvioPage`, con sus rutas. T4b «Por despachar» (`b710049`, rama `p5/t4b-por-despachar`): confirmación por sección y por elementos, marcas con justificación y vista de cocina una sola vez. T4c contingencia PC-02 (`73de06c`, rama `p5/t4c-contingencia`): reutiliza `CargaConResultado` de B2.
+- **Pendiente de T4:** las pruebas de accesibilidad se hicieron a una sola anchura (no a 1440 y 390 px); las marcas de «Por despachar» no tienen prueba propia; y el envío de peticiones dentro de una dieta usa la misma lista de P3, sin pantalla de detalle propia.
+- **Desviaciones respecto del texto de arriba:**
+  1. La lista de «Por despachar» llama a `GET /programacion` con su propio contrato; no importa el módulo de programación (las reglas de importación de `frontend/src/features` lo prohíben).
+  2. `CargaConResultado` de B2 acepta una prop `subtipos` (por defecto, los de Hotelería) y exporta `SUBTIPOS_CONTINGENCIA`.
+  3. Se corrigió el arnés de la prueba de accesibilidad del esqueleto de roles: ahora monta los mismos proveedores de diálogos y avisos que la app.
+
 ---
 
 ### T5 · Corrección H-b: 409 `ya_enviado` con quién y hora
