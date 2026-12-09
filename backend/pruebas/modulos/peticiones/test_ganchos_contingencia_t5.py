@@ -77,6 +77,36 @@ def test_peticiones_por_dieta_agrupa_por_paciente_fecha_y_franja(entorno):
     assert por_dieta[502] == []
 
 
+def test_m1_nombres_para_consumos_dos_consultas_sin_importar_fechas(entorno):
+    # M-1: resolver nombres de producto y franja cuesta DOS consultas (una por ítems, una por
+    # franjas) sin importar cuántas fechas distintas haya: nada de N+1 por fecha. Usamos
+    # peticiones sintéticas con fechas todas distintas y contamos el SQL emitido.
+    from types import SimpleNamespace
+
+    from sqlalchemy import event
+
+    from sgda.modulos.peticiones._respuestas import _nombres_para_consumos
+
+    peticiones_sinteticas = [
+        SimpleNamespace(menu_dieta_id=1, franja_id=1, fecha=date(2026, 12, d))
+        for d in range(1, 11)  # 10 fechas distintas
+    ]
+    conteo = {"n": 0}
+
+    def _contar(_conn, _cursor, _stmt, _params, _ctx, _executemany):
+        conteo["n"] += 1
+
+    with entorno.fabrica() as db:
+        motor = db.get_bind()
+        event.listen(motor, "before_cursor_execute", _contar)
+        try:
+            _nombres_para_consumos(db, peticiones_sinteticas)
+        finally:
+            event.remove(motor, "before_cursor_execute", _contar)
+
+    assert conteo["n"] == 2  # una por ítems, una por franjas; independiente de las 10 fechas
+
+
 # --- crear_peticion_contingencia (P8) ------------------------------------------------------
 
 

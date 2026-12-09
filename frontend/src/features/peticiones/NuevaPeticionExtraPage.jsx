@@ -82,6 +82,12 @@ export function NuevaPeticionExtraPage({ propsPantalla }) {
   const refJustificacion = useRef(null);
 
   const pacientes = usePacientesBusqueda(paciente ? '' : busqueda);
+  // H-4: traemos el catálogo vigente completo (el servidor ya filtra por vigencia y categoría
+  // en GET /menus-dietas) y agrupamos adicional/dieta en el cliente a propósito. La franja de
+  // entrega la elige el usuario de forma reactiva en este mismo formulario; refiltrar en el
+  // servidor por cada cambio de franja añadiría viajes de red sin reducir el payload (el
+  // catálogo del día es pequeño y acotado). El servidor sigue siendo la fuente de verdad: revalida
+  // vigencia, categoría y franja al registrar la petición.
   const catalogo = useMenusDietas({ vigente: true });
   const franjasDia = useFranjas(hoy);
   const listaFranjas = useMemo(() => franjasDia.data?.elementos ?? [], [franjasDia.data]);
@@ -127,7 +133,11 @@ export function NuevaPeticionExtraPage({ propsPantalla }) {
     try {
       return await registrar.mutateAsync({ datos, claveIdempotencia, confirmar });
     } catch (err) {
-      if (err?.codigo === 'requiere_confirmacion' && err.efectos?.dieta_ya_enviada && !datos.justificacion) {
+      if (
+        err?.codigo === 'requiere_confirmacion' &&
+        err.efectos?.dieta_ya_enviada &&
+        !datos.justificacion
+      ) {
         throw new ErrorApi(400, {
           error: {
             codigo: 'datos_invalidos',
