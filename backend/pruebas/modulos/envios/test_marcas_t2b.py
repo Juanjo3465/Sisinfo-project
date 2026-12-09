@@ -163,3 +163,30 @@ def test_cl04_dos_marcas_a_la_vez_sobre_la_misma_dieta_una_gana_y_la_otra_409(en
 
     assert estados == [200, 409]
     assert e.dieta_estado(dieta) == ("no_elaborada", None)
+
+
+# --- H-P5-6: periodo aprobado y periodo en cierre en las marcas --------------------------
+
+
+def test_cl09_marca_con_periodo_aprobado_responde_409_periodo_aprobado(entorno):
+    e = entorno
+    (dieta,) = e.programar([("dieta", "programada", e.paciente_id)])["dietas"]
+    e.fijar_estado_periodo("aprobado")
+
+    r = e.marcar(CONTRATISTA, _marca(e, "dieta", dieta, "no_elaborada"))
+
+    assert r.status_code == 409
+    assert _error(r)["codigo"] == Codigos.PERIODO_APROBADO
+    assert e.dieta_estado(dieta) == ("programada", None)
+
+
+def test_cl09_marca_con_periodo_cerrando_responde_409_tarea_en_curso(entorno):
+    e = entorno
+    (dieta,) = e.programar([("dieta", "programada", e.paciente_id)])["dietas"]
+    e.fijar_estado_periodo("cerrando")
+
+    r = e.marcar(CONTRATISTA, _marca(e, "dieta", dieta, "no_elaborada"))
+
+    assert r.status_code == 409
+    assert _error(r)["codigo"] == Codigos.TAREA_EN_CURSO
+    assert e.dieta_estado(dieta) == ("programada", None)

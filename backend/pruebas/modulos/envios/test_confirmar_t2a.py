@@ -365,3 +365,64 @@ def test_cl04_dos_envios_de_la_misma_seccion_a_la_vez_una_gana_y_la_otra_409(ent
     assert estados == [201, 409]
     assert e.dieta_estado(dieta) == ("enviada", e.envios()[0].id)
     assert len(e.envios()) == 1
+
+
+# --- H-P5-6: periodo aprobado y periodo en cierre -----------------------------------------
+
+
+def test_cl09_periodo_aprobado_responde_409_periodo_aprobado(entorno):
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    e.fijar_estado_periodo("aprobado")
+
+    r = e.post(CONTRATISTA, _seccion(e))
+
+    assert r.status_code == 409
+    assert _error(r)["codigo"] == Codigos.PERIODO_APROBADO
+
+
+def test_cl09_periodo_cerrando_responde_409_tarea_en_curso(entorno):
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    e.fijar_estado_periodo("cerrando")
+
+    r = e.post(CONTRATISTA, _seccion(e))
+
+    assert r.status_code == 409
+    assert _error(r)["codigo"] == Codigos.TAREA_EN_CURSO
+
+
+# --- S-30 y S-33 con el nombre que pide la guía (§8) -------------------------------------
+
+
+def test_s30_dos_registros_del_mismo_paciente_se_envian_los_dos(entorno):
+    e = entorno
+    primero, segundo = e.programar(
+        [("dieta", "programada", e.paciente_id), ("dieta", "programada", e.paciente_id)]
+    )["dietas"]
+    e.reloj.ahora = bog(12, 30)
+
+    r = e.post(CONTRATISTA, _seccion(e))
+
+    assert r.status_code == 201, r.text
+    assert r.json()["elementos"]["dietas"] == 2
+    assert e.dieta_estado(primero)[0] == "enviada"
+    assert e.dieta_estado(segundo)[0] == "enviada"
+
+
+def test_s33_nada_via_oral_no_entra_en_envio_por_seccion_pero_si_sus_observaciones(entorno):
+    e = entorno
+    nvo, _ = e.programar(
+        [
+            ("nvo", "programada", e.paciente_sin_prioridad_id),
+            ("dieta", "programada", e.paciente_id),
+        ],
+        observaciones=[("GEL", "programada")],
+    )["dietas"]
+    e.reloj.ahora = bog(12, 30)
+
+    r = e.post(CONTRATISTA, _seccion(e))
+
+    assert r.status_code == 201, r.text
+    assert e.dieta_estado(nvo) == ("programada", None)
+    assert r.json()["elementos"]["observaciones"] == 1

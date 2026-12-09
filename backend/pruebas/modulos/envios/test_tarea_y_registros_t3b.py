@@ -122,3 +122,18 @@ def test_f_p5_2_dos_ejecuciones_seguidas_publican_una_sola_vez(entorno):
     assert primera == 1
     assert segunda == 0
     assert _eventos(e, "limite_envio_pasado") == 1
+
+
+def test_h_p5_8_la_tarea_no_lee_el_reloj_de_ejecucion(entorno, monkeypatch):
+    """La tarea decide solo con el `ahora` que recibe. Si leyera el reloj del sistema, esta
+    prueba fallaría: el reloj del servicio lanza un error si se llama."""
+    from sgda.modulos.envios import servicio as servicio_envios
+
+    def reloj_prohibido():
+        raise AssertionError("revisar_limites_envio no debe leer el reloj del sistema")
+
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    monkeypatch.setattr(servicio_envios, "ahora_utc", reloj_prohibido)
+
+    assert _revisar(e, _limite_almuerzo(e) + timedelta(minutes=10)) == 1
