@@ -109,3 +109,16 @@ def test_panel_del_contratista_incluye_el_bloque_de_envios(entorno):
 
     assert r.status_code == 200, r.text
     assert "envios_hoy" in r.text
+
+
+def test_f_p5_2_dos_ejecuciones_seguidas_publican_una_sola_vez(entorno):
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    limite = _limite_almuerzo(e)
+
+    primera = _revisar(e, limite + timedelta(minutes=10))
+    segunda = _revisar(e, limite + timedelta(minutes=11))
+
+    assert primera == 1
+    assert segunda == 0
+    assert _eventos(e, "limite_envio_pasado") == 1
