@@ -298,6 +298,25 @@ def del_paciente(
     )
 
 
+def del_rango(
+    db: Session, desde: date, hasta: date, *, estados: set[str] | None = None
+) -> list[PeticionExtra]:
+    """Todas las peticiones con `fecha` en `[desde, hasta]`, de cualquier paciente, en una
+    consulta (H-8: lectura por periodo para P8/P9/P10, sin usuario de sesión). Filtra por
+    `estados` si se dan (p. ej. solo `enviada` para liquidación). Orden estable."""
+    consulta = select(PeticionExtra).where(PeticionExtra.fecha.between(desde, hasta))
+    if estados:
+        consulta = consulta.where(PeticionExtra.estado.in_(sorted(estados)))
+    return list(
+        db.scalars(
+            consulta.order_by(
+                PeticionExtra.fecha, PeticionExtra.franja_id, PeticionExtra.hora_entrega,
+                PeticionExtra.id,
+            )
+        )
+    )  # fmt: skip
+
+
 def de_las_franjas(db: Session, claves: set[tuple[int, date, int]]) -> list[PeticionExtra]:
     """Peticiones de varios `(paciente_id, fecha, franja_id)` en una consulta (D2)."""
     if not claves:
