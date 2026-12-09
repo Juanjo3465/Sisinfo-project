@@ -147,3 +147,15 @@ export function useMarcarVistaVersion() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ['envios', 'por-despachar'] }),
   });
 }
+
+/**
+ * Clave de idempotencia por intento. `crypto.randomUUID` solo existe en contexto seguro
+ * (HTTPS o localhost); en una red interna por HTTP se usa el mismo respaldo que convenios
+ * y consumos médicos.
+ */
+export function claveIdempotenciaAleatoria(prefijo) {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `${prefijo}-${crypto.randomUUID()}`;
+  }
+  return `${prefijo}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}

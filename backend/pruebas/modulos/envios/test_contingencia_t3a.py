@@ -113,3 +113,46 @@ def test_envio_registrado_por_paciente_tambien_mira_peticiones(entorno):
 
     assert _registrado(e, e.paciente_id) is True
     assert _registrado(e, e.paciente_sin_prioridad_id) is False
+
+
+# --- F-P5-1: periodo en la contingencia --------------------------------------------------
+
+
+def test_f_p5_1_contingencia_con_periodo_en_revision_se_registra(entorno):
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    e.fijar_estado_periodo("en_revision")
+
+    envio_id = _contingencia(e)
+
+    assert envio_id is not None
+
+
+def test_f_p5_1_contingencia_con_periodo_aprobado_responde_409(entorno):
+    import pytest
+
+    from sgda.core.errores import Codigos, Conflicto
+
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    e.fijar_estado_periodo("aprobado")
+
+    with pytest.raises(Conflicto) as error:
+        _contingencia(e)
+    assert error.value.codigo == Codigos.PERIODO_APROBADO
+    assert e.envios() == []
+
+
+def test_f_p5_1_contingencia_con_periodo_cerrando_responde_409(entorno):
+    import pytest
+
+    from sgda.core.errores import Codigos, Conflicto
+
+    e = entorno
+    e.programar([("dieta", "programada", e.paciente_id)])
+    e.fijar_estado_periodo("cerrando")
+
+    with pytest.raises(Conflicto) as error:
+        _contingencia(e)
+    assert error.value.codigo == Codigos.TAREA_EN_CURSO
+    assert e.envios() == []

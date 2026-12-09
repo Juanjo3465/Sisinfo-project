@@ -206,7 +206,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
   1. Permiso nuevo `envios.consultar` (contratista y hotelería) en las semillas de acceso (P1). La lista de permisos no tenía ninguno para consultar envíos.
   2. `envio_registrado` con paciente comprueba si una dieta suya está enviada en la franja; sin paciente, si hay un envío de la sección. Las peticiones de un paciente no entran en esa comprobación.
   3. `crear_envio_contingencia` no exige periodo abierto (PC-02 también se sube con el periodo en revisión) y marca como enviado lo pendiente de la sección o del paciente.
-  4. Las semillas siembran solo un envío a tiempo; los tardíos y las marcas no se siembran.
+  4. Las semillas de envíos siembran un envío a tiempo de la primera sección con dietas de almuerzo, un envío tardío de la segunda sección y una dieta marcada «no elaborada». La guía pedía un envío a tiempo por sección y un individual tardío: es una desviación deliberada para que P8 a P11 tengan un caso de cada tipo. Esos paquetes deben tomar de esta semilla solo ese caso, no un conjunto completo.
   5. La tarea mira la ventana de 2 h tras el límite de cada franja. Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
 
 - **Orden real (G-2):** `GET /envios` y `GET /envios/{id}` se implementaron en T3a (`0315236`), después de T2. La guía los ubica en T3 y no se adelantaron a T2.
@@ -264,6 +264,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | `entregas.marcar` | `contratista` | No | `POST /marcas-entrega` |
 | `cargas.contingencia_envios` | `contratista` | No | Subir/revisar/aplicar `PC-02` en `/contratista/contingencia` |
 | Familia `hoteleria` | `hoteleria`, `hoteleria_lider` | No | Lectura en `GET /envios` y `GET /envios/{id}` |
+| `envios.consultar` | `contratista`, `hoteleria` | No | Lectura en `GET /envios` y `GET /envios/{id}`. Vive en las semillas de acceso (P1) desde T3a; el dueño de P1 debe confirmarla (M-P5-1) |
 
 ---
 
@@ -282,7 +283,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 ---
 
-**Payload de `entrega_marcada` (H-3).** Lo emite `POST /marcas-entrega` con `dieta_id`, `observacion_id` o `peticion_id` (según la clase), más `fecha`, `franja_id`, `seccion_id` y la bandera `no_elaborada` (`true` para no elaborada, `false` para no entregada). No usa texto en `clase` ni `marca`, porque el catálogo de eventos no admite cadenas libres. La guía de P9 solo dice que el evento crea la novedad y no fija el payload: queda pendiente confirmarlo con P9.
+**Contrato de `ENTREGA_MARCADA` (H-P5-5).** Lo emite `POST /marcas-entrega` con `dieta_id`, `observacion_id` o `peticion_id` (según la clase), más `fecha`, `franja_id`, `seccion_id` y la bandera `no_elaborada` (`true` para no elaborada, `false` para no entregada). No usa texto en `clase` ni `marca`, porque el catálogo de eventos no admite cadenas libres. Está **propuesto a P9** en la guía de P9 (§1.4) y queda pendiente su aprobación.
 
 ## 7. Inconsistencias conocidas en los documentos y cómo resolverlas
 

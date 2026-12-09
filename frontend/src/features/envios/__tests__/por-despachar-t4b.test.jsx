@@ -111,7 +111,7 @@ afterEach(() => {
   servidor.resetHandlers();
 });
 
-function renderizar() {
+function renderizar(clienteConsultas) {
   const propsPantalla = {
     sesion: `contratista · ${USUARIO.nombre}`,
     rolBase: 'contratista',
@@ -120,6 +120,7 @@ function renderizar() {
   };
   return renderizarConRouter(<PorDespacharPage propsPantalla={propsPantalla} />, {
     rutaInicial: '/contratista/despacho',
+    clienteConsultas,
   });
 }
 
@@ -142,6 +143,18 @@ describe('Por despachar (P5 T4b)', () => {
 
     await screen.findByRole('table');
     await waitFor(() => expect(vistas).toBe(1));
+  });
+
+  it('no vuelve a marcar la vista al remontar la página (M-P5-2)', async () => {
+    servir();
+    const primera = renderizar();
+    await waitFor(() => expect(vistas).toBe(1));
+    const { qc } = primera;
+    primera.unmount();
+
+    renderizar(qc);
+    await screen.findByRole('table');
+    expect(vistas).toBe(1);
   });
 
   it('confirma una sección: pide confirmación y envía modo seccion', async () => {

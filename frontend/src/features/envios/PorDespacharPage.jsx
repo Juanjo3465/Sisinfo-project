@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Pantalla } from '../../components/layout/index.js';
 import {
   Aviso,
@@ -14,13 +15,14 @@ import { formatearHora } from '../../formato.js';
 import { Campana } from '../inicio/index.js';
 import { useFranjas } from '../parametros/index.js';
 import {
+  claveIdempotenciaAleatoria,
   hoyBogota,
   useConfirmarEnvio,
   useMarcarEntrega,
   useMarcarVistaVersion,
   useProgramacionPorDespachar,
 } from './api.js';
-import { seccionesDeLaLista, pendientesDeDieta, claveElemento } from './despacho.js';
+import { claveElemento, pendientesDeDieta, seccionesDeLaLista } from './despacho.js';
 import { TablaSeccion } from './TablaSeccion.jsx';
 import estilos from './Envios.module.css';
 
@@ -54,14 +56,19 @@ export function PorDespacharPage({ propsPantalla }) {
   const [justificacion, setJustificacion] = useState('');
   const [errorMarca, setErrorMarca] = useState('');
 
-  // La cocina «ve» la versión una sola vez al abrir la lista [CL-P5, D3].
-  const vistaDisparada = useRef(false);
+  // La cocina «ve» la versión una vez por versión (M-P5-2, D3). La marca queda en la caché
+  // de consultas de la aplicación: sobrevive a remontajes sin usar almacenamiento del navegador.
+  const qc = useQueryClient();
   useEffect(() => {
     const version = programa.data?.version;
-    if (version && !version.vista_por_cocina_en && !vistaDisparada.current) {
-      vistaDisparada.current = true;
-      vista.mutate({ versionId: version.id, claveIdempotencia: crypto.randomUUID() });
-    }
+    if (!version || version.vista_por_cocina_en) return;
+    const clave = ['envios', 'vista-cocina', version.id];
+    if (qc.getQueryData(clave)) return;
+    qc.setQueryData(clave, true);
+    vista.mutate({
+      versionId: version.id,
+      claveIdempotencia: claveIdempotenciaAleatoria('vista'),
+    });
     // vista es estable para este efecto; solo nos importa la versión que llega.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [programa.data]);
@@ -91,7 +98,7 @@ export function PorDespacharPage({ propsPantalla }) {
     enviar.mutate(
       {
         cuerpo: { modo: 'seccion', fecha, franja_id: Number(franjaActiva), seccion_id: seccion.id },
-        claveIdempotencia: crypto.randomUUID(),
+        claveIdempotencia: claveIdempotenciaAleatoria('envio'),
       },
       { onSuccess: () => notificar({ tipo: 'exito', texto: 'Envío confirmado.' }) }
     );
@@ -111,7 +118,7 @@ export function PorDespacharPage({ propsPantalla }) {
     enviar.mutate(
       {
         cuerpo: { modo: 'individual', fecha, franja_id: Number(franjaActiva), elementos },
-        claveIdempotencia: crypto.randomUUID(),
+        claveIdempotencia: claveIdempotenciaAleatoria('envio'),
       },
       {
         onSuccess: () => {
@@ -131,7 +138,7 @@ export function PorDespacharPage({ propsPantalla }) {
     marcar.mutate(
       {
         cuerpo: { ...marca.cuerpo, justificacion: justificacion.trim() },
-        claveIdempotencia: crypto.randomUUID(),
+        claveIdempotencia: claveIdempotenciaAleatoria('marca'),
       },
       {
         onSuccess: () => {

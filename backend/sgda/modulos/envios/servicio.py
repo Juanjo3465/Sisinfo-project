@@ -11,12 +11,14 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 from types import SimpleNamespace
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from sgda.core import eventos
 from sgda.core.concurrencia import mensaje_conflicto
 from sgda.core.db import caso_de_uso
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.modelos import EventoPendiente
 from sgda.core.paginacion import paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
 from sgda.core.tiempo import a_iso_utc, ahora_utc, fecha_local
@@ -618,6 +620,20 @@ def crear_envio_contingencia(
     Marca como enviado lo que estaba pendiente de la sección (o del paciente), igual que
     un envío normal, con `origen = 'contingencia'` y `tardio = True` [API 9]. No exige
     periodo abierto: PC-02 también se sube con el periodo en revisión."""
+    # Periodo (F-P5-1): PC-02 también se sube con el periodo en revisión, pero no con el
+    # periodo aprobado ni mientras el cierre corre. Se bloquea igual que P2 (FOR SHARE).
+    periodos = parametros.bloquear_periodos_en_rango(db, fecha, fecha)
+    estado_periodo = periodos[0].estado if periodos else None
+    if estado_periodo == "aprobado":
+        raise Conflicto(
+            "El periodo ya está aprobado; el envío de contingencia no se puede registrar.",
+            Codigos.PERIODO_APROBADO,
+        )
+    if estado_periodo == "cerrando":
+        raise Conflicto(
+            "El periodo se está cerrando; el envío de contingencia se registra cuando termine.",
+            Codigos.TAREA_EN_CURSO,
+        )
     servicio_id = programacion.servicio_de_seccion(db, seccion_id)
     if servicio_id is None:
         raise NoEncontrado("La sección no existe.")
@@ -727,6 +743,23 @@ def _secciones_con_pendientes(db: Session, fecha: date, franja_id: int) -> list[
     return con_pendientes
 
 
+def _limite_ya_publicado(
+    db: Session, ahora: datetime, fecha: date, franja_id: int, seccion_id: int
+) -> bool:
+    """¿Ya hay un `limite_envio_pasado` de esta sección y franja? La tarea corre cada minuto
+    dentro de su ventana; sin esta comprobación cada sección generaría ~120 eventos (F-P5-2).
+    Los eventos no se borran, así que la comprobación aguanta los reintentos."""
+    datos = {"fecha": fecha.isoformat(), "franja_id": franja_id, "seccion_id": seccion_id}
+    desde = ahora.replace(tzinfo=None) - timedelta(days=3)
+    filas = db.scalars(
+        select(EventoPendiente).where(
+            EventoPendiente.nombre == eventos.Evento.LIMITE_ENVIO_PASADO,
+            EventoPendiente.creado_en >= desde,
+        )
+    )
+    return any(f.datos == datos for f in filas)
+
+
 def revisar_limites_envio(db: Session, ahora: datetime) -> int:
     """Tarea `revisar_limites_envio` (TP-04, CL-10): cuando empieza el límite de una franja,
     publica `LIMITE_ENVIO_PASADO` por cada sección con algo sin enviar ni marcar. Devuelve
@@ -741,6 +774,8 @@ def revisar_limites_envio(db: Session, ahora: datetime) -> int:
             if not (limite.inicio <= ahora < limite.inicio + VENTANA_REVISION):
                 continue
             for seccion_id in _secciones_con_pendientes(db, fecha, franja.id):
+                if _limite_ya_publicado(db, ahora, fecha, franja.id, seccion_id):
+                    continue
                 eventos.publicar(
                     db,
                     eventos.Evento.LIMITE_ENVIO_PASADO,
