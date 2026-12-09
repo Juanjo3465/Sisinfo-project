@@ -353,6 +353,7 @@ export function crearManejadoresPeticiones({
         seguimiento: seguimiento(p),
         puede_editar: puedeEditar,
         puede_cancelar: puedeCancelar,
+        ahora_servidor: instante(), // M-8: reloj del servidor para el formulario de edición
       });
     }),
 

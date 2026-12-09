@@ -414,6 +414,7 @@ def detalle(
         "seguimiento": _seguimiento(peticion, nombres),
         "puede_editar": dominio.puede_modificar(estado, ahora),
         "puede_cancelar": dominio.puede_cancelar(estado, ahora),
+        "ahora_servidor": a_iso_utc(ahora),  # M-8: reloj del servidor para el formulario
     }
     return PeticionDetalle(**datos).model_dump(mode="json")
 

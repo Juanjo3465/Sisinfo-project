@@ -344,7 +344,14 @@ Cambiar cualquiera de estas firmas es un cambio de contrato: se avisa al equipo 
 | `peticiones.servicio` | `peticiones_pendientes_de_envio(db, fecha, franja_id, seccion_id=None)` | P5 (`envios`) consulta qué peticiones faltan por despachar |
 | `peticiones.servicio` | `cancelar_por_novedad(db, peticion_id, usuario_id, ahora)` | P9 (`cierre`) cancela una petición al resolver una novedad |
 | `peticiones.servicio` | `crear_peticion_contingencia(db, ...)` | P8 (`cierre`, PC-01) crea peticiones desde carga de contingencia |
+| `peticiones.servicio` | `consumos_de_paciente(db, paciente_id, desde, hasta, franja_id)` | Lectura por rango/periodo de los consumos de un paciente (gancho `proveedor_consumos_peticiones` de P3; también sirve a P8/P9/P10 para leer peticiones de un periodo por su rango de fechas) |
+| `peticiones.servicio` | `peticiones_por_dieta(db, claves)` | Lectura en lote por `(paciente, fecha, franja)` para enriquecer dietas (gancho de P3) |
+| `core.eventos` | `PETICION_REGISTRADA`, `PETICION_MODIFICADA`, `PETICION_CANCELADA` (solo IDs) | P9 (`cierre`) y P10 (`liquidacion`) escuchan y luego **releen** la petición por id con los servicios de arriba (una petición solo es liquidable si quedó `enviada`) |
 | `frontend/src/features/peticiones/` | `ConsultaPeticiones`, `DetallePeticionExtraPage`, hooks de `api.js` | Reutilización en P3, P5 y P8 (`Datos del periodo · Peticiones`) |
+
+**Lectura por periodo (P8/P9/P10/P11).** P4 no publica un lector «de todo el periodo» aparte: un periodo se lee por su **rango de fechas** con `consumos_de_paciente(..., desde, hasta, ...)` o con `GET /peticiones-extra` (`FiltrosPeticiones` ya acota por rango con tope y lista blanca de filtros). P10 (`liquidacion`) y P11 (`reportes`) arman su registro escuchando los eventos `PETICION_*` (solo IDs) y releyendo cada petición por id; la clave de origen idempotente es `pet:<id>`. Si al integrarse P10/P11 hiciera falta un lector dedicado por `periodo_id`, se añade aquí como cambio de contrato (hoy **pendiente**, no se adelanta).
+
+**Trazabilidad (F-2).** Toda acción que cambia el estado de una petición deja una fila en la bitácora (`auditoria.servicio.registrar`) con el actor y el antes/después: `registrar`, `modificar`, `cancelar`, `marcar_entrega` y `cancelar_por_novedad`. El `seguimiento` (hitos: registrada, modificada, vista por la cocina, enviada, cancelada, `no_elaborada`, `no_entregada`) del detalle refleja esa misma historia. **Excepción deliberada (H-5):** `marcar_enviadas` **no** audita en P4; el envío es el hecho de P5 y lo audita P5 con su actor, para no duplicar el mismo rastro. `marcar_entrega` sí audita en P4 porque muta `peticion_extra` (tabla de P4), con el actor que le pasa el llamador.
 
 ---
 
