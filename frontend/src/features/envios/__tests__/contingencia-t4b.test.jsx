@@ -7,6 +7,13 @@ import { renderizarConRouter } from '../../../pruebas/renderizarConRouter.jsx';
 import { obtenerMenuRol } from '../../../rutas/menus.js';
 import { ContingenciaEnviosPage } from '../ContingenciaEnviosPage.jsx';
 
+/** Auditoría axe a una anchura dada (mismo criterio que P4: 1440 px escritorio, 390 px móvil). */
+async function auditarAxe(contenedor, ancho) {
+  window.innerWidth = ancho;
+  const resultado = await axe.run(contenedor, { rules: { 'color-contrast': { enabled: false } } });
+  expect(resultado.violations).toEqual([]);
+}
+
 const USUARIO = {
   id: 7,
   usuario: 'jrios.ext',
@@ -58,10 +65,9 @@ describe('Contingencia de envíos PC-02 (P5 T4b)', () => {
     }
   });
 
-  it('no tiene violaciones de accesibilidad', async () => {
+  it.each([1440, 390])('axe sin violaciones a %i px', async (ancho) => {
     const { container } = renderizar();
     await screen.findByRole('heading', { name: 'Contingencia de envíos' });
-    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(resultado.violations).toEqual([]);
+    await auditarAxe(container, ancho);
   });
 });

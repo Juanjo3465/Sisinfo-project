@@ -8,6 +8,13 @@ import { renderizarConRouter } from '../../../pruebas/renderizarConRouter.jsx';
 import { obtenerMenuRol } from '../../../rutas/menus.js';
 import { PorDespacharPage } from '../PorDespacharPage.jsx';
 
+/** Auditoría axe a una anchura dada (mismo criterio que P4: 1440 px escritorio, 390 px móvil). */
+async function auditarAxe(contenedor, ancho) {
+  window.innerWidth = ancho;
+  const resultado = await axe.run(contenedor, { rules: { 'color-contrast': { enabled: false } } });
+  expect(resultado.violations).toEqual([]);
+}
+
 const USUARIO = {
   id: 7,
   usuario: 'jrios.ext',
@@ -157,11 +164,40 @@ describe('Por despachar (P5 T4b)', () => {
     expect(screen.getByRole('button', { name: /Confirmar sección \(1\)/ })).toBeDisabled();
   });
 
-  it('no tiene violaciones de accesibilidad', async () => {
+  it.each([1440, 390])('axe sin violaciones a %i px', async (ancho) => {
     servir();
     const { container } = renderizar();
     await screen.findByRole('table');
-    const resultado = await axe.run(container, { rules: { 'color-contrast': { enabled: false } } });
-    expect(resultado.violations).toEqual([]);
+    await auditarAxe(container, ancho);
+  });
+
+  it('marca no elaborada con justificación y la envía al servidor', async () => {
+    servir();
+    const usuario = userEvent.setup();
+    renderizar();
+
+    await usuario.click(await screen.findByRole('button', { name: 'No elaborada' }));
+    await usuario.type(await screen.findByLabelText(/Justificación/), 'Se cayó la olla');
+    await usuario.click(screen.getByRole('button', { name: 'Guardar marca' }));
+
+    await waitFor(() => expect(marcas).toHaveLength(1));
+    expect(marcas[0]).toMatchObject({
+      marca: 'no_elaborada',
+      clase: 'dieta',
+      id: 5821,
+      justificacion: 'Se cayó la olla',
+    });
+  });
+
+  it('no envía la marca sin justificación y avisa en el campo', async () => {
+    servir();
+    const usuario = userEvent.setup();
+    renderizar();
+
+    await usuario.click(await screen.findByRole('button', { name: 'No elaborada' }));
+    await usuario.click(screen.getByRole('button', { name: 'Guardar marca' }));
+
+    expect(await screen.findByText('Escribe la justificación.')).toBeInTheDocument();
+    expect(marcas).toHaveLength(0);
   });
 });
