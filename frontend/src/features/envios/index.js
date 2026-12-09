@@ -10,3 +10,4 @@ export {
 export { ConsultaEnvios } from './ConsultaEnvios.jsx';
 export { DetalleEnvioPage } from './DetalleEnvioPage.jsx';
 export { HistorialEnviosPage } from './HistorialEnviosPage.jsx';
+export { PorDespacharPage } from './PorDespacharPage.jsx';
