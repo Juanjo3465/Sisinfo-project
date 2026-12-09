@@ -2,18 +2,19 @@
 
 Estados: **Implementado** (en código y pruebas) · **Aprobado** (decidido) · **Pendiente**.
 
-Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (81 pruebas) y de la última corrida del subconjunto `features/envios` del frontend (18 pruebas). Lo que cuenta cada archivo está en la tabla de abajo.
+Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (90 pruebas) y de la última corrida de `features/envios` en el frontend (19 pruebas en 3 archivos).
 
 ## Decisiones
 
 - **D1 (envío individual de dos pisos):** responde `400 datos_invalidos`. **Aprobado / Implementado** (`test_d1_…`).
 - **D2 (lector PC-02):** P8 tiene el lector; P5 pone `crear_envio_contingencia` y la pantalla del contratista. **Aprobado / Implementado**.
-- **D3 (vista de cocina):** se dispara una vez al cargar «Por despachar». **Aprobado / Implementado**.
+- **D3 (vista de cocina):** se pide una vez por versión. **Aprobado / Implementado** (caché de consultas).
 - **N1 (H-b):** gancho de P4 registrado por P5. **Aprobado / Implementado** (`test_h_b_t5.py`).
 - **N2 (dependencia de P4):** P5 importa el `servicio` público de P4 (`9d4e568`). **Aprobado**.
 - **N3 (orden con P8):** P5 entra a `main` antes que P8. **Aprobado**.
-- **Permiso `envios.consultar`:** contratista y hotelería. **Implementado** (semillas de P1).
-- **Ventana de la tarea `revisar_limites_envio`:** 2 h tras el límite de cada franja. **Pendiente de confirmar con el cliente** (supuesto nuevo).
+- **Permiso `envios.consultar`:** contratista y hotelería. **Implementado** (semillas de P1). Confirmación del dueño de P1: **Pendiente** (M-P5-1).
+- **Ventana de la tarea `revisar_limites_envio`:** 2 h tras el límite, una vez por sección y franja. **Pendiente de confirmar con el cliente:** SUP S-40.
+- **Periodo en la contingencia PC-02:** se acepta con `en_revision`; se rechaza con `aprobado` y con `cerrando`. **Implementado** (`test_f_p5_1_…`).
 
 ## Entregables por tarea
 
@@ -31,36 +32,45 @@ Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (
 | T4c | Contingencia PC-02 (frontend) | `73de06c` | Implementado |
 | T4d | Accesibilidad a 1440 y 390 px, marcas de Por despachar | `39a781c` | Implementado |
 | T5 | H-b: 409 `ya_enviado` con quién y hora | `a9d31e9` | Implementado |
-| Revisión | F-1, F-2, M-1, H-1 | `ced8e3a` | Implementado |
+| Revisión 1 | F-1, F-2, M-1, H-1 | `ced8e3a` | Implementado |
+| Revisión 2 | F-P5-1, F-P5-2, H-P5-1, H-P5-2, H-P5-4, M-P5-2, M-P5-3 | `b4a622b`, `9ded55a` | Implementado |
 
 ## Pruebas (conteo de `pytest --collect-only`)
 
 | Archivo | Pruebas | Qué cubre |
 |---|---|---|
-| `test_dominio.py` | 27 | **Solo reglas puras** (T1): S-15, CL-02, CL-03, CL-05, configuración incompleta. No usa base de datos. |
-| `test_confirmar_t2a.py` | 18 | `POST /envios` contra MySQL: CL-01, CL-02, CL-03, CL-06, CL-07, CL-08, CL-09, D1, F-1, CL-04 |
+| `test_dominio.py` | 27 | **Solo reglas puras** (T1): S-15, CL-02, CL-03, CL-05, configuración incompleta. Sin base de datos. |
+| `test_confirmar_t2a.py` | 18 | `POST /envios` contra MySQL: CL-01 a CL-09, D1, F-1, CL-04 (concurrencia) |
 | `test_marcas_t2b.py` | 12 | `POST /marcas-entrega`: CL-04, CL-05, CL-08, CL-09 |
 | `test_consultas_t3a.py` | 7 | `GET /envios` y `GET /envios/{id}`: filtros, rango, detalle, permisos |
-| `test_contingencia_t3a.py` | 4 | Contrato con P8: `envio_registrado` y `crear_envio_contingencia` |
-| `test_tarea_y_registros_t3b.py` | 8 | Tarea `revisar_limites_envio`, enriquecedor, liquidación, resumen, bloque de Inicio |
-| `test_semillas_envios_t3c.py` | 2 | Semilla: envío a tiempo, tardío, marca; idempotencia |
-| `test_h_b_t5.py` | 2 | H-b: 409 con quién y hora |
+| `test_contingencia_t3a.py` | 7 | Contrato con P8 y periodo de la contingencia (F-P5-1) |
+| `test_tarea_y_registros_t3b.py` | 9 | Tarea de límites (F-P5-2: publicación única), enriquecedor, liquidación, resumen, Inicio |
+| `test_semillas_envios_t3c.py` | 2 | Semilla: envío a tiempo, tardío y marca; idempotencia |
+| `test_h_b_t5.py` | 5 | H-b: cancelar, modificar, cancelar por novedad, y dieta enviada (`edicion_vencida`) |
+| `test_explain_t3.py` | 2 | `EXPLAIN` de la lista con 3.000 filas y `FORCE INDEX` (`fecha_servicio`, `seccion_fecha`) |
 | `test_esquema_envios.py` | 1 | Esquema de `envio` (de B1, ya existía) |
 
-Frontend (`features/envios`, Vitest + MSW): 18 pruebas en 3 archivos (historial, detalle, Por despachar, contingencia, accesibilidad a 1440 y 390 px, marcas).
+Frontend (`features/envios`, Vitest + MSW, 19 pruebas): historial, detalle, Por despachar (incluida la vista única por versión), contingencia, accesibilidad a 1440 y 390 px, marcas.
 
 ## Desviaciones respecto de la guía
 
 1. Gancho de H-b en `peticiones/servicio.py`, no en `peticiones/puertos.py` (regla de importación).
-2. El 409 de cancelar dieta (P3) no cambió: el corte se comprueba antes que el estado, y una dieta enviada ya está en versión definitiva.
+2. El 409 de cancelar dieta (P3) no cambió: el corte se comprueba antes que el estado, y una dieta enviada ya está en versión definitiva (`test_h_b_dieta_…`).
 3. `POST /marcas-entrega` responde 200 (no crea recurso).
 4. `GET /envios` se implementó en T3a, después de T2.
-5. El gancho de peticiones y las lecturas nuevas de P3 y P4 están en sus guías (§6).
+5. Las semillas siembran un envío a tiempo, un tardío y una marca (no uno por sección).
+6. El payload de `ENTREGA_MARCADA` está propuesto en la guía de P9 (§1.4).
+
+## Observaciones
+
+- `EXPLAIN` de la lista con solo el rango de fechas usa `fecha_servicio`, pero deja un `filesort` por el orden `fecha DESC, id DESC`. Con filtro de sección no lo hace. Queda registrado; no bloquea la entrega.
 
 ## Pendiente
 
-- **H-2:** dueño de las lecturas añadidas a P3 y P4 (decidido aparte).
-- **H-3:** confirmar el payload de `entrega_marcada` con la guía de P9.
+- H-2: dueño de las lecturas añadidas a P3 y P4 (decidido aparte).
+- M-P5-1: confirmar con el dueño de B2 (`CargaConResultado`, prop `subtipos`) y de P1 (`envios.consultar`).
+- H-P5-5: aprobación del contrato de `ENTREGA_MARCADA` por P9.
+- S-40: confirmación de la ventana de 2 h con el cliente.
 - Merge de `paquete/p5` a `main`: lo decide quien supervisa.
 - Integración de P8 (rama remota `paquete/p8`).
-- Verificación de anchura real (1440 y 390 px) con navegador; las pruebas simulan la anchura.
+- Verificación de anchura real (1440 y 390 px) con navegador.
