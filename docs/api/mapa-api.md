@@ -278,7 +278,7 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
 | Método | Ruta | Roles | Qué hace | Vista |
 |---|---|---|---|---|
 | GET | `/panel` | Todos | Resumen del inicio según el rol del usuario | Inicio de cada rol |
-| GET | `/notificaciones?desde=` | Todos salvo `admin_ti` | Avisos nuevos para el usuario desde la marca anterior | Avisos (campana), Por despachar |
+| GET | `/notificaciones?desde=&antes=&limite=` | Todos salvo `admin_ti` | Avisos nuevos para el usuario desde la marca anterior, con cursor para paginar hacia atrás | Avisos (campana), Por despachar |
 
 ### Reglas
 
@@ -298,6 +298,7 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
   - El frontend los consulta cada 20 a 30 segundos (en Por despachar, y en el resto de pantallas para la campana) y al volver a la pestaña.
   - `desde` es la `marca` de la respuesta anterior; la respuesta trae solo lo nuevo y una `marca` nueva. Si no se envía `desde`, devuelve los avisos de las últimas **24 horas**.
   - Responde con `ETag` y `Cache-Control: no-cache`: si nada cambió, 304 sin cuerpo.
+  - **Cursor (paginar hacia atrás):** la respuesta ordena los avisos del más reciente al más antiguo y devuelve a lo sumo `limite` (por defecto **50**, tope **200**; fuera de rango se acota). Si hay más, trae `siguiente` con el instante del último aviso; para la página anterior se repite la consulta con `antes=siguiente`. `antes` acota a la actividad **anterior** a ese instante; `siguiente` es `null` cuando no quedan más. El cursor es por instante (microsegundos): dos avisos con el mismo instante exacto en el borde de página podrían repetirse o saltarse (en la práctica difieren).
 
 ### Ejemplo: `GET /panel`
 
@@ -335,7 +336,8 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
     { "tipo": "version_publicada", "id": 77, "texto": "Almuerzo v4 publicada a las 12:41 · secciones DOCE NORTE y DOCE SUR (piso 12) · 4 cambios", "en": "2026-11-08T17:41:00Z" },
     { "tipo": "peticion_registrada", "id": 431, "texto": "Gelatina sin azúcar ×1 · cama 122701 · entre almuerzo y onces (14:30)", "en": "2026-11-08T17:22:00Z" },
     { "tipo": "novedad", "id": 88, "texto": "Cambio de dieta ya enviada · cama 412 · almuerzo", "en": "2026-11-08T17:25:00Z" }
-  ]
+  ],
+  "siguiente": null
 }
 ```
 

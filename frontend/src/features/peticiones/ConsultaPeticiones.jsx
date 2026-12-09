@@ -63,7 +63,7 @@ function textoEntrega(p) {
 
 /**
  * Consulta de peticiones extra reutilizable [PLAN «Trabajo repetido»]:
- * `PeticionesExtraPage` (modo `dia`), `HistorialPeticionesPage` y el contenedor de P8
+ * `PeticionesExtraPage` (modo `dia`), `HistorialPeticionesExtraPage` y el contenedor de P8
  * (modo `rango`). No trae acciones de escritura: las pone cada página según el permiso.
  */
 export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle }) {

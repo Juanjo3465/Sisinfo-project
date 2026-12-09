@@ -8,14 +8,23 @@ import pytest
 
 from pruebas.concurrencia.ayudas import dos_peticiones_a_la_vez
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.seguridad import UsuarioActual
 from sgda.modulos.inicio import api as inicio_api
 from sgda.modulos.inicio import servicio as inicio
 from sgda.modulos.peticiones import resumen
 from sgda.modulos.peticiones import servicio as peticiones
 from sgda.modulos.peticiones.modelos import PeticionExtra
 
-from .ayudas import accion, crear, crear_envio, cuerpo, eventos, forzar, leer, patch
+from .ayudas import accion, bitacora, crear, crear_envio, cuerpo, eventos, forzar, leer, patch
 from .conftest import DIA, bog, iso
+
+
+def _actor(id: int = 1, rol: str = "contratista") -> UsuarioActual:
+    """Actor sintético para los servicios de P5/P9 (que reciben `usuario`, no un id)."""
+    return UsuarioActual(
+        id=id, usuario=rol, nombre=rol.title(), rol=rol, rol_base=rol,
+        es_lider=False, permisos=frozenset(), sesion_id=0,
+    )  # fmt: skip
 
 
 def en_tx(entorno, funcion, *args, **kwargs):
@@ -74,13 +83,13 @@ def test_enviada_ya_no_se_edita_ni_cancela(entorno):
 
 def test_marcar_no_elaborada_desde_registrada(entorno):
     a = crear(entorno)
-    usuario = a["registrada_por"]["id"]
+    actor = _actor(id=a["registrada_por"]["id"])
     en_tx(
         entorno,
         peticiones.marcar_entrega,
         a["id"],
         "no_elaborada",
-        usuario,
+        actor,
         " Sin insumos ",
         bog(12),
     )
@@ -88,17 +97,22 @@ def test_marcar_no_elaborada_desde_registrada(entorno):
     assert (fila.estado, fila.justificacion_marca, fila.marcada_por) == (
         "no_elaborada",
         "Sin insumos",
-        usuario,
+        actor.id,
     )
+    # F-2: la marca deja una (y solo una) fila `marcar_entrega` con el actor, además
+    # del `crear` del registro (que no se duplica aquí).
+    filas = bitacora(entorno, a["id"], "marcar_entrega")
+    assert len(filas) == 1
+    assert filas[0].despues["estado"] == "no_elaborada"
 
 
 def test_marcar_no_entregada_solo_desde_enviada(entorno):
     a = crear(entorno)
-    usuario = a["registrada_por"]["id"]
+    actor = _actor(id=a["registrada_por"]["id"])
     with pytest.raises(Conflicto):
-        en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", usuario, "x", bog(12))
+        en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", actor, "x", bog(12))
     en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], crear_envio(entorno))
-    en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", usuario, "Alta", bog(13))
+    en_tx(entorno, peticiones.marcar_entrega, a["id"], "no_entregada", actor, "Alta", bog(13))
     assert leer(entorno, a["id"]).estado == "no_entregada"
 
 
@@ -106,7 +120,7 @@ def test_marcar_no_entregada_solo_desde_enviada(entorno):
 def test_marcar_entrega_datos_invalidos(entorno, estado, justificacion):
     a = crear(entorno)
     with pytest.raises(DatosInvalidos):
-        en_tx(entorno, peticiones.marcar_entrega, a["id"], estado, 1, justificacion, bog(12))
+        en_tx(entorno, peticiones.marcar_entrega, a["id"], estado, _actor(), justificacion, bog(12))
 
 
 # --- cancelar_por_novedad (P9) ----------------------------------------------------------------
@@ -115,17 +129,22 @@ def test_marcar_entrega_datos_invalidos(entorno, estado, justificacion):
 def test_cancelar_por_novedad(entorno):
     a = crear(entorno)
     entorno.reloj.ahora = bog(12, 30)  # ya pasó editable_hasta: P9 igual puede cancelar
-    en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], 1, bog(12, 30))
+    en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], _actor(), bog(12, 30))
     fila = leer(entorno, a["id"])
     assert (fila.estado, fila.motivo_cancelacion) == ("cancelada", "novedad")
     assert eventos(entorno, "peticion_cancelada")[0]["peticion_id"] == a["id"]
+    # F-2: queda una (y solo una) fila `cancelar` con el actor y el motivo, además
+    # del `crear` del registro (que no se duplica aquí).
+    filas = bitacora(entorno, a["id"], "cancelar")
+    assert len(filas) == 1
+    assert filas[0].despues["motivo_cancelacion"] == "novedad"
 
 
 def test_cancelar_por_novedad_enviada_responde_ya_enviado(entorno):
     a = crear(entorno)
     en_tx(entorno, peticiones.marcar_enviadas, [a["id"]], crear_envio(entorno))
     with pytest.raises(Conflicto) as e:
-        en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], 1, bog(12))
+        en_tx(entorno, peticiones.cancelar_por_novedad, a["id"], _actor(), bog(12))
     assert e.value.codigo == Codigos.YA_ENVIADO
 
 
@@ -192,8 +211,11 @@ def test_notificaciones_del_contratista_sin_datos_personales(con_inicio):
     r = cliente.get("/notificaciones", params={"desde": iso(bog(8))})
     assert r.status_code == 200, r.text
     avisos = {a["id"]: a for a in r.json()["elementos"]}
+    # M-3: `modificada` se registró y luego se modificó → DOS avisos (nueva y modificada),
+    # no solo el último. `vista` no aparece (la cocina ya la vio) y `cancelada` solo cancela.
     assert set(avisos) == {
         f"peticion_nueva-{nueva['id']}",
+        f"peticion_nueva-{modificada['id']}",
         f"peticion_modificada-{modificada['id']}",
         f"peticion_cancelada-{cancelada['id']}",
     }
@@ -214,6 +236,45 @@ def test_notificaciones_respetan_desde(con_inicio):
     cliente, _ = e.cliente("jrios.ext")
     r = cliente.get("/notificaciones", params={"desde": iso(bog(9, 30))})
     assert r.json()["elementos"] == []
+
+
+def test_fa_notificaciones_ordenan_por_actividad_no_por_id(con_inicio):
+    # F-1: la más reciente por ACTIVIDAD va primero, aunque su id sea menor. `a` se registra
+    # antes que `b`, pero al modificar `a` después, su actividad pasa a ser la más reciente.
+    e = con_inicio
+    e.reloj.ahora = bog(8)
+    a = crear(e, item="GEL")
+    e.reloj.ahora = bog(8, 30)
+    crear(e, item="YOG")
+    e.reloj.ahora = bog(9)
+    patch(e, "dsuarez", a["id"], {"version": 1, "cantidad": 2})
+    cliente, _ = e.cliente("jrios.ext")
+    elementos = cliente.get("/notificaciones", params={"desde": iso(bog(7))}).json()["elementos"]
+    assert elementos[0]["id"] == f"peticion_modificada-{a['id']}"
+
+
+def test_fa_notificaciones_paginan_con_cursor_sin_perder_avisos(con_inicio):
+    # F-1: con más avisos que `limite`, el feed no los pierde: trae los más recientes y
+    # `siguiente` permite pedir la página anterior. (Misma lógica que con >200 avisos.)
+    e = con_inicio
+    e.reloj.ahora = bog(8)
+    a = crear(e, item="GEL")
+    e.reloj.ahora = bog(8, 30)
+    b = crear(e, item="YOG")
+    e.reloj.ahora = bog(9)
+    c = crear(e, item="CALDO")
+    cliente, _ = e.cliente("jrios.ext")
+    p1 = cliente.get("/notificaciones", params={"desde": iso(bog(7)), "limite": 2}).json()
+    assert [x["id"] for x in p1["elementos"]] == [
+        f"peticion_nueva-{c['id']}",
+        f"peticion_nueva-{b['id']}",
+    ]
+    assert p1["siguiente"] is not None
+    p2 = cliente.get(
+        "/notificaciones", params={"desde": iso(bog(7)), "antes": p1["siguiente"], "limite": 2}
+    ).json()
+    assert [x["id"] for x in p2["elementos"]] == [f"peticion_nueva-{a['id']}"]
+    assert p2["siguiente"] is None
 
 
 # --- Concurrencia (dos peticiones a la vez) ---------------------------------------------------

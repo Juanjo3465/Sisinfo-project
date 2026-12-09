@@ -80,6 +80,13 @@ def test_peticiones_por_dieta_agrupa_por_paciente_fecha_y_franja(entorno):
 # --- crear_peticion_contingencia (P8) ------------------------------------------------------
 
 
+def _hoteleria(id: int = 1) -> UsuarioActual:
+    return UsuarioActual(
+        id=id, usuario="hoteleria", nombre="Hotelería", rol="hoteleria", rol_base="hoteleria",
+        es_lider=False, permisos=frozenset(), sesion_id=0,
+    )  # fmt: skip
+
+
 def _contingencia(entorno, **extra):
     datos = {
         "fecha": DIA,
@@ -87,7 +94,7 @@ def _contingencia(entorno, **extra):
         "paciente_id": entorno.paciente_id,
         "menu_dieta_id": entorno.items["GEL"],
         "cantidad": 1,
-        "usuario_id": 1,
+        "usuario": _hoteleria(),
         "ahora": bog(16),
     }
     datos.update(extra)
@@ -112,17 +119,9 @@ def test_contingencia_crea_la_peticion_sin_ventanas(entorno):
     assert eventos(entorno, "peticion_registrada")[-1]["peticion_id"] == pid
 
 
-def test_contingencia_sin_usuario_no_escribe_bitacora(entorno):
+def test_contingencia_siempre_escribe_bitacora(entorno):
+    # F-2/M-2: `usuario` es obligatorio y la contingencia siempre deja la fila `crear`.
     pid = _contingencia(entorno, fila_carga_id=None)
-    assert bitacora(entorno, pid) == []
-
-
-def test_contingencia_con_usuario_escribe_bitacora(entorno):
-    hoteleria = UsuarioActual(
-        id=1, usuario="hoteleria", nombre="Hotelería", rol="hoteleria", rol_base="hoteleria",
-        es_lider=False, permisos=frozenset(), sesion_id=0,
-    )  # fmt: skip
-    pid = _contingencia(entorno, usuario_id=1, usuario=hoteleria)
     filas = bitacora(entorno, pid)
     assert [f.accion for f in filas] == ["crear"]
     assert filas[0].despues["menu_dieta_id"] == entorno.items["GEL"]

@@ -258,10 +258,11 @@ def _como_consumo(peticion: PeticionExtra, productos: dict[int, str], franjas: d
 
 
 def _nombres_para_consumos(db: Session, peticiones: list[PeticionExtra]) -> tuple[dict, dict]:
-    ids = {p.menu_dieta_id for p in peticiones}
-    productos = {i: r["nombre"] for i, r in parametros.obtener_items_por_ids(db, ids).items()}
-    franjas: dict[int, str] = {}
-    for fecha in sorted({p.fecha for p in peticiones}):
-        for f in parametros.obtener_franjas_del_dia(db, fecha, incluir_inactivas=True):
-            franjas.setdefault(f["id"], f["nombre"])
+    """Nombres de producto y franja en **dos consultas** (una cada uno), sin importar el
+    rango: el historial puede ser de hasta 31 días y una consulta por fecha sería N+1 (M-1).
+    La franja se resuelve por id (nombre y tipo no cambian por día)."""
+    items = parametros.obtener_items_por_ids(db, {p.menu_dieta_id for p in peticiones})
+    franjas_por_id = parametros.obtener_franjas_por_ids(db, {p.franja_id for p in peticiones})
+    productos = {i: r["nombre"] for i, r in items.items()}
+    franjas = {i: r["nombre"] for i, r in franjas_por_id.items()}
     return productos, franjas

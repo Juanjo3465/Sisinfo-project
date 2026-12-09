@@ -47,19 +47,7 @@ def _sin_zona(instante: datetime) -> datetime:
     return instante.astimezone(UTC).replace(tzinfo=None) if instante.tzinfo else instante
 
 
-def _aviso(peticion: PeticionExtra, desde: datetime, productos: dict, franjas: dict) -> dict:
-    que = f"{productos[peticion.menu_dieta_id]} ×{peticion.cantidad}"
-    franja = franjas.get(peticion.franja_id, "")
-    if peticion.cancelada_en is not None and peticion.cancelada_en >= desde:
-        tipo, texto, en = "peticion_cancelada", f"Petición cancelada: {que}", peticion.cancelada_en
-    elif peticion.modificada_en is not None and peticion.modificada_en >= desde:
-        tipo, texto, en = (
-            "peticion_modificada",
-            f"Petición modificada: {que}",
-            peticion.modificada_en,
-        )
-    else:
-        tipo, texto, en = "peticion_nueva", f"Nueva petición extra: {que}", peticion.registrada_en
+def _elemento(peticion: PeticionExtra, tipo: str, texto: str, en: datetime, franja: str) -> dict:
     return {
         "tipo": tipo,
         "id": f"{tipo}-{peticion.id}",
@@ -69,18 +57,74 @@ def _aviso(peticion: PeticionExtra, desde: datetime, productos: dict, franjas: d
     }
 
 
-def avisos_contratista(db: Session, _usuario, desde: datetime) -> list[dict]:
+def _avisos(peticion: PeticionExtra, desde: datetime, productos: dict, franjas: dict) -> list[dict]:
+    """Un aviso por cada hito ocurrido desde `desde` (M-3): una petición nueva que luego se
+    modifica genera **dos** avisos (nueva y modificada), no solo el último. Cada hito lleva
+    su propio instante, así el feed los ordena y pagina por separado."""
+    que = f"{productos.get(peticion.menu_dieta_id, 'Producto')} ×{peticion.cantidad}"
+    franja = franjas.get(peticion.franja_id, "")
+    avisos: list[dict] = []
+    registrada = peticion.registrada_en
+    if (
+        peticion.estado == dominio.ESTADO_REGISTRADA
+        and peticion.vista_por_cocina_en is None
+        and registrada is not None
+        and registrada >= desde
+    ):
+        avisos.append(
+            _elemento(
+                peticion, "peticion_nueva", f"Nueva petición extra: {que}", registrada, franja
+            )
+        )
+    if (
+        peticion.estado == dominio.ESTADO_REGISTRADA
+        and peticion.modificada_en is not None
+        and peticion.modificada_en >= desde
+    ):
+        avisos.append(
+            _elemento(
+                peticion, "peticion_modificada", f"Petición modificada: {que}",
+                peticion.modificada_en, franja,
+            )
+        )  # fmt: skip
+    if peticion.cancelada_en is not None and peticion.cancelada_en >= desde:
+        avisos.append(
+            _elemento(
+                peticion, "peticion_cancelada", f"Petición cancelada: {que}",
+                peticion.cancelada_en, franja,
+            )
+        )  # fmt: skip
+    return avisos
+
+
+def avisos_contratista(
+    db: Session,
+    _usuario,
+    desde: datetime,
+    antes: datetime | None = None,
+    limite: int = 200,
+) -> list[dict]:
+    """Avisos del contratista en `(antes, desde]`, de la actividad más reciente hacia atrás.
+    `antes`/`limite` son el cursor del feed de Inicio (F-1): Inicio ordena y corta el total,
+    aquí basta con traer las peticiones más recientes de la ventana."""
     desde_utc = _sin_zona(desde)
-    peticiones = repositorio.novedades_para_cocina(db, desde_utc, fecha_local(desde))
+    antes_utc = _sin_zona(antes) if antes is not None else None
+    peticiones = repositorio.novedades_para_cocina(
+        db, desde_utc, fecha_local(desde), antes=antes_utc, limite=limite
+    )
     productos = {
-        menu_id: parametros.obtener_item(db, menu_id).nombre
-        for menu_id in {p.menu_dieta_id for p in peticiones}
+        i: r["nombre"]
+        for i, r in parametros.obtener_items_por_ids(
+            db, {p.menu_dieta_id for p in peticiones}
+        ).items()
     }
-    franjas: dict[int, str] = {}
-    for fecha in sorted({p.fecha for p in peticiones}):
-        for f in parametros.obtener_franjas_del_dia(db, fecha, incluir_inactivas=True):
-            franjas.setdefault(f["id"], f["nombre"])
-    return [_aviso(p, desde_utc, productos, franjas) for p in peticiones]
+    franjas = {
+        i: r["nombre"]
+        for i, r in parametros.obtener_franjas_por_ids(
+            db, {p.franja_id for p in peticiones}
+        ).items()
+    }
+    return [aviso for p in peticiones for aviso in _avisos(p, desde_utc, productos, franjas)]
 
 
 def enriquecer_dietas(db: Session, dieta_ids: list[int]) -> dict[int, list[dict]]:

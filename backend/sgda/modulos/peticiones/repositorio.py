@@ -154,26 +154,47 @@ def contar_por_estado(db: Session, fecha: date) -> dict[str, int]:
     return {estado: int(total) for estado, total in filas.all()}
 
 
-def novedades_para_cocina(db: Session, desde: datetime, fecha_minima: date) -> list[PeticionExtra]:
+def _actividad():
+    """Instante de la última actividad relevante de la petición (el `en` del aviso).
+    `registrada_en` siempre existe, así que sirve de piso para los `NULL` (GREATEST con un
+    NULL devuelve NULL en MySQL)."""
+    return func.greatest(
+        PeticionExtra.registrada_en,
+        func.coalesce(PeticionExtra.modificada_en, PeticionExtra.registrada_en),
+        func.coalesce(PeticionExtra.cancelada_en, PeticionExtra.registrada_en),
+    )
+
+
+def novedades_para_cocina(
+    db: Session,
+    desde: datetime,
+    fecha_minima: date,
+    *,
+    antes: datetime | None = None,
+    limite: int = 200,
+) -> list[PeticionExtra]:
     """Peticiones de `fecha_minima` en adelante registradas sin ver, modificadas o
-    canceladas desde `desde` (avisos del contratista)."""
+    canceladas desde `desde` (avisos del contratista), **ordenadas por última actividad
+    descendente** (no por id) para no perder los avisos recientes al topar con `limite`
+    [F-1]. `antes` es el cursor temporal: solo actividad **anterior** a ese instante, para
+    paginar hacia atrás (la página trae los más recientes). El cursor es por instante
+    (microsegundos), así que dos avisos con el mismo instante exacto justo en el borde de
+    página podrían repetirse o saltarse; en la práctica los instantes difieren."""
+    actividad = _actividad()
+    consulta = select(PeticionExtra).where(
+        PeticionExtra.fecha >= fecha_minima,
+        or_(
+            (PeticionExtra.estado == ESTADO_REGISTRADA)
+            & PeticionExtra.vista_por_cocina_en.is_(None)
+            & (PeticionExtra.registrada_en >= desde),
+            (PeticionExtra.estado == ESTADO_REGISTRADA) & (PeticionExtra.modificada_en >= desde),
+            PeticionExtra.cancelada_en >= desde,
+        ),
+    )
+    if antes is not None:
+        consulta = consulta.where(actividad < antes)
     return list(
-        db.scalars(
-            select(PeticionExtra)
-            .where(
-                PeticionExtra.fecha >= fecha_minima,
-                or_(
-                    (PeticionExtra.estado == ESTADO_REGISTRADA)
-                    & PeticionExtra.vista_por_cocina_en.is_(None)
-                    & (PeticionExtra.registrada_en >= desde),
-                    (PeticionExtra.estado == ESTADO_REGISTRADA)
-                    & (PeticionExtra.modificada_en >= desde),
-                    PeticionExtra.cancelada_en >= desde,
-                ),
-            )
-            .order_by(PeticionExtra.id)
-            .limit(200)
-        )
+        db.scalars(consulta.order_by(actividad.desc(), PeticionExtra.id.desc()).limit(limite))
     )
 
 
