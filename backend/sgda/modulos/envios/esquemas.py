@@ -7,6 +7,8 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from sgda.core.paginacion import FiltrosBase, RangoFechas
+
 
 class _Base(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -45,3 +47,14 @@ class MarcaEntregaNueva(_Base):
     clase: Literal["dieta", "observacion", "peticion"]
     id: int
     justificacion: str = Field(default="", max_length=500)
+
+
+class FiltrosEnvios(FiltrosBase, RangoFechas):
+    """Lista blanca de `GET /envios` [API 9]; un filtro desconocido responde 400."""
+
+    franja_id: int | None = Field(default=None, ge=1)
+    servicio_id: int | None = Field(default=None, ge=1)
+    seccion_id: int | None = Field(default=None, ge=1)
+    modo: Literal["seccion", "individual"] | None = None
+    origen: Literal["sistema", "contingencia"] | None = None
+    tardio: bool | None = None
