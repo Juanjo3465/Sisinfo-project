@@ -11,6 +11,8 @@ fecha → fila `FOR UPDATE` → revalidar la fecha [guía P4 T3].
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 
@@ -58,6 +60,24 @@ from .esquemas import (
     PeticionNueva,
 )
 from .modelos import PeticionExtra
+
+# Gancho de P5 (H-b): dice quién confirmó o marcó una petición, para el 409 `ya_enviado`.
+# P4 no importa `envios`; P5 lo registra al arrancar. Sin registro, el texto es el genérico.
+_descriptor_envio: Callable[..., str | None] | None = None
+
+
+def registrar_descriptor_envio(funcion: Callable[..., str | None]) -> None:
+    """Registra la función de P5 `describir_envio(db, tipo, id)` (idempotente)."""
+    global _descriptor_envio
+    _descriptor_envio = funcion
+
+
+def _estado_con_envio(db, peticion):
+    """Estado para validar un cambio, con el texto de quién la envió si ya está enviada."""
+    base = _estado(peticion)
+    if peticion.estado != dominio.ESTADO_ENVIADA or _descriptor_envio is None:
+        return base
+    return replace(base, mensaje_envio=_descriptor_envio(db, "peticion", peticion.id))
 
 
 def _ve_datos_de_salud(usuario: UsuarioActual) -> bool:
@@ -227,7 +247,7 @@ def modificar(
     )
     peticion = _bloquear_con_periodo(db, peticion_id, [fecha_nueva] if fecha_nueva else [])
     # Primero el estado (enviada/cancelada/vencida dice más que «cambió»), luego la versión.
-    dominio.validar_puede_modificar(_estado(peticion), ahora)
+    dominio.validar_puede_modificar(_estado_con_envio(db, peticion), ahora)
     if datos.version != peticion.version:
         raise Conflicto(
             "La petición cambió mientras la editabas; vuelve a cargarla.",
@@ -354,7 +374,7 @@ def cancelar(
     exigir_permiso(usuario, "peticiones.cancelar")
     ahora = ahora or ahora_utc()
     peticion = _bloquear_con_periodo(db, peticion_id)
-    dominio.validar_puede_cancelar(_estado(peticion), ahora)
+    dominio.validar_puede_cancelar(_estado_con_envio(db, peticion), ahora)
     despues = _cancelar(db, peticion, usuario.id, dominio.MOTIVO_USUARIO, ahora)
     auditoria.registrar(
         db,
@@ -495,7 +515,7 @@ def cancelar_por_novedad(
     Deja la fila `cancelar` en la bitácora con quién la resolvió (F-2)."""
     ahora = ahora or ahora_utc()
     peticion = _bloquear_fila(db, peticion_id)
-    dominio.validar_cancelacion_por_novedad(_estado(peticion))
+    dominio.validar_cancelacion_por_novedad(_estado_con_envio(db, peticion))
     despues = _cancelar(db, peticion, usuario.id, dominio.MOTIVO_NOVEDAD, ahora)
     auditoria.registrar(
         db,
