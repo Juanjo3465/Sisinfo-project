@@ -37,3 +37,6 @@ class ElementoAviso(BaseModel):
 class RespuestaNotificaciones(BaseModel):
     marca: datetime
     elementos: list[ElementoAviso]
+    # Cursor temporal (F-1): instante del último aviso de la página cuando hay más; se pide
+    # la página anterior con `antes=siguiente`. `None` si no hay más.
+    siguiente: datetime | None = None

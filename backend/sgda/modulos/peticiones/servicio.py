@@ -443,8 +443,9 @@ def marcar_vista(
 
 def marcar_enviadas(db: Session, peticion_ids: list[int], envio_id: int) -> None:
     """P5 (`envios`): marca enviadas en su transacción. Todas deben existir y estar
-    `registrada`; si no, 404/409 y P5 revierte su envío completo. La bitácora del envío
-    la lleva P5."""
+    `registrada`; si no, 404/409 y P5 revierte su envío completo. **No** escribe bitácora
+    aquí a propósito (F-2): el envío es un solo evento que P5 ya registra con su actor;
+    auditar cada petición duplicaría la bitácora del mismo hecho."""
     peticiones = repositorio.bloquear_varias(db, peticion_ids)
     if len(peticiones) != len(set(peticion_ids)):
         raise NoEncontrado("Alguna petición del envío no existe.")
@@ -459,30 +460,50 @@ def marcar_entrega(
     db: Session,
     peticion_id: int,
     estado: str,
-    usuario_id: int,
+    usuario: UsuarioActual,
     justificacion: str,
     ahora: datetime | None = None,
 ) -> None:
     """P5: `no_elaborada` (desde registrada) o `no_entregada` (desde enviada), con
-    justificación [API 9]."""
+    justificación [API 9]. Deja la fila en la bitácora con quién marcó (F-2)."""
     ahora = ahora or ahora_utc()
     peticion = _bloquear_fila(db, peticion_id)
+    estado_anterior = peticion.estado
     dominio.validar_marca_entrega(peticion.estado, estado, justificacion)
     peticion.estado = estado
-    peticion.marcada_por = usuario_id
+    peticion.marcada_por = usuario.id
     peticion.marcada_en = _sin_zona(ahora)
     peticion.justificacion_marca = justificacion.strip()
     db.flush()
+    auditoria.registrar(
+        db,
+        usuario,
+        "marcar_entrega",
+        tabla=TABLA,
+        registro_id=peticion.id,
+        antes={"estado": estado_anterior},
+        despues={"estado": estado, "justificacion_marca": peticion.justificacion_marca},
+    )
 
 
 def cancelar_por_novedad(
-    db: Session, peticion_id: int, usuario_id: int, ahora: datetime | None = None
+    db: Session, peticion_id: int, usuario: UsuarioActual, ahora: datetime | None = None
 ) -> None:
-    """P9 (`cierre`): cancela al resolver una novedad (`motivo_cancelacion = 'novedad'`)."""
+    """P9 (`cierre`): cancela al resolver una novedad (`motivo_cancelacion = 'novedad'`).
+    Deja la fila `cancelar` en la bitácora con quién la resolvió (F-2)."""
     ahora = ahora or ahora_utc()
     peticion = _bloquear_fila(db, peticion_id)
     dominio.validar_cancelacion_por_novedad(_estado(peticion))
-    _cancelar(db, peticion, usuario_id, dominio.MOTIVO_NOVEDAD, ahora)
+    despues = _cancelar(db, peticion, usuario.id, dominio.MOTIVO_NOVEDAD, ahora)
+    auditoria.registrar(
+        db,
+        usuario,
+        "cancelar",
+        tabla=TABLA,
+        registro_id=peticion.id,
+        antes={"estado": dominio.ESTADO_REGISTRADA},
+        despues={**despues, "motivo_cancelacion": "novedad"},
+    )
 
 
 def peticiones_pendientes_de_envio(
@@ -548,17 +569,16 @@ def crear_peticion_contingencia(
     paciente_id: int,
     menu_dieta_id: int,
     cantidad: int,
-    usuario_id: int,
+    usuario: UsuarioActual,
     fila_carga_id: int | None = None,
     ahora: datetime | None = None,
-    usuario: UsuarioActual | None = None,
 ) -> int:
     """P8 (PC-01, S-17): una petición adicional anotada en papel durante la contingencia,
     en la transacción del llamador. Admite periodo abierto o en revisión (carga tardía);
     no admite periodo aprobado ni que se está cerrando. Sin ventanas de registro ni
     `editable_hasta`: es lo que ya pasó. Las dietas de PC-01 las crea P3
-    (`crear_dieta_contingencia`), no aquí. Con `usuario` (quien sube la carga) deja la
-    fila `crear` en la bitácora; sin él, la trazabilidad queda en la carga de P8."""
+    (`crear_dieta_contingencia`), no aquí. `usuario` (quien sube la carga) es obligatorio:
+    siempre deja la fila `crear` en la bitácora (F-2/M-2)."""
     ahora = ahora or ahora_utc()
     parametros.validar_fecha_no_en_periodo_aprobado(db, fecha)
     if parametros.estado_periodo_de_fecha(db, fecha) == dominio.PERIODO_CERRANDO:
@@ -591,7 +611,7 @@ def crear_peticion_contingencia(
         estado=dominio.ESTADO_REGISTRADA,
         prioridad_orden=prioridad[0] if prioridad else None,
         criterio_prioridad_id=prioridad[1] if prioridad else None,
-        registrada_por=usuario_id,
+        registrada_por=usuario.id,
         registrada_en=_sin_zona(ahora),
         fila_carga_id=fila_carga_id,
     )
@@ -599,17 +619,10 @@ def crear_peticion_contingencia(
         repositorio.agregar(db, peticion)
     except repositorio.PeticionDuplicada as error:
         raise _conflicto_duplicada(db, error, peticion) from None
-    if usuario is not None:
-        despues = _campos_auditables(peticion)
-        despues.update(
-            {
-                "menu_dieta_id": peticion.menu_dieta_id,
-                "es_dieta": False,
-                "fila_carga_id": fila_carga_id,
-            }
-        )
-        auditoria.registrar(
-            db, usuario, "crear", tabla=TABLA, registro_id=peticion.id, despues=despues
-        )
+    despues = _campos_auditables(peticion)
+    despues.update(
+        {"menu_dieta_id": peticion.menu_dieta_id, "es_dieta": False, "fila_carga_id": fila_carga_id}
+    )
+    auditoria.registrar(db, usuario, "crear", tabla=TABLA, registro_id=peticion.id, despues=despues)
     eventos.publicar(db, eventos.Evento.PETICION_REGISTRADA, _datos_evento(peticion), ahora=ahora)
     return peticion.id

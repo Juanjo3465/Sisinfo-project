@@ -12,7 +12,12 @@ from sqlalchemy.orm import Session
 from sgda.core.db import sesion_bd
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.inicio.esquemas import RespuestaNotificaciones, RespuestaPanel
-from sgda.modulos.inicio.servicio import construir_panel, obtener_notificaciones
+from sgda.modulos.inicio.servicio import (
+    LIMITE_AVISOS,
+    LIMITE_AVISOS_MAX,
+    construir_panel,
+    obtener_notificaciones,
+)
 
 router = APIRouter(tags=["inicio"])
 
@@ -31,10 +36,14 @@ def listar_notificaciones(
     db: Annotated[Session, Depends(sesion_bd)],
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     desde: datetime | None = None,
+    antes: datetime | None = None,
+    limite: int = LIMITE_AVISOS,
     if_none_match: str | None = Header(default=None, alias="If-None-Match"),
 ) -> Response:
-    """Devuelve los avisos recientes con soporte de ETag / 304 Not Modified."""
-    respuesta, etag = obtener_notificaciones(db, usuario, desde=desde)
+    """Devuelve los avisos recientes con soporte de ETag / 304 Not Modified. Cursor temporal
+    (F-1): `antes` pagina hacia atrás y `limite` acota la página (ver `siguiente`)."""
+    limite = max(1, min(limite, LIMITE_AVISOS_MAX))
+    respuesta, etag = obtener_notificaciones(db, usuario, desde=desde, antes=antes, limite=limite)
     encabezados = {"ETag": etag, "Cache-Control": "no-cache"}
 
     if if_none_match:
