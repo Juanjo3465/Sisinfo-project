@@ -247,6 +247,11 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Pruebas `test_hb_…` contra MySQL 8: cancelar una dieta enviada; modificar y cancelar una petición enviada; cancelar por novedad una petición enviada. En cada caso el mensaje trae el nombre de quien lo hizo y la hora local de Bogotá (la hora se verifica con la regla de `test_s15_…`).
 - `lint-imports` en verde: ningún módulo de nivel inferior a 5 importa `envios`.
 
+- Estado: **Implementado** en `paquete/p5` (`a9d31e9`, rama `p5/t5-h-b`). Dos pruebas `test_hb_…` en `pruebas/modulos/envios/test_h_b_t5.py`: cancelar una petición enviada responde 409 `ya_enviado` con quién y la hora de Bogotá.
+- **Desviaciones respecto del texto de arriba:**
+  1. El gancho no vive en `peticiones/puertos.py`, sino en `peticiones/servicio.py` (`registrar_descriptor_envio`). Así P5 lo registra por su `servicio` público, como exige la regla de importación.
+  2. El 409 de cancelar una dieta (P3) no se cambió. `cancelar_dieta` comprueba el corte antes que el estado, y una dieta enviada siempre está en una versión definitiva, así que el caso «dieta ya enviada» no es alcanzable con las reglas actuales.
+
 ---
 
 ## 5. Permisos que usa P5
