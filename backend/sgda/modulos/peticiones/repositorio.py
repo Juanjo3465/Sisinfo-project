@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 
-from sqlalchemy import Select, func, or_, select, tuple_
+from sqlalchemy import Select, case, func, literal, or_, select, tuple_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -154,14 +154,38 @@ def contar_por_estado(db: Session, fecha: date) -> dict[str, int]:
     return {estado: int(total) for estado, total in filas.all()}
 
 
-def _actividad():
-    """Instante de la última actividad relevante de la petición (el `en` del aviso).
-    `registrada_en` siempre existe, así que sirve de piso para los `NULL` (GREATEST con un
-    NULL devuelve NULL en MySQL)."""
+def _condiciones_hitos(desde: datetime, antes: datetime | None):
+    """Las tres condiciones de hito-aviso (nueva, modificada, cancelada) acotadas a la
+    ventana `[desde, antes)`. Cada aviso lleva su propio instante (M-3): una petición puede
+    tener un hito dentro de la ventana y otro fuera, por eso la ventana se aplica por hito,
+    no por la actividad máxima de la fila (F-3)."""
+    nueva = (
+        (PeticionExtra.estado == ESTADO_REGISTRADA)
+        & PeticionExtra.vista_por_cocina_en.is_(None)
+        & (PeticionExtra.registrada_en >= desde)
+    )
+    modificada = (PeticionExtra.estado == ESTADO_REGISTRADA) & (
+        PeticionExtra.modificada_en >= desde
+    )
+    cancelada = PeticionExtra.cancelada_en >= desde
+    if antes is not None:
+        nueva = nueva & (PeticionExtra.registrada_en < antes)
+        modificada = modificada & (PeticionExtra.modificada_en < antes)
+        cancelada = cancelada & (PeticionExtra.cancelada_en < antes)
+    return nueva, modificada, cancelada
+
+
+def _actividad_en_ventana(desde: datetime, nueva, modificada, cancelada):
+    """Mayor instante de hito **dentro de la ventana** de la petición, para ordenar el feed
+    por hito y no por su actividad máxima (que podría ser un hito fuera de la ventana y
+    arrastrar a la fila a una posición que no le toca, perdiendo avisos al cortar por
+    `limite`, F-3). `desde` es el piso (todo hito elegible es `>= desde`), así GREATEST no
+    devuelve NULL aunque un hito no aplique."""
+    piso = literal(desde)
     return func.greatest(
-        PeticionExtra.registrada_en,
-        func.coalesce(PeticionExtra.modificada_en, PeticionExtra.registrada_en),
-        func.coalesce(PeticionExtra.cancelada_en, PeticionExtra.registrada_en),
+        case((nueva, PeticionExtra.registrada_en), else_=piso),
+        case((modificada, PeticionExtra.modificada_en), else_=piso),
+        case((cancelada, PeticionExtra.cancelada_en), else_=piso),
     )
 
 
@@ -173,26 +197,23 @@ def novedades_para_cocina(
     antes: datetime | None = None,
     limite: int = 200,
 ) -> list[PeticionExtra]:
-    """Peticiones de `fecha_minima` en adelante registradas sin ver, modificadas o
-    canceladas desde `desde` (avisos del contratista), **ordenadas por última actividad
-    descendente** (no por id) para no perder los avisos recientes al topar con `limite`
-    [F-1]. `antes` es el cursor temporal: solo actividad **anterior** a ese instante, para
-    paginar hacia atrás (la página trae los más recientes). El cursor es por instante
-    (microsegundos), así que dos avisos con el mismo instante exacto justo en el borde de
-    página podrían repetirse o saltarse; en la práctica los instantes difieren."""
-    actividad = _actividad()
+    """Peticiones de `fecha_minima` en adelante con algún hito-aviso en `(antes, desde]`
+    (registrada sin ver, modificada o cancelada), **ordenadas por el hito más reciente de
+    la ventana** (no por id ni por la actividad máxima de la fila) para no perder los avisos
+    recientes al topar con `limite` [F-1, F-3]. `antes` es el cursor temporal: cada hito
+    cuenta solo si es **anterior** a ese instante, así una petición con dos hitos (p. ej.
+    nueva y modificada) a ambos lados del corte aparece en la página que le toca, sin
+    perderse. El cursor es por instante (microsegundos): dos avisos con el mismo instante
+    exacto en el borde de página podrían repetirse o saltarse; en la práctica difieren.
+
+    Devuelve filas; `inicio` las expande a un aviso por hito y vuelve a filtrar cada hito
+    por `< antes` y ordenarlos, que es la paginación autoritativa a nivel de aviso."""
+    nueva, modificada, cancelada = _condiciones_hitos(desde, antes)
+    actividad = _actividad_en_ventana(desde, nueva, modificada, cancelada)
     consulta = select(PeticionExtra).where(
         PeticionExtra.fecha >= fecha_minima,
-        or_(
-            (PeticionExtra.estado == ESTADO_REGISTRADA)
-            & PeticionExtra.vista_por_cocina_en.is_(None)
-            & (PeticionExtra.registrada_en >= desde),
-            (PeticionExtra.estado == ESTADO_REGISTRADA) & (PeticionExtra.modificada_en >= desde),
-            PeticionExtra.cancelada_en >= desde,
-        ),
+        or_(nueva, modificada, cancelada),
     )
-    if antes is not None:
-        consulta = consulta.where(actividad < antes)
     return list(
         db.scalars(consulta.order_by(actividad.desc(), PeticionExtra.id.desc()).limit(limite))
     )

@@ -177,6 +177,21 @@ def test_detalle_con_seguimiento_completo(entorno):
     assert d["seguimiento"][3]["por"]["nombre"] == "Diana Suárez"
 
 
+def test_m4_detalle_trae_banderas_puede_editar_y_cancelar(entorno):
+    # M-4/F-4: el servidor decide editable/cancelable y la UI se guía por esas banderas.
+    p = crear(entorno)  # adicional registrada, dentro de la ventana
+    d = get(entorno, "npardo", f"/{p['id']}").json()
+    assert (d["puede_editar"], d["puede_cancelar"]) == (True, True)
+
+    forzar(entorno, p["id"], es_dieta=True)  # S-44: una dieta no se cancela, pero sí se edita
+    d = get(entorno, "npardo", f"/{p['id']}").json()
+    assert (d["puede_editar"], d["puede_cancelar"]) == (True, False)
+
+    forzar(entorno, p["id"], es_dieta=False, estado="enviada")  # enviada: ni editar ni cancelar
+    d = get(entorno, "npardo", f"/{p['id']}").json()
+    assert (d["puede_editar"], d["puede_cancelar"]) == (False, False)
+
+
 def test_detalle_de_marcada_no_entregada(entorno):
     p = crear(entorno)
     forzar(

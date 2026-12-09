@@ -121,12 +121,25 @@ export function useMarcarPeticionVista() {
   return useMutation({
     mutationFn: ({ id, claveIdempotencia }) =>
       api(`${RUTA}/${id}/vista`, { metodo: 'POST', claveIdempotencia }),
-    onSuccess: (_r, { id }) =>
-      Promise.all([
+    // M-6: se escribe `vista_por_cocina_en` en la caché del detalle de inmediato para cerrar
+    // la ventana en la que, al reabrir el detalle antes de que llegue el refetch, se volvería
+    // a lanzar el POST. La invalidación del detalle sigue, para refrescar el seguimiento (que
+    // arma el servidor); durante el refetch react-query conserva el dato ya parcheado.
+    onSuccess: (respuesta, { id }) => {
+      qc.setQueryData(CLAVES.detalle(id), (anterior) =>
+        anterior
+          ? {
+              ...anterior,
+              vista_por_cocina_en: respuesta?.vista_por_cocina_en ?? anterior.vista_por_cocina_en,
+            }
+          : anterior
+      );
+      return Promise.all([
         qc.invalidateQueries({ queryKey: CLAVES.detalle(id) }),
         qc.invalidateQueries({ queryKey: ['peticiones', 'lista'] }),
         qc.invalidateQueries({ queryKey: ['inicio'] }),
-      ]),
+      ]);
+    },
   });
 }
 

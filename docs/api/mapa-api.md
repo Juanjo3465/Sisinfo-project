@@ -298,7 +298,8 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
   - El frontend los consulta cada 20 a 30 segundos (en Por despachar, y en el resto de pantallas para la campana) y al volver a la pestaña.
   - `desde` es la `marca` de la respuesta anterior; la respuesta trae solo lo nuevo y una `marca` nueva. Si no se envía `desde`, devuelve los avisos de las últimas **24 horas**.
   - Responde con `ETag` y `Cache-Control: no-cache`: si nada cambió, 304 sin cuerpo.
-  - **Cursor (paginar hacia atrás):** la respuesta ordena los avisos del más reciente al más antiguo y devuelve a lo sumo `limite` (por defecto **50**, tope **200**; fuera de rango se acota). Si hay más, trae `siguiente` con el instante del último aviso; para la página anterior se repite la consulta con `antes=siguiente`. `antes` acota a la actividad **anterior** a ese instante; `siguiente` es `null` cuando no quedan más. El cursor es por instante (microsegundos): dos avisos con el mismo instante exacto en el borde de página podrían repetirse o saltarse (en la práctica difieren).
+  - **Cursor (paginar hacia atrás):** la respuesta ordena los avisos del más reciente al más antiguo y devuelve a lo sumo `limite` (por defecto **50**, tope **200**; fuera de rango se acota). Si hay más, trae `siguiente` con el instante del último aviso; para la página anterior se repite la consulta con `antes=siguiente`. `antes` acota a la actividad **anterior** a ese instante; `siguiente` es `null` cuando no quedan más. El cursor es **por hito** (un aviso por cada hito ocurrido, no por petición): una petición con dos hitos a ambos lados del corte aparece en las dos páginas que le tocan, sin perderse. Es por instante (microsegundos): dos avisos con el mismo instante exacto en el borde de página podrían repetirse o saltarse (en la práctica difieren).
+  - **`incompleto` (H-7):** si algún proveedor de avisos falla, la respuesta llega con los avisos que sí se pudieron armar y `incompleto: true`; el cliente advierte que la lista puede estar incompleta. El `ETag` incluye ese estado, así que el cambio completo ↔ incompleto no queda oculto por un 304.
 
 ### Ejemplo: `GET /panel`
 
@@ -337,7 +338,8 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
     { "tipo": "peticion_registrada", "id": 431, "texto": "Gelatina sin azúcar ×1 · cama 122701 · entre almuerzo y onces (14:30)", "en": "2026-11-08T17:22:00Z" },
     { "tipo": "novedad", "id": 88, "texto": "Cambio de dieta ya enviada · cama 412 · almuerzo", "en": "2026-11-08T17:25:00Z" }
   ],
-  "siguiente": null
+  "siguiente": null,
+  "incompleto": false
 }
 ```
 
@@ -572,7 +574,7 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
 | PATCH | `/peticiones-extra/{id}` | `enfermeria`, `nutricion` | Modifica la cantidad o la hora de entrega, hasta `editable_hasta` | Editar petición |
 | POST | `/peticiones-extra/{id}/cancelar` | `enfermeria`, `nutricion` | Cancela la petición; queda en el historial con quién y cuándo | Diálogo Cancelar petición |
 | GET | `/peticiones-extra` | `enfermeria`, `nutricion`, `hoteleria`, `contratista` | Lista. Filtros: `desde`, `hasta`, `franja_id`, `servicio_id`, `seccion_id`, `estado`, `es_dieta`, `entrega_tipo`, `q` (cama, paciente, historia clínica o producto), `pagina`, `tamano` | Peticiones extra, Historial de peticiones, Datos del periodo · Peticiones |
-| GET | `/peticiones-extra/{id}` | `enfermeria`, `nutricion`, `contratista`, `hoteleria` | Detalle con su seguimiento (registrada, modificada, vista por la cocina, enviada, cancelada o marcada) | Detalle de la petición |
+| GET | `/peticiones-extra/{id}` | `enfermeria`, `nutricion`, `contratista`, `hoteleria` | Detalle con su seguimiento (registrada, modificada, vista por la cocina, enviada, cancelada o marcada) y las banderas `puede_editar` / `puede_cancelar` que el servidor calcula | Detalle de la petición |
 | POST | `/peticiones-extra/{id}/vista` | `contratista` | Marca que la cocina vio la petición (`vista_por_cocina_en`) | Avisos, Por despachar |
 
 ### Reglas
@@ -595,6 +597,7 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
   - Un solo cambio de dieta por paciente y franja (409 `cambio_dieta_repetido`).
   - Si la dieta de la lista ya se envió, `justificacion` es obligatoria (400) y se crea la novedad `cambio_dieta_enviada`.
 - **Modificar y cancelar:** hasta `editable_hasta` (hora de entrega menos la antelación general, que configura el líder de Nutrición). Una petición "Ahora" no se modifica, y ninguna se modifica ni cancela después de su `editable_hasta` o si ya se envió (409 `edicion_vencida` o `ya_enviado`). Cancelar la última petición de una novedad `muchas_peticiones` la cierra sola.
+- **Banderas del detalle (el servidor decide, M-4/F-4):** el detalle devuelve `puede_editar` y `puede_cancelar` (booleanos), que resumen las reglas anteriores calculadas en el servidor (estado, "Ahora", `editable_hasta` y, para cancelar, `es_dieta`). La UI se guía por ellas en vez del reloj del navegador; el `PATCH`/`cancelar` igual revalida y puede responder 409 si el estado cambió entre la carga y la acción. Una **petición de dieta** sale con `puede_cancelar: false` (S-44: la dieta se cambia en la lista o pidiendo otra, no se cancela suelta), aunque `puede_editar` puede ser `true`.
 - **Identidad del paciente (LT 11.5):** `paciente.nombre`, `paciente.historia_clinica` y `cama.codigo` solo se devuelven a quien tiene permiso de datos de salud (Nutrición, Enfermería y Contratista —este para la entrega—). Hotelería consulta la lista y el detalle, pero recibe esos tres campos en `null` (el `id` del paciente y de la cama siempre viajan). Los avisos del contratista en Inicio nunca traen identidad.
 - **Periodo:** ver 1.10.
 - **Estados:** `registrada` → `enviada` → (`no_entregada`); `registrada` → `no_elaborada`; `registrada` → `cancelada`. `motivo_cancelacion`: `usuario`, `cambio_de_dieta` o `novedad`.

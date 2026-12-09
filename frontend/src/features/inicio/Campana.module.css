@@ -35,3 +35,11 @@
   display: flex;
   flex-direction: column;
 }
+
+.incompleto {
+  margin: 0 0 var(--espacio-8);
+  padding: var(--espacio-8);
+  border-radius: var(--radio-4);
+  background-color: var(--superficie-atencion, var(--navegacion-hover));
+  color: var(--texto-atencion, inherit);
+}

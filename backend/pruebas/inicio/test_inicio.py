@@ -180,3 +180,5 @@ def test_notificaciones_normaliza_naive_y_aisla_fallo_de_proveedor() -> None:
     assert etag.startswith('W/"')
     assert [e.id for e in resp.elementos] == ["aviso-aware", "aviso-naive"]
     assert resp.marca.tzinfo is not None
+    # H-7: el fallo del proveedor no se traga en silencio; el feed queda marcado incompleto.
+    assert resp.incompleto is True

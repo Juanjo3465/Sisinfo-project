@@ -394,18 +394,26 @@ def listar(db: Session, usuario: UsuarioActual, filtros: FiltrosPeticiones) -> d
 
 
 @caso_de_uso
-def detalle(db: Session, usuario: UsuarioActual, peticion_id: int) -> dict:
-    """`GET /peticiones-extra/{id}` con su seguimiento (D7: hito «modificada»)."""
+def detalle(
+    db: Session, usuario: UsuarioActual, peticion_id: int, ahora: datetime | None = None
+) -> dict:
+    """`GET /peticiones-extra/{id}` con su seguimiento (D7: hito «modificada») y las banderas
+    `puede_editar` / `puede_cancelar` que el servidor calcula (M-4/F-4): la UI se guía por
+    ellas y no por el reloj del navegador; el `PATCH`/`cancelar` igual revalida."""
     exigir_permiso(usuario, "peticiones.consultar")
+    ahora = ahora or ahora_utc()
     peticion = repositorio.obtener(db, peticion_id)
     if peticion is None:
         raise NoEncontrado("La petición no existe.")
     nombres = _nombres(db, [peticion], _ve_datos_de_salud(usuario))
+    estado = _estado(peticion)
     datos = {
         **_campos_salida(peticion, nombres),
         "motivo_cancelacion": peticion.motivo_cancelacion,
         "justificacion_marca": peticion.justificacion_marca,
         "seguimiento": _seguimiento(peticion, nombres),
+        "puede_editar": dominio.puede_modificar(estado, ahora),
+        "puede_cancelar": dominio.puede_cancelar(estado, ahora),
     }
     return PeticionDetalle(**datos).model_dump(mode="json")
 
