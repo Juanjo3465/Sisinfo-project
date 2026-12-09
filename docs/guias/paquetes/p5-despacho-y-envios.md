@@ -178,7 +178,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Crear `backend/sgda/modulos/envios/tareas.py` con `@tareas.programada("revisar_limites_envio")` (auto-importado por `trabajador.py`!): busca secciones con elementos sin enviar ni marcar cuya franja venció al iniciar la siguiente franja normal y publica `Evento.LIMITE_ENVIO_PASADO` (CL-10).
 - En `envios/manejadores.py`: registrar el enriquecedor de envíos en `programacion.servicio.registrar_enriquecedor_envios`.
 - En `envios/resumen.py`: registrar resumen del contratista en `inicio.registrar_resumen`.
-- Exponer `crear_envio_contingencia`, `obtener_envio_para_liquidacion` y `resumen_envios_periodo` en `envios/servicio.py`, y crear `sgda/semillas/envios.py` (`depende_de=("parametros", "programacion")`).
+- Exponer en `envios/servicio.py` las funciones de la sección 6 que P8 ya espera (`envio_registrado`, `crear_envio_contingencia`, `listar`, `detalle`) con sus firmas exactas, más `obtener_envio_para_liquidacion` y `resumen_envios_periodo`, y crear `sgda/semillas/envios.py` (`depende_de=("parametros", "programacion")`). P8 se activa solo al existir estas funciones (ver registro de P8).
 
 **Aceptación**
 - Pruebas contra MySQL 8: filtros válidos, filtro desconocido → 400 `filtro_no_permitido`, `EXPLAIN` en el PR, `revisar_limites_envio` publica `LIMITE_ENVIO_PASADO` sin datos personales, `GET /panel` para `jrios.ext` devuelve resumen del contratista, semillas idempotentes y `lint-imports` en verde.
@@ -229,7 +229,10 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 | Módulo | Función o pieza | Para qué |
 |---|---|---|
-| `envios.servicio` | `crear_envio_contingencia(db, ...)` | P8 (`cierre`, PC-02) crea envíos de contingencia (`origen='contingencia'`, `tardio=True`) |
+| `envios.servicio` | `envio_registrado(db, *, fecha, franja_id, seccion_id, paciente_id) -> bool` | P8 (`cierre/contingencia_envios.py`, `cierre/lector.py`) marca `ya_registrado` en PC-02. Firma exacta: la usa P8 tal cual |
+| `envios.servicio` | `crear_envio_contingencia(db, *, fecha, franja_id, seccion_id, paciente_id, enviado_en, usuario_id, fila_carga_id) -> int` | P8 (`cierre`, PC-02) crea envíos de contingencia (`origen='contingencia'`, `tardio=True`). Firma exacta: la usa P8 tal cual |
+| `envios.servicio` | `listar(db, usuario, dueno)` → `{"elementos", "total", "pagina", "tamano"}` | P8 (`cierre/registros.py`, fuente `envios`) en «Datos del periodo · Envíos». Lista blanca de filtros de T3 |
+| `envios.servicio` | `detalle(db, usuario, registro_id)` → dict con `id`, `fecha`, `fila_carga_id` y `confirmado_por` (id o `{"id": …}`) | P8 (`cierre/registros.py`, `origen_envios`) para la Trazabilidad del registro |
 | `envios.servicio` | `obtener_envio_para_liquidacion(db, envio_id)` | P10 (`liquidacion`) arma `servicio_prestado` al escuchar `ENVIO_CONFIRMADO` |
 | `envios.servicio` | `resumen_envios_periodo(db, desde, hasta)` | P9 y P11 consultan métricas de cumplimiento y tardanza de envíos |
 | `frontend/src/features/envios/` | `ConsultaEnvios`, `DetalleEnvioPage`, hooks de `api.js` | Reutilización en `/hoteleria/historiales/envios` y `Datos del periodo · Envíos` (P8) |
