@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import Select, false, select
+from sqlalchemy import Select, case, false, func, select
 from sqlalchemy.orm import Session
 
 from .modelos import Envio
@@ -62,3 +62,27 @@ def consulta_listado(filtros, secciones_q: list[int] | None) -> Select:
     if secciones_q is not None:
         consulta = consulta.where(Envio.seccion_id.in_(secciones_q) if secciones_q else false())
     return consulta.order_by(Envio.fecha.desc(), Envio.id.desc())
+
+
+def envios_por_ids(db: Session, ids: set[int]) -> list[Envio]:
+    if not ids:
+        return []
+    return list(db.scalars(select(Envio).where(Envio.id.in_(ids))))
+
+
+def resumen_del_rango(db: Session, desde: date, hasta: date) -> dict:
+    """Totales de envíos de un rango de fechas de servicio (P9 y P11, T3b)."""
+    fila = db.execute(
+        select(
+            func.count(Envio.id),
+            func.coalesce(func.sum(case((Envio.tardio.is_(True), 1), else_=0)), 0),
+            func.coalesce(func.sum(case((Envio.origen == "contingencia", 1), else_=0)), 0),
+            func.coalesce(func.sum(Envio.elementos), 0),
+        ).where(Envio.fecha >= desde, Envio.fecha <= hasta)
+    ).one()
+    return {
+        "envios": int(fila[0]),
+        "tardios": int(fila[1]),
+        "contingencia": int(fila[2]),
+        "elementos": int(fila[3]),
+    }

@@ -19,7 +19,7 @@ from sgda.core.db import caso_de_uso
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
 from sgda.core.paginacion import paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
-from sgda.core.tiempo import a_iso_utc, ahora_utc
+from sgda.core.tiempo import a_iso_utc, ahora_utc, fecha_local
 from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.parametros import servicio as parametros
@@ -71,15 +71,25 @@ def _tardio(
     db: Session, fecha: date, franja: FranjaEnvio, franjas: list[FranjaEnvio], ahora: datetime
 ) -> bool:
     """S-15: `tardio` o `409 envio_vencido`, según el límite de la franja (CL-03)."""
+    limite = _limite(db, fecha, franja, franjas, _franjas(db, fecha + timedelta(days=1)))
+    return dominio.evaluar_oportunidad_envio(ahora, franja, limite)
+
+
+def _limite(
+    db: Session,
+    fecha: date,
+    franja: FranjaEnvio,
+    franjas: list[FranjaEnvio],
+    siguiente_dia: list[FranjaEnvio],
+) -> FranjaEnvio:
+    """Límite de envío tardío de una franja (S-15, CL-03). Lo usan `_tardio` y la tarea."""
     normales = [f for f in franjas if f.tipo == dominio.FRANJA_NORMAL]
-    siguiente_dia = _franjas(db, fecha + timedelta(days=1))
     primera_manana = min(
         (f for f in siguiente_dia if f.tipo == dominio.FRANJA_NORMAL),
         key=lambda f: f.inicio,
         default=None,
     )
-    limite = dominio.limite_envio(franja, normales, primera_manana)
-    return dominio.evaluar_oportunidad_envio(ahora, franja, limite)
+    return dominio.limite_envio(franja, normales, primera_manana)
 
 
 def _ya_enviado(db: Session, que: str, envio_id: int) -> Conflicto:
@@ -644,3 +654,103 @@ def crear_envio_contingencia(
         ahora=enviado_en,
     )
     return envio.id
+
+
+# --- Tarea de límites, enriquecedor, liquidación y resumen (T3b) -----------------------
+
+# Ventana de la tarea [CL-10]: solo cuentan las franjas cuyo límite venció en estas
+# últimas horas. Con la ventana, una ejecución repetida no vuelve a publicar lo mismo.
+VENTANA_REVISION = timedelta(hours=2)
+
+
+def envios_de_dietas(db: Session, dieta_ids: list[int]) -> dict[int, dict]:
+    """Enriquecedor de P3 (`enriquecedor_envios`): `{dieta_id: envío}` de cada dieta enviada."""
+    base = programacion.elementos_por_ids_para_envio(db, dieta_ids, [])
+    envio_ids = {d["envio_id"] for d in base["dietas"] if d["envio_id"]}
+    por_id = {e.id: e for e in repositorio.envios_por_ids(db, envio_ids)}
+    return {
+        d["id"]: {
+            "id": d["envio_id"],
+            "tardio": por_id[d["envio_id"]].tardio,
+            "confirmado_en": a_iso_utc(por_id[d["envio_id"]].confirmado_en),
+        }
+        for d in base["dietas"]
+        if d["envio_id"] in por_id
+    }
+
+
+def _secciones_con_pendientes(db: Session, fecha: date, franja_id: int) -> list[int]:
+    """Secciones con algo por enviar ni marcar en una franja (S-33: nada vía oral no cuenta)."""
+    pendientes = peticiones.peticiones_pendientes_de_envio(db, fecha, franja_id)
+    candidatas = set(programacion.secciones_con_dietas_de_franja(db, fecha, franja_id))
+    candidatas |= {p["seccion_id"] for p in pendientes}
+    con_pendientes = []
+    for seccion_id in sorted(candidatas):
+        base = programacion.elementos_de_seccion_para_envio(db, fecha, franja_id, seccion_id)
+        dieta_por_id = {d["id"]: d for d in base["dietas"]}
+        hay = (
+            any(d["estado"] == PROGRAMADA and not d["sin_servicio"] for d in base["dietas"])
+            or any(
+                o["estado"] == PROGRAMADA and dieta_por_id[o["dieta_id"]]["estado"] == PROGRAMADA
+                for o in base["observaciones"]
+            )
+            or any(p["seccion_id"] == seccion_id for p in pendientes)
+        )
+        if hay:
+            con_pendientes.append(seccion_id)
+    return con_pendientes
+
+
+def revisar_limites_envio(db: Session, ahora: datetime) -> int:
+    """Tarea `revisar_limites_envio` (TP-04, CL-10): cuando empieza el límite de una franja,
+    publica `LIMITE_ENVIO_PASADO` por cada sección con algo sin enviar ni marcar. Devuelve
+    cuántos eventos publicó. Cierre deduplica por (periodo, clave) en el consumidor."""
+    publicados = 0
+    hoy = fecha_local(ahora)
+    for fecha in (hoy - timedelta(days=1), hoy):
+        franjas = _franjas(db, fecha)
+        siguiente = _franjas(db, fecha + timedelta(days=1))
+        for franja in franjas:
+            limite = _limite(db, fecha, franja, franjas, siguiente)
+            if not (limite.inicio <= ahora < limite.inicio + VENTANA_REVISION):
+                continue
+            for seccion_id in _secciones_con_pendientes(db, fecha, franja.id):
+                eventos.publicar(
+                    db,
+                    eventos.Evento.LIMITE_ENVIO_PASADO,
+                    {"fecha": fecha.isoformat(), "franja_id": franja.id, "seccion_id": seccion_id},
+                    ahora=ahora,
+                )
+                publicados += 1
+    return publicados
+
+
+def obtener_envio_para_liquidacion(db: Session, envio_id: int) -> dict:
+    """Contrato con P10 (`liquidacion`): lo que se paga de un envío (ids y ubicación)."""
+    envio = repositorio.envio_por_id(db, envio_id)
+    if envio is None:
+        raise NoEncontrado("El envío no existe.")
+    elementos = programacion.elementos_de_envio(db, envio.id)
+    return {
+        "id": envio.id,
+        "fecha": envio.fecha.isoformat(),
+        "franja_id": envio.franja_id,
+        "servicio_id": envio.servicio_id,
+        "seccion_id": envio.seccion_id,
+        "origen": envio.origen,
+        "tardio": envio.tardio,
+        "confirmado_en": a_iso_utc(envio.confirmado_en),
+        "dietas": elementos["dietas"],
+        "observaciones": elementos["observaciones"],
+        "peticiones": peticiones.peticiones_de_envio(db, envio.id),
+    }
+
+
+def resumen_envios_periodo(db: Session, desde: date, hasta: date) -> dict:
+    """Contrato con P9 y P11: métricas de envíos de un rango de fechas de servicio."""
+    total = repositorio.resumen_del_rango(db, desde, hasta)
+    envios_n = total["envios"]
+    return {
+        **total,
+        "porcentaje_tardios": round(100 * total["tardios"] / envios_n, 1) if envios_n else 0.0,
+    }

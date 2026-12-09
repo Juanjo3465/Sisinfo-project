@@ -787,3 +787,17 @@ def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int
         )
         is not None
     )
+
+
+def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
+    return list(
+        db.scalars(
+            select(DietaProgramada.seccion_id)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.estado == "programada",
+            )
+            .distinct()
+        )
+    )

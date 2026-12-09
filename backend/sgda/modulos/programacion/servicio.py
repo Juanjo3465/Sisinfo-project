@@ -2467,3 +2467,8 @@ def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int
 def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
     seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
     return seccion.servicio_id if seccion else None
+
+
+def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
+    """Secciones con dietas programadas en una franja (la tarea de límites de P5 las revisa)."""
+    return repositorio.secciones_con_dietas_de_franja(db, fecha, franja_id)
