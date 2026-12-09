@@ -119,20 +119,15 @@ export function NuevaPeticionExtraPage({ propsPantalla }) {
   const hayCambios =
     !creada && Boolean(menuId || entregaTipo || justificacion || (!state?.paciente && paciente));
 
-  // D6 (temporal, sin tocar `ayudas.js`): `confirmar()` reenvía el primer argumento, pero se
-  // recrea en cada render con este `ejecutar`, que lee la justificación actual del formulario.
-  // Si la dieta de la lista ya se envió y falta la justificación, el 409 se convierte en un
-  // error de campo: se pide en el formulario y el usuario vuelve a registrar.
+  // D6: la justificación viaja dentro de `datos`. En el primer intento la pone `enviar`; al
+  // confirmar, `confirmar({ justificacion })` la fusiona con el valor actual del formulario
+  // (ver `useAccionConConfirmacion`). Si la dieta de la lista ya se envió y falta la
+  // justificación, el 409 se convierte en un error de campo: se pide y el usuario reintenta.
   const accion = useAccionConConfirmacion(async (datos, { claveIdempotencia, confirmar }) => {
-    const texto = justificacion.trim() || undefined;
     try {
-      return await registrar.mutateAsync({
-        datos: { ...datos, justificacion: texto },
-        claveIdempotencia,
-        confirmar,
-      });
+      return await registrar.mutateAsync({ datos, claveIdempotencia, confirmar });
     } catch (err) {
-      if (err?.codigo === 'requiere_confirmacion' && err.efectos?.dieta_ya_enviada && !texto) {
+      if (err?.codigo === 'requiere_confirmacion' && err.efectos?.dieta_ya_enviada && !datos.justificacion) {
         throw new ErrorApi(400, {
           error: {
             codigo: 'datos_invalidos',
@@ -194,6 +189,7 @@ export function NuevaPeticionExtraPage({ propsPantalla }) {
       entrega_tipo: entregaTipo || undefined,
       ...(entregaTipo === 'franja' && franjaId ? { franja_id: Number(franjaId) } : {}),
       ...(entregaTipo === 'hora' && hora ? { hora_entrega: instanteBogota(hoy, hora) } : {}),
+      ...(justificacion.trim() ? { justificacion: justificacion.trim() } : {}),
     };
     try {
       terminar(await accion.lanzar(datos));
@@ -204,7 +200,8 @@ export function NuevaPeticionExtraPage({ propsPantalla }) {
 
   const confirmar = async () => {
     try {
-      terminar(await accion.confirmar());
+      // D6: fusiona la justificación actual del formulario sobre el argumento guardado.
+      terminar(await accion.confirmar({ justificacion: justificacion.trim() || undefined }));
     } catch (err) {
       accion.cancelar();
       manejarError(err);

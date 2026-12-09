@@ -60,15 +60,18 @@ export function useAccionConConfirmacion(ejecutar) {
   );
 
   // H-e/D6: `confirmar(extra)` fusiona campos extra (p. ej. `justificacion`) sobre el último
-  // argumento. Solo se fusiona un objeto plano: así un evento de onClick no contamina el cuerpo.
+  // argumento. Solo se fusiona un objeto plano (incluido `Object.create(null)`): así un evento
+  // de onClick —cuyo prototipo no es `Object.prototype`— no contamina el cuerpo.
   const confirmar = useCallback(
     async (extra) => {
       setCargando(true);
       try {
-        const argumento =
-          extra && extra.constructor === Object
-            ? { ...ultimoArgumento, ...extra }
-            : ultimoArgumento;
+        const esObjetoPlano =
+          extra !== null &&
+          typeof extra === 'object' &&
+          (Object.getPrototypeOf(extra) === Object.prototype ||
+            Object.getPrototypeOf(extra) === null);
+        const argumento = esObjetoPlano ? { ...ultimoArgumento, ...extra } : ultimoArgumento;
         const res = await ejecutar(argumento, { claveIdempotencia: clave, confirmar: true });
         setConfirmacionPendiente(null);
         renovar();
