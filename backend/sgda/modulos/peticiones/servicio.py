@@ -19,8 +19,8 @@ from sqlalchemy.orm import Session
 from sgda.core import eventos
 from sgda.core.configuracion import Parametros, valor
 from sgda.core.db import caso_de_uso
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
-from sgda.core.paginacion import TOPE_DIAS, paginar
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado, RangoInvalido
+from sgda.core.paginacion import TOPE_DIAS, TOPE_DIAS_AGRUPADO, paginar
 from sgda.core.seguridad import UsuarioActual, exigir_permiso
 from sgda.core.tiempo import a_iso_utc, a_local, ahora_utc, fecha_local
 from sgda.modulos.auditoria import servicio as auditoria
@@ -553,9 +553,17 @@ def peticiones_del_periodo(
     """Lectura **por periodo** (rango de fechas) de todas las peticiones, sin paciente ni
     usuario de sesión (H-8): P8/P9/P10 leen un periodo completo dentro de su propia
     transacción/caso de uso. `estados` acota (p. ej. `{'enviada'}` para liquidación). Devuelve
-    la forma de consumo sin datos personales; `desde` no puede ser posterior a `hasta`."""
+    la forma de consumo sin datos personales. El rango va acotado por tope (LT 9.4), como las
+    listas: `desde` no puede ser posterior a `hasta` ni el rango superar `TOPE_DIAS_AGRUPADO`
+    días (366, el mismo techo que la liquidación por rango de P10). El índice `fecha_franja_estado`
+    (líder `fecha`) respalda el filtro por rango de fechas (revisado con EXPLAIN)."""
     if desde > hasta:
-        raise DatosInvalidos({"rango": "`desde` no puede ser posterior a `hasta`."})
+        raise RangoInvalido(campos={"rango": "`desde` no puede ser posterior a `hasta`."})
+    if (hasta - desde).days + 1 > TOPE_DIAS_AGRUPADO:
+        raise RangoInvalido(
+            f"El rango no puede superar {TOPE_DIAS_AGRUPADO} días.",
+            {"hasta": f"Máximo {TOPE_DIAS_AGRUPADO} días desde 'desde'."},
+        )
     peticiones = repositorio.del_rango(db, desde, hasta, estados=estados)
     productos, franjas = _nombres_para_consumos(db, peticiones)
     return [_como_consumo(p, productos, franjas) for p in peticiones]

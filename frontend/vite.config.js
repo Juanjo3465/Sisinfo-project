@@ -28,7 +28,7 @@ export default defineConfig({
   },
   test: {
     environment: 'jsdom',
-    environmentOptions: {jsdom: {url: 'http://localhost:3000',},},
+    environmentOptions: { jsdom: { url: 'http://localhost:3000' } },
     setupFiles: ['./src/pruebas/configuracion.js'],
     css: true,
     pool: 'threads',
