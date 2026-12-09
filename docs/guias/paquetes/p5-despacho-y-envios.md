@@ -1,6 +1,6 @@
 # Guía de implementación · P5 · Despacho y envíos
 
-Ubicación en el repositorio: `docs/guias/paquetes/p5-despacho-y-envios.md`. Versión 1.0 · 8 dic 2026.
+Ubicación en el repositorio: `docs/guias/paquetes/p5-despacho-y-envios.md`. Versión 1.1 · 8 dic 2026 (añade H-b: 409 `ya_enviado` con quién y hora).
 Paquete P5 del plan de construcción del MVP (5 puntos, fase 2 · desde el día 3, persona D). Requisitos: RF-02 (consulta), RF-05, RNF-07, RNF-11.
 
 Esta guía está escrita para que **un agente de IA haga la mayor parte de la implementación bajo la supervisión de una persona del equipo**. Dice qué construir, en qué orden, cómo integrarse con los paquetes ya implementados en `main` (**B1**, **F1**, **P1**, **B2**, **P2**, **P3**) y cómo desacoplarse limpiamente de **P4** si aún no entra a `main`, qué casos límite deben quedar blindados con pruebas y cómo saber que está terminado. No repite los documentos fuente: los cita para que el agente vaya a leer la regla completa cuando la necesite.
@@ -56,6 +56,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | Servicios públicos y resumen (`envios/servicio.py`, `envios/resumen.py`) | `crear_envio_contingencia` (para PC-02 de P8), `obtener_envio_para_liquidacion` (para P10), `resumen_envios_periodo` (para P9/P11), y resumen del contratista en `inicio.registrar_resumen` | [LT 5.1], [API 4] |
 | Semillas de envíos | `backend/sgda/semillas/envios.py` (`depende_de=("parametros", "programacion")`): envíos sintéticos de ejemplo (uno a tiempo por sección, uno individual tardío y una marca de no elaborada) para P8, P9, P10 y P11 | [LT 13.6], [PLAN «Reglas» 4] |
 | Pantallas del contratista y consulta de Hotelería (frontend) | `frontend/src/features/envios/`: `PorDespacharPage` (`/contratista/despacho`, consume `GET /programacion` ordenado por prioridad, diálogos Confirmar envío por sección/individual y No elaborada/No entregada, marca vista por cocina), `ConsultaEnvios` reutilizable (`/contratista/historial`, `/hoteleria/historiales/envios` y `Datos del periodo · Envíos` de P8), `DetalleEnvioPage` y `ContingenciaEnviosPage` (`/contratista/contingencia`, sobre `FormularioCarga`/`PanelRevisarCarga` de B2 con `tipo=contingencia`, `subtipo=pc02`) | [PROTO `p5/`], [PLAN «Trabajo repetido»], `frontend/src/rutas/menus.js` |
+| Corrección H-b (409 `ya_enviado` con quién y hora) | Descriptor de envío que P5 registra en `peticiones` (P4) y `programacion` (P3) para que sus 409 `ya_enviado` digan quién y cuándo. Ver T5 y CL-11 | [API, «Cambios de estado»], [API 9]; H-b del registro del sprint de P4 |
 | Pruebas | Suite backend contra MySQL 8 (incluidas `test_s15_…`, `test_s33_…`, concurrencia con `dos_peticiones_a_la_vez` en `POST /envios` y `POST /marcas-entrega`, y tarea `revisar_limites_envio`) y suite frontend Vitest + MSW + `axe` | [LT 13.2] |
 
 ### 1.2 No entrega (es de otro paquete)
@@ -110,6 +111,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | CL-08 | **Nada vía oral (`sin_servicio = True`, S-33) y múltiples registros del mismo paciente (S-30)** | En `modo = "seccion"`, NVO se omite silenciosamente (sus `observacion_dieta` SÍ entran); en `modo = "individual"`, intentar enviar o marcar una dieta NVO responde `400 datos_invalidos`. Si un paciente tiene 2 registros (`registro = 1, 2`), ambos se confirman y cuentan como 2 elementos | [SUP S-30, S-33] |
 | CL-09 | **Periodo `cerrando`, `en_revision` o `aprobado`** | `POST /envios` y `POST /marcas-entrega` responden `409 Codigos.PERIODO_APROBADO`, `409 Codigos.PERIODO_EN_REVISION` o `409 Codigos.TAREA_EN_CURSO` (si `cerrando`). En revisión, los envíos atrasados solo entran por contingencia `PC-02` o ajuste | [API 1.10], [API 12.1] |
 | CL-10 | **Idempotencia de la tarea programada `revisar_limites_envio`** | Si la tarea corre dos veces sobre la misma franja vencida, no debe disparar tormenta de eventos repetidos (aunque `cierre` deduplica por `(periodo_id, clave)`, limitar la ventana de revisión a las franjas vencidas desde la última ejecución o marcar/filtrar en ventana acotada) | [LT 8], [API 9] |
+| CL-11 | **409 `ya_enviado` fuera de la confirmación (H-b):** modificar, cancelar o cancelar por novedad una petición enviada, o cancelar una dieta enviada o marcada | Mismo código `ya_enviado` (sin cambio de estado), con `mensaje_conflicto` que dice quién lo confirmó o marcó y a qué hora (Bogotá). P3 y P4 no importan `envios`: el texto lo arma el descriptor que P5 registra (T5) | [API, «Cambios de estado»], [API 9], [LT 5.3] |
 
 ---
 
@@ -198,6 +200,20 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 ---
 
+### T5 · Corrección H-b: 409 `ya_enviado` con quién y hora
+
+**Hacer** [API, «Cambios de estado»], [API 9], [LT 5.3], [LT 7.4]. Contexto: P4 y P3 responden 409 `ya_enviado` sin quién ni hora porque esos datos viven en `envio`, que es de P5 (nivel superior, no pueden importarlo). El hueco se cierra con un hook, sin importar `envios` desde niveles inferiores:
+- En `envios/servicio.py`: `describir_envio(db, tipo, elemento_id) -> str | None` (`tipo` = `"peticion"` o `"dieta"`). Devuelve el `mensaje_conflicto` con quién confirmó o marcó el elemento y la hora local de Bogotá (`tiempo.a_local`), o `None` si no hay registro. Solo lee `envio` y las marcas de entrega; no escribe.
+- En `envios/manejadores.py`: registra la función en `peticiones` (`registrar_descriptor_envio`, en `peticiones/puertos.py`) y en `programacion.servicio` (mismo patrón que `registrar_enriquecedor_envios`).
+- P4 (`peticiones/servicio.py`): al modificar, cancelar o cancelar por novedad una petición `enviada`, llena `EstadoPeticion.mensaje_envio` con el descriptor (el campo ya existe en `peticiones/dominio.py`). Se mantiene el orden estado antes que versión.
+- P3 (`programacion/servicio.py`): al cancelar una dieta enviada o marcada, el 409 `ya_enviado` usa el mismo texto. No cambia el código.
+
+**Aceptación**
+- Pruebas `test_hb_…` contra MySQL 8: cancelar una dieta enviada; modificar y cancelar una petición enviada; cancelar por novedad una petición enviada. En cada caso el mensaje trae el nombre de quien lo hizo y la hora local de Bogotá (la hora se verifica con la regla de `test_s15_…`).
+- `lint-imports` en verde: ningún módulo de nivel inferior a 5 importa `envios`.
+
+---
+
 ## 5. Permisos que usa P5
 
 | Permiso | Roles | Reservado al líder | Uso en P5 |
@@ -217,6 +233,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | `envios.servicio` | `obtener_envio_para_liquidacion(db, envio_id)` | P10 (`liquidacion`) arma `servicio_prestado` al escuchar `ENVIO_CONFIRMADO` |
 | `envios.servicio` | `resumen_envios_periodo(db, desde, hasta)` | P9 y P11 consultan métricas de cumplimiento y tardanza de envíos |
 | `frontend/src/features/envios/` | `ConsultaEnvios`, `DetalleEnvioPage`, hooks de `api.js` | Reutilización en `/hoteleria/historiales/envios` y `Datos del periodo · Envíos` (P8) |
+| `peticiones.puertos` y `programacion.servicio` | `registrar_descriptor_envio` (función `describir_envio` de P5) | P4 y P3 muestran quién y cuándo en sus 409 `ya_enviado` sin importar `envios` (H-b, T5) |
 
 ---
 
@@ -232,7 +249,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 ## 8. Definición de terminado de P5
 
 - [ ] `POST /envios`, `GET /envios`, `GET /envios/{id}` y `POST /marcas-entrega` probados contra MySQL 8 (incluidos 400, 403, 409 `antes_del_corte`, `envio_vencido`, `ya_enviado`, `operacion_no_permitida`, `periodo_en_revision`, `periodo_aprobado`, `tarea_en_curso`).
-- [ ] Todos los casos límite CL-01 a CL-10, `test_s15_…`, `test_s30_…`, `test_s33_…` y concurrencia (`dos_peticiones_a_la_vez`) en verde.
+- [ ] Todos los casos límite CL-01 a CL-11, `test_s15_…`, `test_s30_…`, `test_s33_…` y concurrencia (`dos_peticiones_a_la_vez`) en verde.
+- [ ] H-b cerrado: los 409 `ya_enviado` de peticiones y dietas (CL-11) traen quién y hora, probados con `test_hb_…`.
 - [ ] Tarea programada `revisar_limites_envio` en `envios/tareas.py` probada y `TP-04` actualizado.
 - [ ] Pantallas `/contratista/despacho`, `/contratista/historial`, `/contratista/contingencia` y `/hoteleria/historiales/envios` implementadas en 1440 y 390 px con `renderizarConRouter`, Vitest + MSW + `axe` en verde.
 - [ ] `ruff`, `lint-imports`, `pytest`, `npm run lint`, `npm run format:check`, `npm test` y `npm run build` en verde; `docs/sprints/` actualizado.
