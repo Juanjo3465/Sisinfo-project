@@ -696,3 +696,46 @@ def contar_pacientes_en_censo(db: Session, ultimos: dict[int, datetime]) -> int:
         )
         or 0
     )
+
+
+# --- Lectura para envíos (P5, T2a): sin bloquear -----------------------------------------
+
+
+def dietas_de_seccion(
+    db: Session, fecha: date, franja_id: int, seccion_id: int
+) -> list[DietaProgramada]:
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(
+                DietaProgramada.fecha == fecha,
+                DietaProgramada.franja_id == franja_id,
+                DietaProgramada.seccion_id == seccion_id,
+            )
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def dietas_por_ids(db: Session, ids: list[int]) -> list[DietaProgramada]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(DietaProgramada)
+            .where(DietaProgramada.id.in_(sorted(set(ids))))
+            .order_by(DietaProgramada.id)
+        )
+    )
+
+
+def observaciones_por_ids(db: Session, ids: list[int]) -> list[ObservacionDieta]:
+    if not ids:
+        return []
+    return list(
+        db.scalars(
+            select(ObservacionDieta)
+            .where(ObservacionDieta.id.in_(sorted(set(ids))))
+            .order_by(ObservacionDieta.id)
+        )
+    )

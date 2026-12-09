@@ -329,3 +329,16 @@ def de_las_franjas(db: Session, claves: set[tuple[int, date, int]]) -> list[Peti
             .order_by(PeticionExtra.hora_entrega, PeticionExtra.id)
         )
     )
+
+
+def por_ids_para_envio(db: Session, peticion_ids: list[int]) -> list[PeticionExtra]:
+    """Lectura sin bloquear para P5 (envíos, T2a)."""
+    if not peticion_ids:
+        return []
+    return list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.id.in_(sorted(set(peticion_ids))))
+            .order_by(PeticionExtra.id)
+        )
+    )

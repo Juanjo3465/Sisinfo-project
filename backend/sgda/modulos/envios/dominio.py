@@ -7,12 +7,13 @@ acepta hasta el inicio de la siguiente franja normal.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, date, datetime, time, timedelta
 
 from sgda.core import tiempo
 from sgda.core.errores import Codigos, Conflicto, DatosInvalidos
+from sgda.core.tiempo import ZONA_LOCAL
 
 FRANJA_NORMAL = "normal"
 FRANJA_INTERMEDIA = "intermedia"
@@ -35,6 +36,7 @@ class FranjaEnvio:
     tipo: str
     inicio: datetime
     fin: datetime
+    corte: datetime | None = None
     siguiente_id: int | None = None
 
 
@@ -144,3 +146,40 @@ def validar_marca_entrega(marca: str, estado_actual: str, justificacion: str | N
             "Solo se marca no entregada lo que ya se envió.",
             Codigos.OPERACION_NO_PERMITIDA,
         )
+
+
+def _instante(fecha: date, hora: str) -> datetime:
+    h, m = (int(x) for x in hora.split(":"))
+    return datetime.combine(fecha, time(h, m), tzinfo=ZONA_LOCAL).astimezone(UTC)
+
+
+def franjas_desde_parametros(datos: Iterable[dict], fecha: date) -> list[FranjaEnvio]:
+    """Convierte `parametros.obtener_franjas_del_dia` (horas locales) en franjas UTC.
+
+    Descarta las franjas de médicos y las inactivas. Una franja que termina antes de
+    empezar cierra al día siguiente; una intermedia sin `siguiente` cierra el día a
+    las 24:00 (P2 la deja en 23:59)."""
+    franjas: list[FranjaEnvio] = []
+    for d in datos:
+        if d.get("aplica_a") == "medicos" or d.get("activa") is False:
+            continue
+        inicio = _instante(fecha, d["desde"])
+        siguiente = d.get("siguiente")
+        if d["tipo"] == FRANJA_INTERMEDIA and siguiente is None:
+            fin = _instante(fecha + timedelta(days=1), "00:00")
+        else:
+            fin = _instante(fecha, d["hasta"])
+            if fin <= inicio:
+                fin += timedelta(days=1)
+        franjas.append(
+            FranjaEnvio(
+                id=d["id"],
+                nombre=d["nombre"],
+                tipo=d["tipo"],
+                inicio=inicio,
+                fin=fin,
+                corte=_instante(fecha, d["corte"]) if d.get("corte") else None,
+                siguiente_id=siguiente["id"] if isinstance(siguiente, dict) else None,
+            )
+        )
+    return franjas
