@@ -9,7 +9,15 @@ import estilos from './Campana.module.css';
 export function Campana({ rolBase = 'nutricion', usuarioId = null }) {
   const [abierto, setAbierto] = useState(false);
   const habilitado = rolBase !== 'admin_ti';
-  const { elementos, cantidadNuevos, incompleto, marcarTodosVistos } = useAvisos({
+  const {
+    elementos,
+    cantidadNuevos,
+    incompleto,
+    hayMas,
+    cargandoMas,
+    cargarMas,
+    marcarTodosVistos,
+  } = useAvisos({
     habilitado,
     usuarioId,
   });
@@ -56,6 +64,16 @@ export function Campana({ rolBase = 'nutricion', usuarioId = null }) {
             ))}
           </div>
         )}
+        {hayMas ? (
+          <button
+            type="button"
+            onClick={cargarMas}
+            disabled={cargandoMas}
+            className={`${estilos.verMas} texto-etiqueta`}
+          >
+            {cargandoMas ? 'Cargando…' : 'Ver más'}
+          </button>
+        ) : null}
       </PanelDeslizante>
     </>
   );

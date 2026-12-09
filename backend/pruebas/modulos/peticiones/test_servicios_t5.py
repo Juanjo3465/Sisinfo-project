@@ -304,6 +304,50 @@ def test_f3_cursor_corta_entre_dos_hitos_de_una_misma_peticion(con_inicio):
     assert p2["siguiente"] is None
 
 
+def test_f5_paginacion_no_pierde_avisos_con_peticion_de_dos_hitos(con_inicio):
+    # F-5: el límite del feed corta por AVISO (hito), no por petición. Con más peticiones que
+    # `limite` y una de ellas con dos hitos (nueva + modificada) a lados opuestos del corte,
+    # recorrer todas las páginas debe recuperar TODOS los avisos, sin pérdida ni duplicados.
+    # `a` se registra primero y se modifica al final (dentro de la ventana de edición) → sus
+    # dos avisos quedan en extremos opuestos del orden; b/c/d solo aportan «nueva». Son 4
+    # peticiones y 5 avisos.
+    e = con_inicio
+    e.reloj.ahora = bog(8)
+    a = crear(e, item="GEL")
+    e.reloj.ahora = bog(8, 10)
+    b = crear(e, item="YOG")
+    e.reloj.ahora = bog(8, 20)
+    c = crear(e, item="CALDO")
+    e.reloj.ahora = bog(8, 30)
+    d = crear(e, item="ARO")
+    e.reloj.ahora = bog(8, 40)
+    patch(e, "dsuarez", a["id"], {"version": 1, "cantidad": 2})
+
+    esperados = {
+        f"peticion_modificada-{a['id']}",
+        f"peticion_nueva-{a['id']}",
+        f"peticion_nueva-{b['id']}",
+        f"peticion_nueva-{c['id']}",
+        f"peticion_nueva-{d['id']}",
+    }
+
+    cliente, _ = e.cliente("jrios.ext")
+    recogidos: list[str] = []
+    antes = None
+    for _ in range(10):  # tope de seguridad contra bucles
+        params = {"desde": iso(bog(7)), "limite": 2}
+        if antes is not None:
+            params["antes"] = antes
+        pagina = cliente.get("/notificaciones", params=params).json()
+        recogidos.extend(x["id"] for x in pagina["elementos"])
+        antes = pagina["siguiente"]
+        if antes is None:
+            break
+
+    assert len(recogidos) == len(esperados)  # sin duplicados
+    assert set(recogidos) == esperados  # sin pérdidas (ambos hitos de `a` presentes)
+
+
 # --- Concurrencia (dos peticiones a la vez) ---------------------------------------------------
 
 

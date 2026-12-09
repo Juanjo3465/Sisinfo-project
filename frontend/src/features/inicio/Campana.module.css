@@ -36,6 +36,31 @@
   flex-direction: column;
 }
 
+.verMas {
+  margin: var(--espacio-8) auto 0;
+  display: block;
+  background: none;
+  border: var(--borde-1) solid var(--navegacion-foco, currentColor);
+  color: inherit;
+  cursor: pointer;
+  padding: var(--espacio-4) var(--espacio-16);
+  border-radius: var(--radio-capsula);
+}
+
+.verMas:hover:not(:disabled) {
+  background-color: var(--navegacion-hover);
+}
+
+.verMas:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.verMas:focus-visible {
+  outline: var(--borde-2) solid var(--navegacion-foco);
+  outline-offset: var(--borde-2);
+}
+
 .incompleto {
   margin: 0 0 var(--espacio-8);
   padding: var(--espacio-8);
