@@ -2,7 +2,7 @@
 
 Estados: **Implementado** (en código y pruebas) · **Aprobado** (decidido) · **Pendiente**.
 
-Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (90 pruebas) y de la última corrida de `features/envios` en el frontend (19 pruebas en 3 archivos).
+Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (97 pruebas) y de la última corrida de `features/envios` en el frontend (20 pruebas).
 
 ## Decisiones
 
@@ -34,23 +34,24 @@ Los conteos son de `pytest --collect-only` en `backend/pruebas/modulos/envios` (
 | T5 | H-b: 409 `ya_enviado` con quién y hora | `a9d31e9` | Implementado |
 | Revisión 1 | F-1, F-2, M-1, H-1 | `ced8e3a` | Implementado |
 | Revisión 2 | F-P5-1, F-P5-2, H-P5-1, H-P5-2, H-P5-4, M-P5-2, M-P5-3 | `b4a622b`, `9ded55a` | Implementado |
+| Revisión 4 | H-P5-6, H-P5-7, H-P5-8, G-P5-4 a G-P5-6, V-P5-3, M-P5-4 | `e658bcc`, `594a461`, `4449efe` | Implementado |
 
 ## Pruebas (conteo de `pytest --collect-only`)
 
 | Archivo | Pruebas | Qué cubre |
 |---|---|---|
 | `test_dominio.py` | 27 | **Solo reglas puras** (T1): S-15, CL-02, CL-03, CL-05, configuración incompleta. Sin base de datos. |
-| `test_confirmar_t2a.py` | 18 | `POST /envios` contra MySQL: CL-01 a CL-09, D1, F-1, CL-04 (concurrencia) |
-| `test_marcas_t2b.py` | 12 | `POST /marcas-entrega`: CL-04, CL-05, CL-08, CL-09 |
+| `test_confirmar_t2a.py` | 22 | `POST /envios` contra MySQL: CL-01 a CL-09 (incl. periodo aprobado y en cierre), D1, F-1, CL-04 (concurrencia), S-30, S-33 |
+| `test_marcas_t2b.py` | 14 | `POST /marcas-entrega`: CL-04, CL-05, CL-08, CL-09 (incl. periodo aprobado y en cierre) |
 | `test_consultas_t3a.py` | 7 | `GET /envios` y `GET /envios/{id}`: filtros, rango, detalle, permisos |
 | `test_contingencia_t3a.py` | 7 | Contrato con P8 y periodo de la contingencia (F-P5-1) |
-| `test_tarea_y_registros_t3b.py` | 9 | Tarea de límites (F-P5-2: publicación única), enriquecedor, liquidación, resumen, Inicio |
+| `test_tarea_y_registros_t3b.py` | 10 | Tarea de límites (F-P5-2: publicación única; H-P5-8: no lee el reloj), enriquecedor, liquidación, resumen, Inicio |
 | `test_semillas_envios_t3c.py` | 2 | Semilla: envío a tiempo, tardío y marca; idempotencia |
 | `test_h_b_t5.py` | 5 | H-b: cancelar, modificar, cancelar por novedad, y dieta enviada (`edicion_vencida`) |
 | `test_explain_t3.py` | 2 | `EXPLAIN` de la lista con 3.000 filas y `FORCE INDEX` (`fecha_servicio`, `seccion_fecha`) |
 | `test_esquema_envios.py` | 1 | Esquema de `envio` (de B1, ya existía) |
 
-Frontend (`features/envios`, Vitest + MSW, 19 pruebas): historial, detalle, Por despachar (incluida la vista única por versión), contingencia, accesibilidad a 1440 y 390 px, marcas.
+Frontend (`features/envios`, Vitest + MSW, 20 pruebas; incluye el cambio de versión en Por despachar): historial, detalle, Por despachar (incluida la vista única por versión), contingencia, accesibilidad a 1440 y 390 px, marcas.
 
 ## Desviaciones respecto de la guía
 
@@ -67,6 +68,8 @@ Frontend (`features/envios`, Vitest + MSW, 19 pruebas): historial, detalle, Por 
 
 ## Pendiente
 
+- **V-P5-2 (no verificado):** la suite con S3 no corrió. El MinIO local no arranca (`file access denied` en el volumen de datos de la imagen disponible) y el registro oficial rechazó la descarga. Sin S3, las pruebas de `archivos` y `cargas` se saltan (TP-07).
+
 - H-2: dueño de las lecturas añadidas a P3 y P4 (decidido aparte).
 - M-P5-1: confirmar con el dueño de B2 (`CargaConResultado`, prop `subtipos`) y de P1 (`envios.consultar`).
 - H-P5-5: aprobación del contrato de `ENTREGA_MARCADA` por P9.
@@ -74,3 +77,4 @@ Frontend (`features/envios`, Vitest + MSW, 19 pruebas): historial, detalle, Por 
 - Merge de `paquete/p5` a `main`: lo decide quien supervisa.
 - Integración de P8 (rama remota `paquete/p8`).
 - Verificación de anchura real (1440 y 390 px) con navegador.
+- Observación de `EXPLAIN`: el plan sin sección deja un `filesort` por el orden `fecha DESC, id DESC` (ver Observaciones).

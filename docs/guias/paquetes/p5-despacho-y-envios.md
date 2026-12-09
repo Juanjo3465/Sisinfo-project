@@ -111,7 +111,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | CL-08 | **Nada vía oral (`sin_servicio = True`, S-33) y múltiples registros del mismo paciente (S-30)** | En `modo = "seccion"`, NVO se omite silenciosamente (sus `observacion_dieta` SÍ entran); en `modo = "individual"`, intentar enviar o marcar una dieta NVO responde `400 datos_invalidos`. Si un paciente tiene 2 registros (`registro = 1, 2`), ambos se confirman y cuentan como 2 elementos | [SUP S-30, S-33] |
 | CL-09 | **Periodo `cerrando`, `en_revision` o `aprobado`** | `POST /envios` y `POST /marcas-entrega` responden `409 Codigos.PERIODO_APROBADO`, `409 Codigos.PERIODO_EN_REVISION` o `409 Codigos.TAREA_EN_CURSO` (si `cerrando`). En revisión, los envíos atrasados solo entran por contingencia `PC-02` o ajuste | [API 1.10], [API 12.1] |
 | CL-10 | **Idempotencia de la tarea programada `revisar_limites_envio`** | Si la tarea corre dos veces sobre la misma franja vencida, no debe disparar tormenta de eventos repetidos (aunque `cierre` deduplica por `(periodo_id, clave)`, limitar la ventana de revisión a las franjas vencidas desde la última ejecución o marcar/filtrar en ventana acotada) | [LT 8], [API 9] |
-| CL-11 | **409 `ya_enviado` fuera de la confirmación (H-b):** modificar, cancelar o cancelar por novedad una petición enviada, o cancelar una dieta enviada o marcada | Mismo código `ya_enviado` (sin cambio de estado), con `mensaje_conflicto` que dice quién lo confirmó o marcó y a qué hora (Bogotá). P3 y P4 no importan `envios`: el texto lo arma el descriptor que P5 registra (T5) | [API, «Cambios de estado»], [API 9], [LT 5.3] |
+| CL-11 | **409 `ya_enviado` fuera de la confirmación (H-b):** modificar, cancelar o cancelar por novedad una petición enviada, o cancelar una dieta enviada o marcada | Mismo código `ya_enviado` (sin cambio de estado), con `mensaje_conflicto` que dice quién lo confirmó o marcó y a qué hora (Bogotá). P3 y P4 no importan `envios`: el texto lo arma el descriptor que P5 registra (T5) | [API, «Cambios de estado»], [API 9], [LT 5.3] **Dietas (H-P5-7):** no es alcanzable: `cancelar_dieta` comprueba el corte antes que el estado, y una dieta enviada está siempre en versión definitiva, así que responde `edicion_vencida`. Se fija en `test_hb_dieta_enviada_…` (`test_h_b_t5.py`). |
 
 ---
 
@@ -210,6 +210,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
   5. La tarea mira la ventana de 2 h tras el límite de cada franja (SUP S-45). Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
 
 - **Orden real (G-2):** `GET /envios` y `GET /envios/{id}` se implementaron en T3a (`0315236`), después de T2. La guía los ubica en T3 y no se adelantaron a T2.
+
+- **Vista de cocina (M-P5-4):** se pide **una vez por versión**. Si la lista cambia a otra versión en la misma pantalla, se pide la vista de la nueva; si la misma versión llega otra vez, no. La marca vive en la caché de consultas (sin `sessionStorage`) y lo cubren `vista una sola vez`, `remontar la página` y `cambio de versión` en `por-despachar-t4b.test.jsx`.
 
 ---
 

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import axe from 'axe-core';
@@ -23,10 +23,10 @@ const USUARIO = {
   permisos: ['envios.confirmar', 'entregas.marcar', 'dietas.consultar', 'envios.consultar'],
 };
 
-function programa({ definitiva = true, vista = null } = {}) {
+function programa({ definitiva = true, vista = null, id = 77 } = {}) {
   return {
     version: {
-      id: 77,
+      id,
       numero: 4,
       estado: definitiva ? 'definitiva' : 'vigente',
       vista_por_cocina_en: vista,
@@ -73,11 +73,13 @@ function programa({ definitiva = true, vista = null } = {}) {
 }
 
 let vistas;
+let vistasIds;
 let envios;
 let marcas;
 
 beforeEach(() => {
   vistas = 0;
+  vistasIds = [];
   envios = [];
   marcas = [];
 });
@@ -92,8 +94,9 @@ function servir(datos = programa()) {
       HttpResponse.json({ elementos: [{ id: 3, nombre: 'Almuerzo', corte: '11:00' }] })
     ),
     http.get('/api/v1/programacion', () => HttpResponse.json(datos)),
-    http.post('/api/v1/versiones-programacion/:id/vista', () => {
+    http.post('/api/v1/versiones-programacion/:id/vista', ({ params }) => {
       vistas += 1;
+      vistasIds.push(Number(params.id));
       return HttpResponse.json({ id: 77, vista_por_cocina_en: '2026-12-09T12:01:00Z' });
     }),
     http.post('/api/v1/envios', async ({ request }) => {
@@ -143,6 +146,23 @@ describe('Por despachar (P5 T4b)', () => {
 
     await screen.findByRole('table');
     await waitFor(() => expect(vistas).toBe(1));
+  });
+
+  it('pide la vista de cocina también cuando cambia la versión en la misma pantalla (M-P5-4)', async () => {
+    let versionActual = 77;
+    servir();
+    servidor.use(
+      http.get('/api/v1/programacion', () => HttpResponse.json(programa({ id: versionActual })))
+    );
+    const { qc } = renderizar();
+    await waitFor(() => expect(vistasIds).toEqual([77]));
+
+    versionActual = 78;
+    await act(async () => {
+      await qc.invalidateQueries({ queryKey: ['envios', 'por-despachar'] });
+    });
+
+    await waitFor(() => expect(vistasIds).toEqual([77, 78]));
   });
 
   it('no vuelve a marcar la vista al remontar la página (M-P5-2)', async () => {
