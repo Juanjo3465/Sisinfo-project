@@ -279,9 +279,7 @@ describe('P6 T6 · Cargar Excel de convenios, Calendario de festivos e Historial
     const btnConfirmar = await screen.findByRole('button', { name: /sí, aplicar/i });
     await usuario.click(btnConfirmar);
 
-    expect(
-      await screen.findByRole('heading', { name: 'Convenios del mes' })
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Convenios del mes' })).toBeInTheDocument();
     expect(consultasConvenios).toBeGreaterThan(0);
     expect(consultasServicios).toBeGreaterThan(0);
   }, 15000);

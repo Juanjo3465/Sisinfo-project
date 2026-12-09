@@ -539,7 +539,8 @@ describe('Filtros y estados compartidos de T8', () => {
     await waitFor(() =>
       expect(
         pedidas.some(
-          (u) => u.searchParams.get('servicio_id') === '10' && u.searchParams.get('seccion_id') === '4'
+          (u) =>
+            u.searchParams.get('servicio_id') === '10' && u.searchParams.get('seccion_id') === '4'
         )
       ).toBe(true)
     );

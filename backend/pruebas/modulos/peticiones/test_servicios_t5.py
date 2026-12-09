@@ -99,11 +99,10 @@ def test_marcar_no_elaborada_desde_registrada(entorno):
         "Sin insumos",
         actor.id,
     )
-    # F-2: la marca deja una (y solo una) fila `marcar_entrega` con el actor, además
-    # del `crear` del registro (que no se duplica aquí).
-    filas = bitacora(entorno, a["id"], "marcar_entrega")
-    assert len(filas) == 1
-    assert filas[0].despues["estado"] == "no_elaborada"
+    # H-5: marcar entregas lo audita P5 (dueño del flujo de envío), no P4; aquí NO debe
+    # quedar una fila `marcar_entrega` en la bitácora (el quién/cuándo vive en la fila y en
+    # el seguimiento). Así no se duplica el rastro al integrar con P5 (igual que marcar_enviadas).
+    assert bitacora(entorno, a["id"], "marcar_entrega") == []
 
 
 def test_marcar_no_entregada_solo_desde_enviada(entorno):

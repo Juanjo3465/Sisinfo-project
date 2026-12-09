@@ -16,7 +16,7 @@ from sgda.modulos.peticiones import servicio as peticiones
 from sgda.modulos.peticiones.modelos import PeticionExtra
 from sgda.modulos.programacion import servicio as programacion
 
-from .ayudas import bitacora, crear, cuerpo, eventos, leer
+from .ayudas import bitacora, crear, cuerpo, eventos, forzar, leer
 from .conftest import DIA, bog, iso
 
 
@@ -105,6 +105,31 @@ def test_m1_nombres_para_consumos_dos_consultas_sin_importar_fechas(entorno):
             event.remove(motor, "before_cursor_execute", _contar)
 
     assert conteo["n"] == 2  # una por ítems, una por franjas; independiente de las 10 fechas
+
+
+def test_h8_peticiones_del_periodo_sin_usuario_ni_paciente(entorno):
+    # H-8: P8/P9/P10 leen TODAS las peticiones de un periodo (rango de fechas) sin paciente
+    # ni usuario de sesión. `peticiones_del_periodo` cubre ese hueco.
+    a = crear(entorno, item="GEL")  # paciente por defecto
+    b = crear(entorno, item="YOG", paciente_id=entorno.paciente_sin_prioridad_id)  # otro paciente
+    with entorno.fabrica() as db:
+        todas = peticiones.peticiones_del_periodo(db, DIA, DIA)
+        enviadas = peticiones.peticiones_del_periodo(db, DIA, DIA, estados={"enviada"})
+        otro_dia = peticiones.peticiones_del_periodo(db, date(2026, 12, 10), date(2026, 12, 10))
+    assert {p["id"] for p in todas} == {a["id"], b["id"]}  # ambos pacientes, sin sesión
+    # sin datos personales (no lleva paciente ni historia clínica)
+    assert all("historia_clinica" not in p and "paciente" not in p for p in todas)
+    assert enviadas == []  # ninguna enviada todavía
+    assert otro_dia == []  # fuera del rango
+
+    forzar(entorno, a["id"], estado="enviada")
+    with entorno.fabrica() as db:
+        enviadas = peticiones.peticiones_del_periodo(db, DIA, DIA, estados={"enviada"})
+    assert [p["id"] for p in enviadas] == [a["id"]]  # filtro por estado
+
+    with entorno.fabrica() as db:  # rango invertido → DatosInvalidos
+        with pytest.raises(DatosInvalidos):
+            peticiones.peticiones_del_periodo(db, DIA, date(2026, 12, 1))
 
 
 # --- crear_peticion_contingencia (P8) ------------------------------------------------------

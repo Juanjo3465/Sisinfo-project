@@ -186,7 +186,9 @@ describe('P6 T5 · Convenios del mes, Médicos y convenios y Detalle/Edición', 
     await usuario.type(screen.getByLabelText('Nombres y apellidos'), 'Elena Sofía Paredes');
     await usuario.type(screen.getByLabelText('Motivo del cambio'), 'Intento en periodo cerrado');
     await usuario.click(screen.getByRole('button', { name: 'Guardar convenio' }));
-    expect(await screen.findByText('El periodo de junio 2026 ya está aprobado.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('El periodo de junio 2026 ya está aprobado.')
+    ).toBeInTheDocument();
 
     // Reintentar reutiliza la misma claveIdempotencia
     await usuario.click(screen.getByRole('button', { name: 'Guardar convenio' }));

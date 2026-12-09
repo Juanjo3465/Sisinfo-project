@@ -474,25 +474,18 @@ def marcar_entrega(
     ahora: datetime | None = None,
 ) -> None:
     """P5: `no_elaborada` (desde registrada) o `no_entregada` (desde enviada), con
-    justificación [API 9]. Deja la fila en la bitácora con quién marcó (F-2)."""
+    justificación [API 9]. El quién/cuándo queda en la fila (`marcada_por`/`marcada_en`) y
+    en el `seguimiento` del detalle. **No audita en P4 (H-5):** marcar entregas es parte del
+    flujo de envío de P5, que registra la bitácora con su actor; auditar también aquí
+    duplicaría el mismo rastro (igual criterio que `marcar_enviadas`)."""
     ahora = ahora or ahora_utc()
     peticion = _bloquear_fila(db, peticion_id)
-    estado_anterior = peticion.estado
     dominio.validar_marca_entrega(peticion.estado, estado, justificacion)
     peticion.estado = estado
     peticion.marcada_por = usuario.id
     peticion.marcada_en = _sin_zona(ahora)
     peticion.justificacion_marca = justificacion.strip()
     db.flush()
-    auditoria.registrar(
-        db,
-        usuario,
-        "marcar_entrega",
-        tabla=TABLA,
-        registro_id=peticion.id,
-        antes={"estado": estado_anterior},
-        despues={"estado": estado, "justificacion_marca": peticion.justificacion_marca},
-    )
 
 
 def cancelar_por_novedad(
@@ -550,6 +543,20 @@ def consumos_de_paciente(
     hasta = hasta or fecha_local(ahora_utc())
     desde = desde or hasta - timedelta(days=TOPE_DIAS - 1)
     peticiones = repositorio.del_paciente(db, paciente_id, desde, hasta, franja_id)
+    productos, franjas = _nombres_para_consumos(db, peticiones)
+    return [_como_consumo(p, productos, franjas) for p in peticiones]
+
+
+def peticiones_del_periodo(
+    db: Session, desde: date, hasta: date, *, estados: set[str] | None = None
+) -> list[dict]:
+    """Lectura **por periodo** (rango de fechas) de todas las peticiones, sin paciente ni
+    usuario de sesión (H-8): P8/P9/P10 leen un periodo completo dentro de su propia
+    transacción/caso de uso. `estados` acota (p. ej. `{'enviada'}` para liquidación). Devuelve
+    la forma de consumo sin datos personales; `desde` no puede ser posterior a `hasta`."""
+    if desde > hasta:
+        raise DatosInvalidos({"rango": "`desde` no puede ser posterior a `hasta`."})
+    peticiones = repositorio.del_rango(db, desde, hasta, estados=estados)
     productos, franjas = _nombres_para_consumos(db, peticiones)
     return [_como_consumo(p, productos, franjas) for p in peticiones]
 

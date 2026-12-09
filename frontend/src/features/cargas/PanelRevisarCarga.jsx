@@ -114,12 +114,7 @@ export function PanelRevisarCarga({
         esError: true,
       });
     }
-  }, [
-    trabajoAplicar.data?.estado,
-    trabajoAplicar.data?.ultimo_error,
-    trabajoAplicarId,
-    notificar,
-  ]);
+  }, [trabajoAplicar.data?.estado, trabajoAplicar.data?.ultimo_error, trabajoAplicarId, notificar]);
 
   const estado = useEstadoDeConsulta(carga, {
     tituloNoEncontrado: 'Carga no encontrada',
