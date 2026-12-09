@@ -79,7 +79,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | **Usa (usuarios y cargas)** | **P1** (`acceso` n1) y **B2** (`cargas` n2) | `acceso.servicio.obtener_usuario_resumen`, `obtener_usuarios_resumen`; frontend `FormularioCarga` / `PanelRevisarCarga` de B2 para PC-02 | **Implementado en `main`** |
 | **Usa (franjas y periodo)** | **P2** (`parametros` n2) | `exigir_periodo_abierto`, `obtener_franjas_del_dia` (del día y del día siguiente para S-15) | **Implementado en `main`** |
 | **Usa + enriquece** | **P3** (`programacion` n3) | `obtener_version_definitiva`, `marcar_enviadas`, `marcar_entrega`; registra `registrar_enriquecedor_envios` en `envios/manejadores.py` | **Implementado en `main`** |
-| **Usa (peticiones)** | **P4** (`peticiones` n4) | `peticiones_pendientes_de_envio`, `marcar_enviadas`, `marcar_entrega` (guía P4 §6) encapsuladas en `envios/puertos.py` mientras P4 entra a `main` | En curso (puerto defensivo + dobles) |
+| **Usa (peticiones)** | **P4** (`peticiones` n4) | `peticiones_pendientes_de_envio`, `marcar_enviadas`, `marcar_entrega` (guía P4 §6) encapsuladas en `envios/puertos.py` mientras P4 entra a `main` | **Implementado en `main`** (`9d4e568`); P5 importa su `servicio` público, sin puerto |
 | **Expone a** | **P8/P9** (`cierre` n6), **P10** (`liquidacion` n7), **P11** (`reportes` n7) | `crear_envio_contingencia`, `obtener_envio_para_liquidacion`, `resumen_envios_periodo` + eventos `ENVIO_CONFIRMADO`, `ENTREGA_MARCADA`, `LIMITE_ENVIO_PASADO` | Futuro |
 
 ---
@@ -123,6 +123,15 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | D2 | El lector de contingencia `PC-02` (envíos) pertenece a P8 según [PLAN fila P8], pero la pantalla `/contratista/contingencia` es de P5 [PROTO `p5/contingencia-envios.md`] | P5 implementa `envios.servicio.crear_envio_contingencia` y la pantalla `/contratista/contingencia` montando `FormularioCarga`/`PanelRevisarCarga` de B2 con `tipo=contingencia`, `subtipo=pc02`; el lector `cierre/lector.py` queda en P8 (sin duplicar código entre P5 y P8) | T0 |
 | D3 | En `Por despachar` (`/contratista/despacho`), ¿cuándo se dispara `POST /versiones-programacion/{id}/vista` (P3) y `POST /peticiones-extra/{id}/vista` (P4)? | Al cargar la versión vigente/definitiva en `Por despachar` si `vista_por_cocina_en === null`, disparo automático único protegido con `useRef` (igual que en P4 T8); para peticiones, al abrir `/contratista/peticiones/:id` | T4 |
 
+### Decisiones tomadas (9 dic 2026)
+
+- **D1 · Aprobado (a):** un envío individual con elementos de dos pisos responde `400 datos_invalidos`.
+- **D2 · Aprobado (a):** P8 tiene el lector PC-02 (`cierre/lector.py`); P5 pone `crear_envio_contingencia` y la pantalla del contratista.
+- **D3 · Aprobado (a):** `vista_por_cocina_en` se dispara una vez al cargar «Por despachar», con `useRef`.
+- **N1 · Aprobado (a):** H-b se cierra con un hook: P4 y P3 registran un descriptor de envío que implementa P5 (T5).
+- **N2 · Aprobado:** P4 ya está en `main` (`9d4e568`). P5 importa su `servicio` público; no hace falta el puerto con dobles.
+- **N3 · Aprobado (a):** P5 entra a `main` antes que P8. Las funciones de la sección 6 activan las pestañas de P8 sin cambios en P8.
+
 ---
 
 ## 4. Tareas en orden
@@ -138,17 +147,19 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 ---
 
-### T1 · Dominio de despacho (`envios/dominio.py`) y puerto defensivo para P4 (`envios/puertos.py`)
+### T1 · Dominio de despacho (`envios/dominio.py`)
 
-**Hacer** [API 9], [MD 2.6], [SUP S-15, S-33]:
-- Crear `backend/sgda/modulos/envios/dominio.py` (sin SQLAlchemy ni FastAPI):
-  - `calcular_limite_envio(franja, franjas_dia, franjas_dia_siguiente)` cubriendo CL-03 y S-15 (normal del día, última normal del día → desayuno siguiente, intermedia → normal siguiente).
-  - `evaluar_oportunidad_envio(ahora_utc, fin_franja_utc, limite_utc)` → devuelve `tardio: bool` o lanza `Conflicto(..., codigo=Codigos.ENVIO_VENCIDO)` con hora local Bogotá.
-  - `validar_marca_entrega(marca, estado_actual)` cubriendo CL-05.
-- Crear `backend/sgda/modulos/envios/puertos.py`: protocolo `PuertoPeticiones` con las 3 firmas exactas de guía P4 §6 (`peticiones_pendientes_de_envio`, `marcar_enviadas`, `marcar_entrega`), importando `sgda.modulos.peticiones.servicio` cuando exista y permitiendo inyección de dobles en pruebas.
+**Hacer** [API 9], [MD 2.6], [SUP S-15]:
+- Crear `backend/sgda/modulos/envios/dominio.py` (sin SQLAlchemy ni FastAPI), con tipo `FranjaEnvio` propio (P5 no importa `peticiones.dominio`):
+  - `limite_envio(franja, normales_del_dia, primera_normal_del_dia_siguiente) -> FranjaEnvio` cubriendo CL-03 y S-15 (normal no última → normal siguiente; última normal del día → desayuno del día siguiente; intermedia → su `siguiente_id`, o el desayuno si no tiene).
+  - `evaluar_oportunidad_envio(ahora, franja, limite) -> bool` devuelve `tardio`, o lanza `Conflicto(codigo=ENVIO_VENCIDO)` con la hora límite en Bogotá.
+  - `exigir_version_definitiva(version, nombre_franja, corte)` cubriendo CL-02 (solo cuando el envío trae dietas u observaciones).
+  - `validar_marca_entrega(marca, estado_actual, justificacion)` cubriendo CL-05.
+- No se crea `envios/puertos.py`: P4 ya está en `main` (`9d4e568`) y P5 importa su `servicio` público (`peticiones_pendientes_de_envio`, `marcar_enviadas`, `marcar_entrega`) en T2.
 
 **Aceptación**
-- Pruebas unitarias puras (`test_dominio.py`) cubriendo `test_s15_…`, `test_s33_…`, frontera de medianoche Bogotá y todos los casos de CL-02, CL-03 y CL-05.
+- Pruebas puras (`pruebas/modulos/envios/test_dominio.py`, 27 casos) cubriendo `test_s15_…`, la frontera de medianoche en Bogotá y los casos CL-02, CL-03 y CL-05. Los casos de S-33 (Nada vía oral) van en T2, porque dependen de datos de la base.
+- Estado: **Implementado** en `paquete/p5` (pendiente de commit).
 
 ---
 
