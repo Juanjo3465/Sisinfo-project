@@ -3,13 +3,13 @@ a la vez [guía P4 T5]."""
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
 from sqlalchemy import func, select
 
 from pruebas.concurrencia.ayudas import dos_peticiones_a_la_vez
-from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado
+from sgda.core.errores import Codigos, Conflicto, DatosInvalidos, NoEncontrado, RangoInvalido
 from sgda.core.seguridad import UsuarioActual, hash_contrasena
 from sgda.modulos.peticiones import resumen
 from sgda.modulos.peticiones import servicio as peticiones
@@ -127,9 +127,43 @@ def test_h8_peticiones_del_periodo_sin_usuario_ni_paciente(entorno):
         enviadas = peticiones.peticiones_del_periodo(db, DIA, DIA, estados={"enviada"})
     assert [p["id"] for p in enviadas] == [a["id"]]  # filtro por estado
 
-    with entorno.fabrica() as db:  # rango invertido → DatosInvalidos
-        with pytest.raises(DatosInvalidos):
+    with entorno.fabrica() as db:  # rango invertido → RangoInvalido
+        with pytest.raises(RangoInvalido):
             peticiones.peticiones_del_periodo(db, DIA, date(2026, 12, 1))
+    with entorno.fabrica() as db:  # rango que supera el tope (367 días) → RangoInvalido
+        with pytest.raises(RangoInvalido):
+            peticiones.peticiones_del_periodo(db, DIA, DIA + timedelta(days=367))
+
+
+def test_h8_del_rango_usa_indice_de_fecha_con_explain(entorno):
+    # H-8/rendimiento (LT 9.4): el filtro por rango de fechas debe apoyarse en un índice cuyo
+    # líder sea `fecha` (si no, sería un escaneo completo). `fecha_franja_estado` lo cumple.
+    # Primero, que el índice exista con `fecha` como líder; luego, que MySQL lo pueda usar como
+    # acceso por rango sobre el predicado (EXPLAIN con FORCE INDEX es determinista aun con pocas
+    # filas: demuestra que el predicado es indexable, no que el optimizador lo elija con una
+    # tabla casi vacía).
+    from sqlalchemy import text
+
+    from sgda.modulos.peticiones.modelos import PeticionExtra
+
+    lideres = {next(iter(ix.columns.keys())) for ix in PeticionExtra.__table__.indexes}
+    assert "fecha" in lideres  # existe un índice que empieza por `fecha` (fecha_franja_estado)
+
+    crear(entorno)  # al menos una fila
+    with entorno.fabrica() as db:
+        plan = (
+            db.execute(
+                text(
+                    "EXPLAIN SELECT id FROM peticion_extra FORCE INDEX (fecha_franja_estado) "
+                    "WHERE fecha BETWEEN :d1 AND :d2"
+                ),
+                {"d1": DIA, "d2": DIA + timedelta(days=30)},
+            )
+            .mappings()
+            .first()
+        )
+    assert plan["key"] == "fecha_franja_estado"  # usa el índice que lidera por `fecha`
+    assert plan["type"] != "ALL"  # acceso indexado (range/ref), no escaneo completo de la tabla
 
 
 # --- crear_peticion_contingencia (P8) ------------------------------------------------------
