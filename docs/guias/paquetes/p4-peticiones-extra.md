@@ -356,6 +356,15 @@ Cambiar cualquiera de estas firmas es un cambio de contrato: se avisa al equipo 
 
 ---
 
+**Lecturas y ganchos añadidos para P5 (T2–T5):**
+
+| Función | Para qué |
+|---|---|
+| `estado_para_envio(db, peticion_ids)` | Estado, envío y marca de cada petición, sin bloquear (P5, envío individual y marcas) |
+| `peticiones_de_envio(db, envio_id)` | Ids de las peticiones de un envío (detalle de P5) |
+| `hay_peticion_enviada(db, fecha, franja_id, paciente_id)` | Contingencia PC-02 con paciente |
+| `registrar_descriptor_envio(funcion)` | Gancho de H-b: P5 registra `describir_envio`, que arma el 409 `ya_enviado` con quién y a qué hora. Lo usan modificar, cancelar y cancelar por novedad |
+
 ## 7. Inconsistencias conocidas en los documentos y cómo resolverlas
 
 | # | Qué no cuadra | Resolución |
