@@ -209,6 +209,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
   4. Las semillas siembran solo un envío a tiempo; los tardíos y las marcas no se siembran.
   5. La tarea mira la ventana de 2 h tras el límite de cada franja. Esa ventana es un supuesto nuevo, sin confirmar con el cliente.
 
+- **Orden real (G-2):** `GET /envios` y `GET /envios/{id}` se implementaron en T3a (`0315236`), después de T2. La guía los ubica en T3 y no se adelantaron a T2.
+
 ---
 
 ### T4 · Frontend: Por despachar, Historial de envíos, Detalle y Contingencia PC-02
@@ -279,6 +281,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | `peticiones.puertos` y `programacion.servicio` | `registrar_descriptor_envio` (función `describir_envio` de P5) | P4 y P3 muestran quién y cuándo en sus 409 `ya_enviado` sin importar `envios` (H-b, T5) |
 
 ---
+
+**Payload de `entrega_marcada` (H-3).** Lo emite `POST /marcas-entrega` con `dieta_id`, `observacion_id` o `peticion_id` (según la clase), más `fecha`, `franja_id`, `seccion_id` y la bandera `no_elaborada` (`true` para no elaborada, `false` para no entregada). No usa texto en `clase` ni `marca`, porque el catálogo de eventos no admite cadenas libres. La guía de P9 solo dice que el evento crea la novedad y no fija el payload: queda pendiente confirmarlo con P9.
 
 ## 7. Inconsistencias conocidas en los documentos y cómo resolverlas
 
