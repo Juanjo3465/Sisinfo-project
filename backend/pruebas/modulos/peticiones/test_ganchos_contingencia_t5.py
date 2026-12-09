@@ -50,6 +50,7 @@ def test_consumos_de_paciente_con_filtros(entorno):
     assert solo_comida == [
         {
             "id": comida["id"],
+            "fecha": DIA.isoformat(),
             "producto": comida["producto"]["nombre"],
             "cantidad": 2,
             "franja": "Comida",

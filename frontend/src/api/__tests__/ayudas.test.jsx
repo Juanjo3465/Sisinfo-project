@@ -114,6 +114,28 @@ describe('Ayudas de API (T6)', () => {
     expect(datosConfirmados).toEqual({ id: 1, cantidad: 2, justificacion: 'La dieta ya se envió' });
   });
 
+  it('useAccionConConfirmacion fusiona también un objeto sin prototipo (Object.create(null))', async () => {
+    let datosConfirmados = null;
+    const ejecutar = vi.fn(async (datos, { confirmar }) => {
+      if (!confirmar) {
+        throw new ErrorApi(409, { error: { codigo: 'requiere_confirmacion', mensaje: '¿?' } });
+      }
+      datosConfirmados = datos;
+      return { ok: true };
+    });
+
+    const { result } = renderHook(() => useAccionConConfirmacion(ejecutar));
+    await act(async () => {
+      await result.current.lanzar({ id: 1 });
+    });
+    const extra = Object.create(null);
+    extra.justificacion = 'sin prototipo';
+    await act(async () => {
+      await result.current.confirmar(extra);
+    });
+    expect(datosConfirmados).toEqual({ id: 1, justificacion: 'sin prototipo' });
+  });
+
   it('useAccionConConfirmacion ignora un evento pasado a confirmar (no lo fusiona en el cuerpo)', async () => {
     let datosConfirmados = null;
     const ejecutar = vi.fn(async (datos, { confirmar }) => {

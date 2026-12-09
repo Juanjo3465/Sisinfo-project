@@ -120,20 +120,21 @@ function HistorialConsumo({ pacienteId, franjas, franjasLista }) {
               <Tabla
                 columnas={[
                   { clave: 'fecha', titulo: 'Fecha' },
-                  { clave: 'tipo', titulo: 'Tipo' },
-                  { clave: 'detalle', titulo: 'Detalle' },
+                  { clave: 'producto', titulo: 'Producto' },
+                  { clave: 'franja', titulo: 'Franja' },
                   { clave: 'estado', titulo: 'Estado' },
                 ]}
                 filas={consulta.data.peticiones.map((p, indice) => ({
                   id: p.id ?? indice,
                   fecha: p.fecha ? formatearFechaCorta(p.fecha) : '—',
-                  tipo: p.tipo ?? 'Petición',
-                  detalle: p.detalle ?? p.observacion ?? p.dieta ?? '—',
+                  producto:
+                    (p.producto ?? '—') + (p.cantidad && p.cantidad > 1 ? ` ×${p.cantidad}` : ''),
+                  franja: p.franja ?? '—',
                   estado: p.estado ?? '—',
                 }))}
                 mapearAMovil={(p) => ({
-                  titulo: `${p.fecha} · ${p.tipo}`,
-                  detalle: p.detalle,
+                  titulo: `${p.fecha} · ${p.producto}`,
+                  detalle: p.franja,
                   valor: p.estado,
                 })}
               />

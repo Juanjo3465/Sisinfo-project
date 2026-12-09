@@ -244,9 +244,11 @@ def _efectos_de_dieta(
 
 
 def _como_consumo(peticion: PeticionExtra, productos: dict[int, str], franjas: dict) -> dict:
-    """Forma de `peticiones` en las dietas y el historial de [API 7]: sin datos personales."""
+    """Forma de `peticiones` en las dietas y el historial de [API 7]: sin datos personales.
+    Lleva `fecha` para el historial por rango (en el detalle de dieta es la de su franja)."""
     return {
         "id": peticion.id,
+        "fecha": peticion.fecha.isoformat(),
         "producto": productos.get(peticion.menu_dieta_id),
         "cantidad": peticion.cantidad,
         "franja": franjas.get(peticion.franja_id),
