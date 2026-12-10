@@ -1,0 +1,52 @@
+/* Estilos de Cierre, novedades y ajustes (P9). Solo tokens del sistema de diseño. */
+
+.filtros {
+  margin-bottom: var(--espacio-16);
+}
+
+.formulario {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.rejilla {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--espacio-16);
+}
+
+@media (max-width: 640px) {
+  .rejilla {
+    grid-template-columns: 1fr;
+  }
+}
+
+.filaAcciones {
+  display: flex;
+  gap: var(--espacio-12);
+  flex-wrap: wrap;
+  margin-top: var(--espacio-16);
+}
+
+.listaSeguimientos {
+  margin: 0 0 var(--espacio-16);
+  padding-left: var(--espacio-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-8);
+}
+
+.listaConteo {
+  margin: var(--espacio-8) 0;
+  padding-left: var(--espacio-16);
+}
+
+.enlace {
+  background: none;
+  border: 0;
+  color: var(--texto-tinta-2);
+  cursor: pointer;
+  padding: 0;
+  text-decoration: underline;
+}

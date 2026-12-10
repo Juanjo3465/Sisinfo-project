@@ -143,6 +143,7 @@ def test_produccion_exige_credenciales_s3(monkeypatch):
 # Rutas POST de consulta pura sin efectos (no persisten nada) [guía P2 §2.11].
 _POST_SIN_EFECTOS = {
     "/api/v1/incrementos-precio/previsualizar",
+    "/api/v1/ajustes/previsualizar",
 }
 
 

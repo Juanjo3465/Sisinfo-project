@@ -77,12 +77,12 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | **Usa (frontend e inicio)** | **F1** (`frontend` + `inicio` n1) | `api()`, `useTrabajo`, `Selector`, `Pantalla`, `SalirSinGuardar`, `DialogoConfirmacion`, `useEstadoDeConsulta`, `src/formato.js`, `src/preferencias.js`, `renderizarConRouter`; backend `inicio.registrar_avisos` | **Implementado en `main`** |
 | **Usa (usuarios y cargas)** | **P1** (`acceso` n1) y **B2** (`cargas` n2) | `acceso.servicio.obtener_usuarios_resumen`; `cargas.servicio.hay_cargas_aplicando(db, periodo_id)` (bloquea cierre y aprobación si hay carga aplicando) | **Implementado en `main`** |
 | **Usa (periodos y costos)** | **P2** (`parametros` n2) | `cambiar_estado_periodo` (ya hace `FOR UPDATE` internamente), `periodo_de_fecha`, `obtener_costo_vigente`, `obtener_impuesto_vigente` (para `valor_en_juego` y `/ajustes/previsualizar`) | **Implementado en `main`** |
-| **Usa (cruce y ajustes)** | **P3** (`programacion`), **P4** (`peticiones`), **P5** (`envios`), **P7** (`consumos_medicos`) | Servicios públicos para consultar datos en `cruzar_periodo`/`revisar_periodo` y aplicar ajustes (`anadir`/`anular`/`modificar`). Mientras alguno no esté en `main`, encapsular tras puertos inyectables con pruebas unitarias/dobles | En curso / por integrar |
+| **Usa (cruce y ajustes)** | **P3** (`programacion`), **P4** (`peticiones`), **P5** (`envios`), **P7** (`consumos_medicos`) | Servicios públicos para cruce (`consumos_medicos.comidas_del_periodo_para_cruce`, `peticiones.supera_umbral_muchas_peticiones`) y ajustes (`programacion.aplicar_ajuste_programacion`, `peticiones.aplicar_ajuste_peticion`, `envios.aplicar_ajuste_envio`, `consumos_medicos.aplicar_ajuste_comida`) | **Implementado en `main` (integrado)** |
 | **Expone eventos y consulta a** | **P10** (`liquidacion` n7) y **P11** (`reportes` n7) | Eventos `PERIODO_CERRADO`, `NOVEDAD_RESUELTA`, `AJUSTE_REGISTRADO`, `PERIODO_APROBADO` + función pública `obtener_ajuste_para_liquidacion` / `obtener_resolucion_novedad` | Futuro |
 
 ---
 
-### 1.4 Contrato de `ENTREGA_MARCADA` (propuesto por P5, pendiente de aprobación de P9)
+### 1.4 Contrato de `ENTREGA_MARCADA` (aprobado por P9 sin cambios, 9 dic 2026)
 
 | Clave del evento | Tipo | Qué significa |
 |---|---|---|
@@ -92,7 +92,14 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | `seccion_id` | `int` | Sección del elemento |
 | `no_elaborada` | `bool` | `true` si la marca es «no elaborada»; `false` si es «no entregada» |
 
-P5 lo emite desde `POST /marcas-entrega`. P9 debe aprobar o corregir este contrato antes de crear las novedades `no_elaborada` y `no_entregada` (manejador de `ENTREGA_MARCADA`, §1.1).
+P5 lo emite desde `POST /marcas-entrega`. Contrato **aprobado sin cambios** e implementado en `cierre/operativas.py` (`no_elaborada` y `no_entregada`).
+
+### 1.5 Reglas cerradas de integración (dic 2026)
+
+- **Ajustes sobre registros en módulos dueños (`cierre/ajustes.py`):** P3 `programacion.aplicar_ajuste_programacion` (`dieta_programada`, `observacion_dieta`), P4 `peticiones.aplicar_ajuste_peticion` (`peticion_extra`), P5 `envios.aplicar_ajuste_envio` (`envio`, sin `DELETE`: libera elementos y deja `elementos = 0`) y P7 `consumos_medicos.aplicar_ajuste_comida` (`comida_medico`). `ajuste_detalle.tabla` guarda siempre el nombre de tabla del modelo.
+- **Novedades por tipo de carga tardía (`cierre/revision.py`):** biométrico, `PC-03` y Excel de convenios revisan novedades de médicos (`comida_sin_convenio`, `comida_sobre_limite`, `diferencia_biometrico`); `PC-02` revisa `envio_sin_confirmar` (CL-10/CL-09); `PC-01` y listas de programación no cierran novedades de cierre por sí solas.
+- **`valor_en_juego` en novedades operativas (`cierre/operativas.py`):** costo vigente del menú en la fecha de servicio (`parametros.obtener_costo_vigente`, con franja para dietas y sin franja para observaciones/adicionales) multiplicado por `cantidad`.
+- **Rutas frontend:** todas las rutas de P9 se registran mediante la convención `RUTAS_POR_ROL` (`frontend/src/rutas/rutasPorRol.js`) + `VISTAS_POR_RUTA` (`frontend/src/rutas/vistas.js`), nunca manualmente en `RutasSgda.jsx`.
 
 ## 2. Restricciones que no se negocian
 
@@ -241,7 +248,7 @@ P5 lo emite desde `POST /marcas-entrega`. P9 debe aprobar o corregir este contra
 - `BandejaNovedadesPage` (componente compartido para los 5 roles): filtros con `Selector` (`periodo_id`, `tipo`, `momento`, `estado`), `src/formato.js`, `src/preferencias.js`, `useEstadoDeConsulta`, mostrando badge de estado incluyendo «Cerrada por una carga tardía».
 - `DetalleResolverNovedadPage`: detalle + seguimientos (`POST /seguimientos`) + botón «Cerrar novedad» (`<ConPermiso codigo="novedades.cerrar_muchas_peticiones">`) + formulario «Resolver novedad» (`<ConPermiso codigo="novedades.resolver">`) con resultados válidos filtrados por `tipo` y sección de ajuste integrado con botón «Previsualizar» (`POST /ajustes/previsualizar`) y `SalirSinGuardar`.
 - `HistorialAjustesPage`, `DetalleAjustePage` y `NuevoAjusteDialogo` (soportando `anadir`, `anular`, `modificar` y `valor` S-26 con previsualización).
-- Registrar rutas en `src/rutas/` alineadas con `frontend/src/rutas/menus.js` y `semillas/acceso.py`:
+- Registrar rutas en `src/rutas/` siguiendo la convención `RUTAS_POR_ROL` (`rutasPorRol.js`) + `VISTAS_POR_RUTA` (`vistas.js`), alineadas con `frontend/src/rutas/menus.js` y `semillas/acceso.py`:
   - **Hotelería:** `/hoteleria/periodo` (pantalla inicial real de Hotelería — «Periodo actual», donde P10 también monta su tarjeta de resumen de liquidación provisional), `/hoteleria/periodos/:id`, `/hoteleria/periodos/:id/aprobar`, `/hoteleria/historiales/ajustes` (historial de ajustes del menú), `/hoteleria/ajustes/:id`, `/hoteleria/novedades` y `/hoteleria/novedades/:id`.
   - **Nutrición, Enfermería, Contratista y Docencia:** `/<rol>/novedades` y `/<rol>/novedades/:id`, accesibles desde la campana de avisos (`Campana`) y, si el diseño de Figma del rol incluye enlace en menú, agregando el ítem correspondiente en `frontend/src/rutas/menus.js` (coordinado con F1).
 
