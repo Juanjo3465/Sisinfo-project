@@ -45,3 +45,16 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 
 - **Conexión real de los puertos a P3/P4/P5:** esos módulos aún son esqueletos en `main` (solo `modelos.py`). P9 ya los consume por `cierre/puertos.py` con dobles; al integrarse cada paquete se registra su adaptador real sin tocar P9. P7 (médicos) ya está disponible.
 - Las acciones de ajuste sobre registros (`anadir`/`anular`/`modificar`) aplican el cambio fino en los módulos dueños vía puertos; hoy registran el ajuste y su observación, y la previsualización estima con el costo que traiga el registro.
+
+## Integración con P3, P4, P5, P7 y P8 (dic 2026)
+
+`paquete/p9` trae `main` (P3, P4, P5) y `paquete/p8` fusionados. P8 entra antes que P9: `cierre/api.py` monta las rutas de `cierre/registros.py` y `features/cierre/index.js` exporta las pantallas de los dos paquetes.
+
+### `p9/servicios-reales`
+
+| Cambio | Estado |
+|---|---|
+| Los puertos tienen un adaptador real por defecto: el cruce lee `consumos_medicos.comidas_del_periodo_para_cruce` (P7) y la regla S-14 la da `peticiones.supera_umbral_muchas_peticiones` (P4, nueva). Las pruebas siguen pudiendo inyectar dobles; registrar `None` vuelve al real. Antes, en producción no había ningún puerto registrado y el cierre no creaba ninguna novedad | Implementado (`test_cruce_con_p7_real_crea_las_novedades_de_cierre`) |
+| Novedades de cierre desde P7: `comida_sin_convenio` (`sin_convenio`), `comida_sobre_limite` (`sobre_limite`, `fuera_de_fecha`) y `diferencia_biometrico` (comidas `dentro` sin marcación). Las comidas anuladas no cuentan. `valor_en_juego` sale del costo vigente del menú | Implementado |
+| **P9-D5 (decisión del supervisor, 9 dic 2026):** `muchas_peticiones` se cierra con «Cerrar» (Nutrición o Enfermería) o sola cuando las peticiones del paciente en la franja bajan del umbral S-14 | Aprobado / Implementado |
+
