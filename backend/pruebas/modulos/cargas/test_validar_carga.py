@@ -323,7 +323,7 @@ def test_validar_carga_al_fallar_definitivo_pasa_a_rechazada_y_deja_bitacora(
     def _fallar_lector(db, contexto, fila):
         raise RuntimeError("boom")
 
-    monkeypatch.setattr(lector, "validar_fila", _fallar_lector)
+    monkeypatch.setattr(lector, "validar", _fallar_lector)
     creada = _subir(fabrica_sesion_pruebas, quien_carga[0], csv_de([("1", "A")]))
     with fabrica_sesion_pruebas() as db, db.begin():
         trabajo = db.get(Trabajo, creada.trabajo.id)

@@ -1,7 +1,7 @@
 # ADR 015 · `reportes` sube al nivel 8, encima de `liquidacion`
 
-- **Estado:** Propuesta (acordada con quien supervisa P11 como D1; falta la aprobación del senior para aplicarla en `backend/.importlinter`)
-- **Fecha:** 8 dic 2026
+- **Estado:** Aceptada (aplicada en `backend/.importlinter` e integrada en `main` con P11 y P10)
+- **Fecha:** 8 dic 2026 (aplicada 9 dic 2026)
 - **Decidido por:** Quien supervisa P11 (D1 de la [guía P11](../guias/paquetes/p11-reportes-y-exportacion.md))
 - **Fuente:** [LT 5.1], `backend/.importlinter` (contrato `niveles`), [ADR 006](006-modulos-por-niveles.md), guía P11 §2.1 y §7.2.
 

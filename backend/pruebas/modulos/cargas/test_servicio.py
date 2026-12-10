@@ -140,11 +140,12 @@ def test_sin_verificadores_registrados_falla_fuerte():
         servicio.corte_pasado(None, date(2026, 5, 1), 1, datetime(2026, 5, 1))
 
 
-def test_web_y_trabajador_cargan_sin_lectores_registrados():
-    """Sin lectores reales, arrancar no rompe [guía B2 T3 «Garantizar»]."""
+def test_web_y_trabajador_cargan_y_registran_lectores_reales():
+    """Arrancar web y trabajador no rompe y registra los lectores de los módulos del MVP."""
     from sgda import main, trabajador
 
     main._cargar_modulos()
     trabajador.registrar_manejadores()
     importlib.import_module("sgda.modulos.cargas.servicio")
-    assert servicio.tipos_registrados() == ()
+    registrados = set(servicio.tipos_registrados())
+    assert {"dinamica_hospitalizacion", "convenios", "biometrico", "contingencia"} <= registrados
