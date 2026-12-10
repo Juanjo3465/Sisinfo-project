@@ -91,6 +91,12 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | `registros.py` consultaba `Novedad`, `Ajuste` y `AjusteDetalle` directamente | Las consultas pasan a `cierre/repositorio_registros.py` (archivo propio de P8, no choca con P9) | Implementado |
 | Sin tope de días en `GET /periodos/{id}/registros` | `TOPE_DIAS` (93) como las consultas de los dueños [API 1.5] | Implementado |
 
+## Hallazgo de la prueba end to end (`p8/franjas-por-formato`)
+
+| Hallazgo | Corrección | Estado |
+|---|---|---|
+| Con las semillas, «Almuerzo» existe como franja de pacientes y como franja de médicos. Un `PC-03` con la columna «Franja = Almuerzo» tomaba la de pacientes y fallaba («Esa franja no es de médicos») | La columna «Franja» se resuelve primero entre las del tipo del formato (`APLICA_A_POR_SUBTIPO`: pacientes para `PC-01`/`PC-02`, médicos para `PC-03`) | Implementado (`test_s17_franja_con_el_mismo_nombre_para_pacientes_y_medicos`) |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |

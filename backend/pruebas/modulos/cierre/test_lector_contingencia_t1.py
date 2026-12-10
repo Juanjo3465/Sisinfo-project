@@ -20,7 +20,14 @@ from sgda.modulos.cierre.lector import LECTOR
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico
 from sgda.modulos.convenios.modelos import Medico
 from sgda.modulos.envios.modelos import Envio
-from sgda.modulos.parametros.modelos import Contrato, MenuDieta, MenuFranja, Periodo
+from sgda.modulos.parametros.modelos import (
+    Contrato,
+    Franja,
+    HorarioFranja,
+    MenuDieta,
+    MenuFranja,
+    Periodo,
+)
 from sgda.modulos.programacion.modelos import DietaProgramada, Seccion
 
 assert base
@@ -550,3 +557,59 @@ def test_s17_pc03_comida_repetida_en_el_archivo_entra_una_vez(fabrica_sesion_pru
     assert (aplicada.filas_aplicadas, aplicada.filas_omitidas) == (1, 1)
     with fabrica_sesion_pruebas() as db:
         assert len(db.scalars(select(ComidaMedico)).all()) == 1
+
+
+def _franja_cena(fabrica, datos, aplica_a: str, orden: int) -> int:
+    with fabrica() as db, db.begin():
+        contrato = db.scalars(select(Contrato)).first()
+        franja = Franja(
+            contrato_id=contrato.id,
+            tipo="normal",
+            nombre="Cena",
+            orden=orden,
+            aplica_a=aplica_a,
+            activa=True,
+        )
+        db.add(franja)
+        db.flush()
+        db.add(
+            HorarioFranja(
+                franja_id=franja.id,
+                desde=time(18, 0),
+                hasta=time(19, 30),
+                vigente_desde=date(2026, 1, 1),
+                motivo="semilla",
+                registrado_por=datos["usuario"],
+                registrado_en=datetime(2026, 1, 1, 12, 0),
+            )
+        )
+        return franja.id
+
+
+def test_s17_franja_con_el_mismo_nombre_para_pacientes_y_medicos(fabrica_sesion_pruebas, base):
+    """El contrato tiene «Cena» de pacientes y «Cena» de médicos: PC-03 toma la de médicos
+    y PC-01 la de pacientes (antes tomaba la primera y PC-03 fallaba)."""
+    _periodo(fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "abierto")
+    pacientes = _franja_cena(fabrica_sesion_pruebas, base, "pacientes", 4)
+    medicos = _franja_cena(fabrica_sesion_pruebas, base, "medicos", 5)
+    _medico(fabrica_sesion_pruebas, "0010987654", "CARLOS PRUEBA")
+    _, comidas = _cargar(
+        fabrica_sesion_pruebas,
+        base,
+        "pc03",
+        _xlsx([["Documento", "Fecha", "Franja", "Menú"], ["0010987654", "2026-12-20", "Cena", ""]]),
+    )
+    assert comidas[0].vinculos["franja_id"] == medicos
+    assert all(o.campo != "franja" for o in comidas[0].observaciones)
+    _, dietas = _cargar(
+        fabrica_sesion_pruebas,
+        base,
+        "pc01",
+        _xlsx(
+            [
+                ["Historia clínica", "Fecha", "Franja", "Dieta"],
+                ["1000000001", "2026-12-20", "Cena", "BLANDA"],
+            ]
+        ),
+    )
+    assert dietas[0].vinculos["franja_id"] == pacientes
