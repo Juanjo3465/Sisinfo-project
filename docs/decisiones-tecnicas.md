@@ -157,6 +157,9 @@ Detalle completo en el modelo de datos v1, sección 2.
 - **B2-D8 · Permisos de lectura de cargas.** `cargas.consultar` (nutricion, docencia, hoteleria, contratista) y `cargas.consultar_todas` (hoteleria). El alcance de lectura son los tipos cuyo permiso de carga tiene la persona; sin él, 404; con solo lectura global, 403 al operar. Estado: Aprobado.
 - Almacén detrás de un protocolo: [ADR 014](adr/014-almacen-detras-de-un-protocolo.md).
 
+## Decisiones de construcción (paquete P8)
+- **P8-D1 · Periodos mezclados en una contingencia (CL-02).** En PC-01, PC-02 y PC-03 la fecha va en cada fila y B2 valida fila por fila después de guardar el archivo, así que el lector no puede rechazar la carga entera. Las filas cuya fecha es de otro periodo (o de uno `cerrando` o `aprobado`, o de ninguno) quedan con la observación `fuera_del_periodo` y el mensaje «Sube por separado lo del … y lo del …»; se aceptan con nota y quedan fuera, y las demás filas se aplican. Alternativas descartadas: rechazar con 400 (exige un paso nuevo en B2 que lea todo el archivo antes de guardarlo) y marcar esas filas como error bloqueante (obliga a editar el archivo para aplicar el resto). Elegida por el supervisor el 9 dic 2026. Estado: Aprobado e Implementado (`cierre/lector.py`, `test_cl02_fechas_de_otro_periodo`).
+
 ## Pendiente de decidir
 - Supuestos por confirmar con el cliente: `docs/supuestos-por-confirmar.md`.
 - Pantallas de Figma que faltan: datos tardíos (mapa de API 12.1) y los cambios del modelo (sección 16).

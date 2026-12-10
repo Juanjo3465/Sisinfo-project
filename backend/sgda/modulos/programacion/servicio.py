@@ -1856,6 +1856,33 @@ def obtener_dieta(db: Session, usuario: UsuarioActual, dieta_id: int) -> dict:
     return salida
 
 
+def trazabilidad_dieta(db: Session, dieta_id: int) -> dict | None:
+    dieta = db.get(DietaProgramada, dieta_id)
+    if dieta is None:
+        return None
+    version = db.get(VersionProgramacion, dieta.version_id)
+    return {
+        "fila_carga_id": dieta.fila_carga_id,
+        "carga_ids": repositorio.cargas_de_version(db, dieta.version_id),
+        "version": {
+            "id": version.id,
+            "numero": version.numero,
+            "estado": version.estado,
+            "tardia": version.tardia,
+            "publicada_por": version.publicada_por,
+            "publicada_en": _iso(version.publicada_en),
+        },
+        "marca": {
+            "estado": dieta.estado,
+            "por": dieta.marcada_por,
+            "en": _iso(dieta.marcada_en),
+            "justificacion": dieta.justificacion,
+        }
+        if dieta.marcada_en is not None
+        else None,
+    }
+
+
 def cancelar_dieta(
     db: Session,
     usuario: UsuarioActual,
@@ -2237,6 +2264,28 @@ def _ubicacion_para_contingencia(
             cama.id if cama else None,
             registro.edad if registro.edad is not None else paciente.edad,
         )
+
+
+def paciente_por_historia(db: Session, historia: str) -> int | None:
+    texto = " ".join(str(historia).split())
+    return repositorio.paciente_por_historia(db, texto) if texto else None
+
+
+def seccion_por_codigo(db: Session, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.seccion_por_codigo(db, texto) if texto else None
+
+
+def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.cama_de_seccion(db, seccion_id, texto) if texto else None
+
+
+def seccion_para_contingencia(db: Session, paciente_id: int, seccion_id: int | None) -> int | None:
+    try:
+        return _ubicacion_para_contingencia(db, paciente_id, seccion_id, None)[1]
+    except NoEncontrado:
+        return None
 
 
 def crear_dieta_contingencia(

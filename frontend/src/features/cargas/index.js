@@ -2,7 +2,6 @@ export { ArchivosCargadosPage } from './ArchivosCargadosPage.jsx';
 export { CargarArchivosPage } from './CargarArchivosPage.jsx';
 export { CargarBiometricoPage } from './CargarBiometricoPage.jsx';
 export { CargaConResultado } from './CargaConResultado.jsx';
-export { CargarContingenciaPage } from './CargarContingenciaPage.jsx';
 export { FormularioCarga } from './FormularioCarga.jsx';
 export { HistorialCargasPage } from './HistorialCargasPage.jsx';
 export { PanelRevisarCarga } from './PanelRevisarCarga.jsx';
