@@ -2532,3 +2532,72 @@ def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
 def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
     """Secciones con dietas programadas en una franja (la tarea de límites de P5 las revisa)."""
     return repositorio.secciones_con_dietas_de_franja(db, fecha, franja_id)
+
+
+def obtener_elementos_para_liquidacion(
+    db: Session,
+    *,
+    envio_id: int | None = None,
+    dieta_ids: list[int] | tuple[int, ...] = (),
+    observacion_ids: list[int] | tuple[int, ...] = (),
+) -> dict:
+    """Estado actual de dietas y observaciones, para P10 (`liquidacion`). Solo lectura.
+
+    Trae lo de un envío (`envio_id`) y/o lo de los ids dados. Cada observación incluye los datos
+    de ubicación de su dieta (servicio, sección, especialidad, prioridad, fecha, franja).
+    `sin_dieta` es «Nada vía oral» (S-33): P10 no cobra esa dieta, solo sus observaciones."""
+    dietas = repositorio.dietas_para_liquidacion(db, envio_id, sorted({int(i) for i in dieta_ids}))
+    observaciones = repositorio.observaciones_para_liquidacion(
+        db, envio_id, sorted({int(i) for i in observacion_ids})
+    )
+    padres = {
+        d.id: d
+        for d in repositorio.dietas_por_ids(
+            db, sorted({o.dieta_programada_id for o in observaciones})
+        )
+    }
+    return {
+        "dietas": [
+            {
+                "id": d.id,
+                "estado": d.estado,
+                "fecha": d.fecha.isoformat(),
+                "franja_id": d.franja_id,
+                "servicio_id": d.servicio_id,
+                "seccion_id": d.seccion_id,
+                "especialidad_id": d.especialidad_id,
+                "menu_dieta_id": d.menu_dieta_id,
+                "sin_dieta": d.sin_dieta,
+                "prioridad_orden": d.prioridad_orden,
+                "envio_id": d.envio_id,
+            }
+            for d in dietas
+        ],
+        "observaciones": [
+            {
+                "id": o.id,
+                "estado": o.estado,
+                "dieta_programada_id": o.dieta_programada_id,
+                "menu_dieta_id": o.menu_dieta_id,
+                "cantidad": o.cantidad,
+                "envio_id": o.envio_id,
+                "fecha": padres[o.dieta_programada_id].fecha.isoformat(),
+                "franja_id": padres[o.dieta_programada_id].franja_id,
+                "servicio_id": padres[o.dieta_programada_id].servicio_id,
+                "seccion_id": padres[o.dieta_programada_id].seccion_id,
+                "especialidad_id": padres[o.dieta_programada_id].especialidad_id,
+                "prioridad_orden": padres[o.dieta_programada_id].prioridad_orden,
+            }
+            for o in observaciones
+            if o.dieta_programada_id in padres
+        ],
+    }
+
+
+def obtener_areas_de_servicios(db: Session) -> dict[int, dict]:
+    """`servicio_id -> {area_id, area_codigo}` (hospitalizacion|urgencias). Para P10."""
+    return {
+        servicio.id: {"area_id": area.id, "area_codigo": area.codigo}
+        for area in listar_servicios(db).areas
+        for servicio in area.servicios
+    }
