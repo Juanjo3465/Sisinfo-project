@@ -12,7 +12,7 @@ from fastapi import APIRouter, Depends, Path
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from sgda.core.db import sesion_bd
+from sgda.core.db import cerrar_lectura, sesion_bd
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.archivos import servicio
 from sgda.modulos.archivos.validacion import disposicion_adjunto
@@ -28,7 +28,7 @@ def descargar(
 ) -> StreamingResponse:
     info = servicio.verificar_descarga(db, archivo_id, usuario)
     # Cierra la transacción implícita de lectura antes de `@caso_de_uso` en registrar_descarga.
-    db.rollback()
+    cerrar_lectura(db)
     flujo = servicio.flujo_para_descarga(info)
     try:
         servicio.registrar_descarga(db, usuario, info)
