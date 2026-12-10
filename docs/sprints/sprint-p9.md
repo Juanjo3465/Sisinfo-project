@@ -43,8 +43,7 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 
 ## Pendiente (dependencia externa, no de P9)
 
-- **Conexión real de los puertos a P3/P4/P5:** esos módulos aún son esqueletos en `main` (solo `modelos.py`). P9 ya los consume por `cierre/puertos.py` con dobles; al integrarse cada paquete se registra su adaptador real sin tocar P9. P7 (médicos) ya está disponible.
-- Las acciones de ajuste sobre registros (`anadir`/`anular`/`modificar`) aplican el cambio fino en los módulos dueños vía puertos; hoy registran el ajuste y su observación, y la previsualización estima con el costo que traiga el registro.
+Todos los puntos anteriores quedaron integrados con P3, P4, P5, P7 y P8 en `paquete/p9` (ver secciones siguientes).
 
 ## Integración con P3, P4, P5, P7 y P8 (dic 2026)
 
@@ -87,4 +86,27 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 | Bitácora del cierre manual y de los seguimientos (antes no se registraban) | Implementado |
 | `GET /periodos/{id}`: «fuentes con su última carga» y todas las cargas tardías con nombre de archivo y lo que cambiaron [API 12]. Nueva lectura `cargas.servicio.cargas_del_periodo` (B2) | Implementado |
 | `GET /periodos/{id}` para otro rol: 403 (antes 404), igual que el resto de `cierre` | Implementado |
+
+### `p9/ajustes-reales`
+
+| Cambio | Estado |
+|---|---|
+| Ajustes reales en módulos dueños (`cierre/ajustes.py`): `programacion.aplicar_ajuste_programacion` (P3), `peticiones.aplicar_ajuste_peticion` (P4), `envios.aplicar_ajuste_envio` (P5, sin `DELETE`: libera elementos y deja `elementos = 0`) y `consumos_medicos.aplicar_ajuste_comida` (P7). `ajuste_detalle.tabla` guarda el nombre de tabla del modelo (`dieta_programada`, `observacion_dieta`, `peticion_extra`, `envio`, `comida_medico`), el `registro_id` real y `antes`/`despues` visibles en la Trazabilidad de P8 | Implementado (`test_integracion_ajustes_p9.py`) |
+| Previsualización (`POST /ajustes/previsualizar`) calculada en el servidor con `obtener_costo_vigente`, idéntica al valor real del ajuste | Implementado |
+| `cruzar_periodo` procesa por lotes (`LOTE_CRUCE = 100`), actualiza avance (`trabajos.avanzar`) y guarda punto de control (`trabajos.guardar_punto_control`) para reanudar sin repetir lotes | Implementado (`test_cruce_por_lotes_guarda_punto_control_y_reanuda`) |
+| Autocierre (`operativas.cerrar_sola`) registra fila en `bitacora` además de `seguimiento_novedad`; `cerrar_novedad` bloquea `periodo -> novedad` y registra `resuelta_en` | Implementado |
+| `GET /periodos/{id}/ajustes` paginado con `FiltrosAjustes(FiltrosBase)` (`pagina`, `tamano`, `total`) | Implementado (`test_listar_ajustes_pagina`) |
+
+### `p9/frontend`
+
+| Cambio | Estado |
+|---|---|
+| Rutas P9 migradas de `RutasSgda.jsx` manual a la convención `RUTAS_POR_ROL` (`rutasPorRol.js`) + `VISTAS_POR_RUTA` (`vistas.js`), visibles desde los enlaces de P8 y todos los roles | Implementado |
+| `DetallePeriodoPage`: muestra tabla de fuentes con última carga, cargas tardías con nombre de archivo y enlaces a «Ver datos del periodo», «Cargar reporte del biométrico» y «Cargar formato de contingencia» en `en_revision` | Implementado |
+| Suite `cierre.test.jsx` ampliada (13 casos + 15 de `datos-periodo.test.jsx` = 28 pruebas verdes): cubre los 5 roles y todos los estados (`abierto`, `cerrando`, `en_revision` con y sin `revision_en_curso`, `listo_para_aprobar`, `aprobado`), más `axe`, ESLint, Prettier y Vite build | Implementado |
+
+### Revisión end-to-end y guía
+
+- Prueba end-to-end contra MySQL 8 (`test_e2e_cierre_completo_p9.py`): ciclo completo desde periodo `abierto` → eventos operativos (P5) → cierre manual 202 + `cruzar_periodo` (P7 real, punto de control) → 409 `novedades_abiertas` → PC-02 tardío + `revisar_periodo` (CL-10) → seguimientos y resolución con ajuste (CL-05) → ajuste real en P3 + previsualización + paginación + Trazabilidad P8 → `POST /periodos/{id}/aprobar` → 409 `periodo_aprobado`. **Implementado**.
+- Guía `docs/guias/paquetes/p9-cierre-novedades-ajustes.md` actualizada: tabla 1.3 (P3/P4/P5/P7 integrados), §1.4 (`ENTREGA_MARCADA` aprobado sin cambios) y §1.5 (funciones de ajuste por módulo, reglas de carga tardía por fuente, cálculo de `valor_en_juego` en operativas y convención `RUTAS_POR_ROL` + `VISTAS_POR_RUTA`). **Implementado**.
 
