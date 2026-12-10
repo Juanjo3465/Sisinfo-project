@@ -54,16 +54,48 @@ def _detalle_periodo(db: Session, periodo) -> dict:
         "cerrado_en": a_iso_utc(periodo.cerrado_en) if periodo.cerrado_en else None,
         "aprobado_en": a_iso_utc(periodo.aprobado_en) if periodo.aprobado_en else None,
         "revision_en_curso": revision_en_curso,
-        "cargas_tardias": repositorio.cargas_tardias_del_periodo(db, periodo.id),
+        **_fuentes_y_tardias(db, periodo.id),
         "novedades_abiertas": {"total": total_abiertas, "por_tipo": por_tipo},
         "listo_para_aprobar": listo,
     }
 
 
+def _resumen_carga(c: dict) -> dict:
+    return {
+        "carga_id": c["id"],
+        "tipo": c["tipo"],
+        "subtipo": c.get("subtipo"),
+        "estado": c["estado"],
+        "nombre_archivo": (c.get("archivo") or {}).get("nombre"),
+        "cargada_en": c.get("cargada_en"),
+        "tardia": c.get("tardia", False),
+    }
+
+
+def _fuentes_y_tardias(db: Session, periodo_id: int) -> dict:
+    """[API 12] «fuentes con su última carga» y «cargas tardías con lo que cambiaron»
+    (novedades cerradas y nuevas por carga, D3), con el nombre del archivo de B2."""
+    cargas_periodo = cargas.cargas_del_periodo(db, periodo_id)  # lo más reciente primero
+    fuentes: dict[tuple[str, str | None], dict] = {}
+    for c in cargas_periodo:
+        fuentes.setdefault((c["tipo"], c.get("subtipo")), _resumen_carga(c))
+    cambios = {f["carga_id"]: f for f in repositorio.cargas_tardias_del_periodo(db, periodo_id)}
+    tardias = [
+        {
+            **_resumen_carga(c),
+            "novedades_cerradas": cambios.get(c["id"], {}).get("novedades_cerradas", 0),
+            "novedades_nuevas": cambios.get(c["id"], {}).get("novedades_nuevas", 0),
+        }
+        for c in cargas_periodo
+        if c.get("tardia")
+    ]
+    return {"fuentes": list(fuentes.values()), "cargas_tardias": tardias}
+
+
 def obtener_periodo(db: Session, usuario: UsuarioActual, periodo_id: int) -> dict:
     """Detalle completo del periodo para Hotelería [API 12]."""
     if not _es_hoteleria(usuario):
-        raise NoEncontrado()
+        raise SinPermiso("Solo Hotelería ve el detalle del periodo.")
     periodo = parametros.obtener_periodo(db, periodo_id)
     if periodo is None:
         raise NoEncontrado("El periodo no existe.")
@@ -99,7 +131,8 @@ def cerrar_periodo(
     transición `abierto -> cerrando`; si ya no está `abierto` lanza 409. Además se
     exige que no haya cargas `aplicando` (CL-01)."""
     exigir_permiso(usuario, "periodos.cerrar")
-    periodo = parametros.obtener_periodo(db, periodo_id)
+    # ORDEN_BLOQUEO: el periodo primero (FOR UPDATE), luego las comprobaciones [LT 7.4].
+    periodo = parametros.bloquear_periodo(db, periodo_id)
     if periodo is None:
         raise NoEncontrado("El periodo no existe.")
     if periodo.estado == parametros.dominio.ESTADO_CERRANDO:
@@ -109,7 +142,9 @@ def cerrar_periodo(
             "Hay una carga aplicándose; espera a que termine para cerrar.",
             codigo=Codigos.TAREA_EN_CURSO,
         )
-    return _pasar_a_cerrando(db, periodo_id, usuario.id, justificacion, "manual")
+    resultado = _pasar_a_cerrando(db, periodo_id, usuario.id, justificacion, "manual")
+    _registrar_cierre_en_bitacora(db, usuario, periodo_id)
+    return resultado
 
 
 def _pasar_a_cerrando(
@@ -359,6 +394,14 @@ def agregar_seguimiento(
     )
     db.add(seg)
     db.flush()
+    auditoria.registrar(
+        db,
+        usuario,
+        "crear",
+        tabla="seguimiento_novedad",
+        registro_id=seg.id,
+        despues={"novedad_id": novedad.id},
+    )
     return {"id": seg.id}
 
 
@@ -377,7 +420,7 @@ def cerrar_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, observa
         from sgda.core.errores import DatosInvalidos
 
         raise DatosInvalidos({"tipo": "Solo se cierran así las de «muchas peticiones»."})
-    dominio.exigir_novedad_abierta(novedad.estado, "La novedad", _quien(usuario), ahora_utc())
+    _exigir_abierta(db, novedad)
     novedad.estado = dominio.ESTADO_CERRADA
     novedad.resolucion_observacion = observacion
     novedad.resuelta_por = None
@@ -401,8 +444,18 @@ def cerrar_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, observa
     return {"id": novedad.id, "estado": novedad.estado}
 
 
-def _quien(usuario: UsuarioActual) -> str:
-    return getattr(usuario, "nombre", None) or f"usuario {usuario.id}"
+def _exigir_abierta(db: Session, novedad: Novedad) -> None:
+    """CL-04: 409 `ya_enviado` con **quién** la trató y **cuándo** (no quien pregunta)."""
+    if novedad.estado == dominio.ESTADO_ABIERTA:
+        return
+    from datetime import UTC
+
+    quien = "el sistema"
+    if novedad.resuelta_por is not None:
+        resumen = _resumen_usuarios(db, {novedad.resuelta_por}).get(novedad.resuelta_por, {})
+        quien = resumen.get("nombre_completo") or f"el usuario {novedad.resuelta_por}"
+    cuando = novedad.resuelta_en or novedad.detectada_en
+    dominio.exigir_novedad_abierta(novedad.estado, "La novedad", quien, cuando.replace(tzinfo=UTC))
 
 
 # --- Resolver novedad (T3) [API 12], CL-03/CL-04/CL-05, D2 ----------------------
@@ -419,11 +472,11 @@ def resolver_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, datos
 
     exigir_permiso(usuario, "novedades.resolver")
     novedad = _novedad_o_404(db, novedad_id)
-    # Orden de bloqueo (periodo -> novedad): primero validamos/leemos el periodo,
-    # luego bloqueamos la novedad con FOR UPDATE antes de tocarla (CL-04).
+    # ORDEN_BLOQUEO (periodo -> novedad): el periodo con FOR SHARE (no puede aprobarse ni
+    # cerrarse a la vez) y luego la novedad con FOR UPDATE (CL-04) [LT 7.4].
     _validar_periodo_editable(db, novedad.periodo_id)
     novedad = bloquear(db, Novedad, novedad_id)
-    dominio.exigir_novedad_abierta(novedad.estado, "La novedad", _quien(usuario), ahora_utc())
+    _exigir_abierta(db, novedad)
     dominio.exigir_resultado_valido(novedad.tipo, datos.resultado)
     if dominio.exige_ajuste(novedad.tipo, datos.resultado) and datos.ajuste is None:
         from sgda.core.errores import DatosInvalidos
@@ -456,8 +509,9 @@ def resolver_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, datos
 
 
 def _validar_periodo_editable(db: Session, periodo_id: int) -> None:
-    """Permite escribir solo en `abierto` o `en_revision` (CL-07)."""
-    periodo = parametros.obtener_periodo(db, periodo_id)
+    """Bloquea el periodo con FOR SHARE y permite escribir solo en `abierto` o
+    `en_revision` (CL-07)."""
+    periodo = parametros.bloquear_periodo(db, periodo_id, compartido=True)
     if periodo is None:
         raise NoEncontrado("El periodo no existe.")
     estado = periodo.estado
@@ -623,7 +677,9 @@ def aprobar_periodo(db: Session, usuario: UsuarioActual, periodo_id: int) -> dic
     """Aprueba el cierre. Bloquea el periodo, exige `en_revision`, cero novedades
     abiertas, ninguna carga aplicando ni revisión en curso (CL-08)."""
     exigir_permiso(usuario, "periodos.aprobar")
-    periodo = parametros.obtener_periodo(db, periodo_id)
+    # CL-08: las comprobaciones van DENTRO del bloqueo del periodo (FOR UPDATE); así una
+    # novedad creada a la vez no se cuela entre el conteo y la aprobación.
+    periodo = parametros.bloquear_periodo(db, periodo_id)
     if periodo is None:
         raise NoEncontrado("El periodo no existe.")
     if periodo.estado == parametros.dominio.ESTADO_CERRANDO:

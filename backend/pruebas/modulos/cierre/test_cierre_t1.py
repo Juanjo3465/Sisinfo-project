@@ -55,14 +55,16 @@ def test_detalle_periodo_hoteleria_200(cliente, app_cierre, sesion_de):
     assert cuerpo["estado"] == "en_revision"
     assert cuerpo["novedades_abiertas"]["total"] == 0
     assert cuerpo["listo_para_aprobar"] is True
-    assert "cargas_tardias" in cuerpo
+    assert cuerpo["cargas_tardias"] == []
+    assert cuerpo["fuentes"] == []  # [API 12]: fuentes con su última carga
 
 
-def test_detalle_periodo_otro_rol_404(cliente, app_cierre, sesion_de):
+def test_detalle_periodo_otro_rol_403(cliente, app_cierre, sesion_de):
+    """Solo Hotelería ve el detalle [API 12]: otro rol recibe 403, como en P8."""
     _app, ids, _f = app_cierre
     csrf = sesion_de(cliente, ids["usuarios"]["nutricion"])
     r = cliente.get(f"/api/v1/periodos/{ids['periodo_revision']}", headers={"X-CSRF-Token": csrf})
-    assert r.status_code == 404
+    assert r.status_code == 403
 
 
 # --- POST /periodos/{id}/cerrar -------------------------------------------------
@@ -89,6 +91,17 @@ def test_cerrar_manual_202_y_queda_cerrando(cliente, app_cierre, sesion_de):
         assert p.estado == "cerrando"
         assert p.cierre_forma == "manual"
         assert p.cerrado_por == ids["usuarios"]["hoteleria"]
+        # El cierre manual queda en la bitácora (antes no se registraba).
+        from sqlalchemy import select
+
+        from sgda.modulos.auditoria.modelos import Bitacora
+
+        fila = db.scalars(
+            select(Bitacora).where(
+                Bitacora.tabla == "periodo", Bitacora.registro_id == ids["periodo_abierto"]
+            )
+        ).one()
+        assert (fila.accion, fila.usuario_id) == ("cerrar", ids["usuarios"]["hoteleria"])
 
 
 def test_cerrar_sin_permiso_403(cliente, app_cierre, sesion_de):

@@ -768,8 +768,31 @@ def cargas_de_origen(
     ]
 
 
+def cargas_del_periodo(db: Session, periodo_id: int) -> list[dict[str, Any]]:
+    """Cargas de un periodo, lo más reciente primero (P9: «Detalle del periodo», fuentes
+    con su última carga y cargas tardías). Solo lectura; usa el índice de `periodo_id`."""
+    consulta = repositorio.consulta_cargas(
+        alcance=None,
+        tipo=None,
+        estado=None,
+        periodo_id=periodo_id,
+        fecha_servicio=None,
+        franja_id=None,
+        tardia=None,
+        desde_utc=None,
+        hasta_utc=None,
+        carga_ids_por_q=None,
+        cargada_por_ids=None,
+    )
+    cargas = list(db.scalars(consulta))
+    if not cargas:
+        return []
+    return [item.model_dump(mode="json") for item in _items(db, cargas)]
+
+
 __all__ = [
     "TRABAJO_APLICAR",
+    "cargas_del_periodo",
     "cargas_de_origen",
     "filas_de_carga_por_medico_fecha",
     "hay_cargas_aplicando",

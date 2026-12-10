@@ -753,10 +753,11 @@ def consulta_periodos(
     return consulta.order_by(Periodo.desde.desc(), Periodo.id.desc())
 
 
-def bloquear_periodo(db: Session, periodo_id: int) -> Periodo | None:
-    """Toma el periodo con `FOR UPDATE` para cambiar su estado [LT 7.4]."""
+def bloquear_periodo(db: Session, periodo_id: int, *, compartido: bool = False) -> Periodo | None:
+    """Toma el periodo con `FOR UPDATE` para cambiar su estado, o con `FOR SHARE`
+    (`compartido`) para escribir registros del periodo sin que cambie de estado [LT 7.4]."""
     return db.execute(
-        select(Periodo).where(Periodo.id == periodo_id).with_for_update()
+        select(Periodo).where(Periodo.id == periodo_id).with_for_update(read=compartido)
     ).scalar_one_or_none()
 
 
