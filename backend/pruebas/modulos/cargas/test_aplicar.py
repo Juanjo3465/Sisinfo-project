@@ -522,7 +522,7 @@ def test_aplicar_no_entrega_filas_descartadas(cliente, fabrica_sesion_pruebas, o
             operador,
             tipo="convenios",
             nombre_archivo="c.csv",
-            flujo=io.BytesIO(csv_de([("101", "NORMAL"), ("102", "MAL")])),
+            flujo=io.BytesIO(csv_de([("101", "NORMAL"), ("102", "RARA")])),
             campos_crudos={"mes": "2026-11", "modo": "reemplazar"},
         )
     assert trabajos.procesar_uno(YO, None)
