@@ -135,6 +135,7 @@ Las tareas pesadas responden **202 Accepted**:
 - `…/exportar?formato=xlsx|pdf`, con los mismos filtros de la consulta.
 - Hasta 5.000 filas: 200 con el archivo (`Content-Disposition: attachment`).
 - Más filas, o la liquidación en PDF: 202 con un trabajo; al terminar, `GET /trabajos/{id}` trae el `archivo_id` para descargarlo con `GET /archivos/{id}`. Las exportaciones se depuran a los 7 días.
+- El umbral de 5.000 filas es un parámetro con nombre (`reportes.exportacion.UMBRAL_EXPORTACION_SYNC`). El PDF de las listas y reportes de P11 (incluido «Descargar lista» de Por despachar) es siempre síncrono: `archivos` solo guarda xls, xlsx y csv, así que un PDF de más filas que el umbral responde 400 `datos_invalidos` (campo `formato`) y sugiere xlsx. *Pendiente*: la liquidación en PDF (202, P10) necesita que `archivos` acepte PDF.
 - Los textos escritos por usuarios se exportan como texto, nunca como fórmula.
 - Cada exportación queda en la bitácora.
 
@@ -493,7 +494,7 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
 | GET | `/versiones-programacion/{id}` | `nutricion` | Detalle: estado, cargas que aportaron, dietas por sección y cambios frente a la anterior | Versión publicada |
 | GET | `/versiones-programacion` | `nutricion` | Historial de versiones. Filtros: `desde`, `hasta`, `franja_id`, `estado`, `tardia`, `pagina`, `tamano` | Historial de versiones publicadas |
 | GET | `/programacion?fecha=&franja_id=&servicio_id=&seccion_id=` | `contratista`, `enfermeria`, `nutricion`, `hoteleria` | Programación vigente o definitiva agrupada por servicio y sección: dietas con prioridad, observaciones y peticiones de la franja, estado de envío (Nutrición ve si ya se envió) y cambios frente a la versión anterior. Filtros también: `prioritaria`, `con_cambios`, `con_extras` | Por despachar, Dietas del piso, Programación del día (Nutrición y hotelería) |
-| GET | `/programacion/exportar?formato=pdf&fecha=&franja_id=&servicio_id=&seccion_id=` | `contratista`, `nutricion`, `hoteleria` | Lista de la franja por servicio y sección, en orden de prioridad, para llevar en el carro como guía de entrega | Por despachar |
+| GET | `/programacion/exportar?formato=pdf&fecha=&franja_id=&servicio_id=&seccion_id=` | `contratista`, `nutricion`, `hoteleria` | Lista de la franja por servicio y sección, en orden de prioridad, para llevar en el carro como guía de entrega. Permiso `programacion.descargar_lista`; solo PDF, síncrono, hasta 5.000 filas (más → 400); Hotelería la recibe sin dieta, observaciones ni restricciones (CL-08). Implementado en `reportes` (P11) | Por despachar |
 | POST | `/versiones-programacion/{id}/vista` | `contratista` | Marca que la cocina vio la versión (`vista_por_cocina_en`) | Por despachar |
 | GET | `/dietas-programadas` | `nutricion`, `enfermeria`, `hoteleria` | Consulta de dietas. Filtros: `desde`, `hasta`, `franja_id`, `servicio_id`, `seccion_id`, `estado`, `prioritaria` (sí o no), `criterio_prioridad_id`, `q` (cama, paciente, historia clínica o dieta), `pagina`, `tamano` | Historial de dietas, Datos del periodo · Programación |
 | POST | `/dietas-programadas/{id}/cancelar` | Usuarios de Nutrición con el permiso `dietas.cancelar` | Cancela una dieta de la lista con `motivo`; cancela también sus observaciones | Diálogo Cancelar dieta |
@@ -940,6 +941,10 @@ Ejemplo de `GET /periodos/{id}` (extracto):
 - Se guardan como datos (`reporte.datos`) los reportes de liquidación y desempeño de cada periodo al cerrarlo y al aprobarlo, y el último del periodo actual. Los de periodos aprobados no cambian.
 - Un rango que no corresponde a un periodo se calcula al pedirlo y no se guarda.
 - Cada exportación queda en la bitácora.
+- **Filtros de desempeño, consumo y presupuesto** (Implementado, P11 T2): `periodo_id` **o** `desde`/`hasta` (tope 366 días → 400 `rango_invalido`; los dos a la vez → 400 `datos_invalidos`; otro filtro → 400 `filtro_no_permitido`; periodo inexistente → 404). Permiso `reportes.consultar` (`hoteleria`, `hoteleria_lider`), sin alcance por servicio.
+- **Respuesta** (Implementado): cabecera `periodo_id`, `periodo_estado`, `desde`, `hasta`, `dias` y `fuentes_pendientes` (módulos cuya lectura aún no está conectada; su sección sale en `null`). Montos y porcentajes como **texto decimal** con 2 decimales, redondeo mitad hacia arriba (`"1003.05"`), nunca `float`. División por cero → `null` (ración, porcentajes) o `"0.00"` (proyección). Supuestos S-44 a S-47.
+- **Fotos** (Implementado, P11 T3): `GET /reportes/desempeno?periodo_id=` de un periodo `abierto` actualiza su foto «actual» (D6, S-48); `periodo_cerrado` y `periodo_aprobado` guardan las de cierre y la final (inmutable). Una sola `vigente` por `(periodo_id, tipo)`, guardada con `SELECT … FOR UPDATE` sobre `ix_reporte_periodo_tipo` (D8). `GET /reportes` devuelve las fotos sin cifras (`momento`: `actual`, `cierre` o `aprobacion`), de la más reciente a la más antigua; con `periodo_id` no se filtra por fechas y no se combina con ellas (400). `GET /reportes/{id}` solo casa con números (`/reportes/texto` → 404) y trae `datos`.
+- **`/reportes/desempeno/exportar?formato=xlsx|pdf`** (Implementado): mismos filtros y permiso que el reporte; tabla «Sección, Concepto, Indicador, Valor»; no guarda foto. Servicios y productos salen por id hasta que los puertos traigan nombres.
 
 ---
 
@@ -990,6 +995,11 @@ Ejemplo de `GET /periodos/{id}` (extracto):
 | Historial de usuarios y permisos | Administración TI | `GET /usuarios/cambios` |
 
 Las listas aceptan `…/exportar?formato=xlsx` con los mismos filtros.
+
+**Exportaciones (Implementado, P11 T3b):** todas se montan en `reportes/api.py` y leen del servicio del dueño de la lista (o de su puerto mientras P4, P5 y P9 no estén en `main`) con el mismo usuario y filtros: heredan su permiso, alcance, 403 y 404. Rutas: `/dietas-programadas/exportar`, `/pacientes/{id}/consumos/exportar`, `/peticiones-extra/exportar`, `/versiones-programacion/exportar`, `/cargas/exportar`, `/envios/exportar`, `/novedades/exportar`, `/convenios/cambios/exportar`, `/medicos/{id}/comidas/exportar`, `/periodos/{id}/ajustes/exportar`, `/reportes/exportar` y `/usuarios/cambios/exportar`. Las de liquidación son de P10.
+- `formato`: `xlsx` o `pdf` (otro → 400). Filtro no declarado → 400 `filtro_no_permitido`. Lista cuyo puerto no está conectado → 503 `servicio_no_disponible`.
+- Columnas fijas por lista: nunca historia clínica ni documento; los textos clínicos (dieta ordenada, observaciones, restricciones) solo para quien ve datos de salud, nunca Hotelería. Las franjas salen por nombre.
+- **Sombreadas (Pendiente, dueños):** `/dietas-programadas/exportar`, `/versiones-programacion/exportar` y `/cargas/exportar` las toma hoy el `/{id}` (sin `:int`) de su dueño y responden 422; igual `/novedades/exportar` cuando entre P9. Lo vigila `test_rutas_exportar.py` (D7).
 
 ---
 
