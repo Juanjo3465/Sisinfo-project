@@ -23,6 +23,8 @@ import estilos from './DatosPeriodo.module.css';
 
 const RUTAS_REGISTRO = {
   programacion: (id) => `/hoteleria/dietas/${id}`,
+  peticiones: (id) => `/hoteleria/peticiones/${id}`,
+  envios: (id) => `/hoteleria/envios/${id}`,
   comidas: (id) => `/hoteleria/medicos/comidas/${id}`,
 };
 
@@ -158,8 +160,8 @@ function EnvioYMarcacion({ traza }) {
       {envio ? (
         <div className={estilos.acciones}>
           <ParesClaveValor pares={[{ clave: 'Envío', valor: `#${envio.id}` }]} />
-          <Link className={estilos.enlace} to="/hoteleria/historiales/envios">
-            Ver historial de envíos
+          <Link className={estilos.enlace} to={`/hoteleria/envios/${envio.id}`}>
+            Ver detalle del envío
           </Link>
         </div>
       ) : null}

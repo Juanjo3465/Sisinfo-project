@@ -7,10 +7,11 @@ import {
   useEstadoDeConsulta,
 } from '../../../components/ui/index.js';
 import { ConsultaComidasMedicos, ConsultaMarcaciones } from '../../consumos_medicos/index.js';
+import { ConsultaEnvios } from '../../envios/index.js';
 import { Campana } from '../../inicio/index.js';
+import { ConsultaPeticiones } from '../../peticiones/index.js';
 import { ConsultaDietas } from '../../programacion/index.js';
 import { hoyBogotaIso, usePeriodo, usePeriodoDeFecha } from './api.js';
-import { TablaRegistrosPeriodo } from './TablaRegistrosPeriodo.jsx';
 import { FUENTES, descripcionPeriodo, rutaRegistros } from './textos.js';
 import estilos from './DatosPeriodo.module.css';
 
@@ -48,7 +49,24 @@ function ContenidoPestana({ periodo, fuente }) {
       />
     );
   }
-  return <TablaRegistrosPeriodo periodo={periodo} fuente={fuente} />;
+  const rango = { desde: periodo.desde, hasta: periodo.hasta };
+  if (fuente === 'peticiones') {
+    return (
+      <Seccion titulo="Peticiones extra">
+        <ConsultaPeticiones
+          vistaId="hoteleria-datos-periodo-peticiones"
+          modo="rango"
+          rango={rango}
+          rutaDetalle={(id) => `${base}/peticiones/${id}`}
+        />
+      </Seccion>
+    );
+  }
+  return (
+    <Seccion titulo="Envíos del contratista">
+      <ConsultaEnvios rango={rango} rutaDetalle={(id) => `${base}/envios/${id}`} />
+    </Seccion>
+  );
 }
 
 export function DatosDelPeriodoPage({ propsPantalla }) {

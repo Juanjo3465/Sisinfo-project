@@ -43,6 +43,15 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | Pruebas con P4 y P5 reales en lugar de dobles: envío de contingencia (`origen`, `tardio`, `fila_carga_id`, dieta marcada), `ya_registrado` real, motivo de filas omitidas, pestañas y trazabilidad de peticiones y envíos | Implementado |
 | CL-02 (mezcla de periodos): sigue con observación `fuera_del_periodo` por fila; se aparta del `400` de [API 12.1] | Pendiente (decisión de quien supervisa) |
 
+## Pestañas de P4 y P5 (`p8/pestanas-p4-p5`)
+
+| Cambio | Estado |
+|---|---|
+| Las pestañas «Peticiones extra» y «Envíos del contratista» montan `ConsultaPeticiones` (P4, modo `rango`) y `ConsultaEnvios` (P5); se borra la tabla genérica `TablaRegistrosPeriodo` y el hook `useRegistrosPeriodo` [PLAN «Trabajo repetido»] | Implementado |
+| `ConsultaPeticiones` y `ConsultaEnvios` aceptan la prop opcional `rango` (`{ desde, hasta }`): fechas iniciales, `min`/`max` y recorte al periodo; sin `rango` se comportan igual que antes | Implementado |
+| La Trazabilidad enlaza al detalle real: `/hoteleria/peticiones/:id`, `/hoteleria/envios/:id` y «Ver detalle del envío» | Implementado |
+| La prueba «muestra el periodo de hoy…» espera hasta 5 s la primera carga (fallaba de forma intermitente con la suite completa) | Implementado |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |

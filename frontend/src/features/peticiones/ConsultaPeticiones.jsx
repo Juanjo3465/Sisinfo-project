@@ -61,15 +61,25 @@ function textoEntrega(p) {
   return `${p.franja?.nombre ?? '—'} · ${formatearHora(p.hora_entrega)}`;
 }
 
+/** Recorta una fecha ISO al `rango` del periodo (P8): fuera de él la consulta no aplica. */
+function dentroDelRango(valor, rango) {
+  if (!rango || !valor) return valor;
+  if (valor < rango.desde) return rango.desde;
+  if (valor > rango.hasta) return rango.hasta;
+  return valor;
+}
+
 /**
  * Consulta de peticiones extra reutilizable [PLAN «Trabajo repetido»]:
  * `PeticionesExtraPage` (modo `dia`), `HistorialPeticionesExtraPage` y el contenedor de P8
  * (modo `rango`). No trae acciones de escritura: las pone cada página según el permiso.
+ * Con `rango` (`{ desde, hasta }`, P8) las fechas empiezan y se quedan dentro del periodo.
  */
-export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle }) {
+export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle, rango }) {
   const hoy = hoyBogota();
+  const inicial = rango ?? { desde: hoy, hasta: hoy };
   const [filtros, setFiltros] = useState(() => leerGuardados(vistaId));
-  const [fechas, setFechas] = useState({ desde: hoy, hasta: hoy });
+  const [fechas, setFechas] = useState(inicial);
   const [q, setQ] = useState('');
   const [pagina, setPagina] = useState(1);
 
@@ -113,14 +123,15 @@ export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle }) {
   };
 
   const cambiarFecha = (clave) => (valor) => {
-    setFechas((f) => (modo === 'dia' ? { desde: valor, hasta: valor } : { ...f, [clave]: valor }));
+    const fecha = dentroDelRango(valor, rango);
+    setFechas((f) => (modo === 'dia' ? { desde: fecha, hasta: fecha } : { ...f, [clave]: fecha }));
     setPagina(1);
   };
 
   const restablecer = () => {
     restablecerFiltrosVista(vistaId);
     setFiltros(VACIOS);
-    setFechas({ desde: hoy, hasta: hoy });
+    setFechas(inicial);
     setQ('');
     setPagina(1);
   };
@@ -175,6 +186,8 @@ export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle }) {
               valor={fechas.desde}
               alCambiar={cambiarFecha('desde')}
               nombre="desde"
+              min={rango?.desde}
+              max={rango?.hasta}
             />
             <CampoTexto
               etiqueta="Hasta"
@@ -182,6 +195,8 @@ export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle }) {
               valor={fechas.hasta}
               alCambiar={cambiarFecha('hasta')}
               nombre="hasta"
+              min={rango?.desde}
+              max={rango?.hasta}
             />
           </>
         )}

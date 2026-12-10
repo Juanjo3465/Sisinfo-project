@@ -37,6 +37,47 @@ const NOVIEMBRE = {
   estado: 'en_revision',
 };
 
+const PETICION = {
+  id: 61,
+  estado: 'registrada',
+  paciente: { id: 11, nombre: 'Rosa Elena Pardo', historia_clinica: '52147896' },
+  cama: { id: 3, codigo: '512' },
+  servicio: { id: 1, nombre: 'Piso 5' },
+  seccion: { id: 4, codigo: '5A', nombre: 'Medicina interna' },
+  producto: { id: 9, nombre: 'Gelatina', codigo: 'GEL' },
+  es_dieta: false,
+  cantidad: 1,
+  fecha: '2026-12-07',
+  entrega_tipo: 'franja',
+  hora_entrega: '2026-12-07T17:00:00Z',
+  franja: { id: 2, nombre: 'Almuerzo' },
+  editable_hasta: null,
+  justificacion: null,
+  prioridad: null,
+  registrada_por: { id: 2, nombre: 'Enfermería de prueba' },
+  registrada_en: '2026-12-07T13:00:00Z',
+  vista_por_cocina_en: null,
+  novedad_creada: false,
+  version: 1,
+};
+
+const ENVIO = {
+  id: 9,
+  fecha: '2026-12-07',
+  franja_id: 2,
+  franja: { id: 2, nombre: 'Almuerzo' },
+  servicio_id: 1,
+  servicio: { id: 1, nombre: 'Piso 5' },
+  seccion_id: 4,
+  seccion: { id: 4, codigo: '5A', nombre: 'Medicina interna' },
+  modo: 'seccion',
+  origen: 'contingencia',
+  tardio: true,
+  elementos: 3,
+  confirmado_por: { id: 7, nombre: 'Julián Ríos' },
+  confirmado_en: '2026-12-07T17:40:00Z',
+};
+
 const DIETA = {
   id: 31,
   version_id: 7,
@@ -179,6 +220,18 @@ const TRAZA_COMIDA = {
   usuarios: [],
 };
 
+const TRAZA_PETICION = {
+  fuente: 'peticiones',
+  periodo: DICIEMBRE,
+  registro: PETICION,
+  cargas: [],
+  envio: { id: 9 },
+  seguimiento: [],
+  novedades: [],
+  ajustes: [],
+  usuarios: [],
+};
+
 const pedidas = [];
 
 function pagina(elementos) {
@@ -212,35 +265,17 @@ function manejadoresBase() {
       pedidas.push(request.url);
       return HttpResponse.json({ ...pagina([MARCACION]), tamano: 50 });
     }),
-    http.get('/api/v1/periodos/:id/registros', ({ params, request }) => {
-      const fuente = new URL(request.url).searchParams.get('fuente');
-      const base = { fuente, periodo: DICIEMBRE, pagina: 1, tamano: 25 };
-      if (params.id !== '5') {
-        return HttpResponse.json(
-          { error: { codigo: 'no_encontrado', mensaje: 'El periodo no existe.' } },
-          { status: 404 }
-        );
-      }
-      if (fuente === 'peticiones') {
-        return HttpResponse.json({ ...base, disponible: false, elementos: [], total: 0 });
-      }
-      return HttpResponse.json({
-        ...base,
-        disponible: true,
-        elementos: [
-          {
-            id: 9,
-            fecha: '2026-12-07',
-            franja: { id: 2, nombre: 'Almuerzo' },
-            seccion: { id: 4, codigo: '5A' },
-            estado: 'confirmado',
-          },
-        ],
-        total: 1,
-      });
+    http.get('/api/v1/peticiones-extra', ({ request }) => {
+      pedidas.push(request.url);
+      return HttpResponse.json({ ...pagina([PETICION]), tamano: 50 });
+    }),
+    http.get('/api/v1/envios', ({ request }) => {
+      pedidas.push(request.url);
+      return HttpResponse.json({ ...pagina([ENVIO]), tamano: 50 });
     }),
     http.get('/api/v1/periodos/5/registros/programacion/31', () => HttpResponse.json(TRAZA_DIETA)),
     http.get('/api/v1/periodos/5/registros/comidas/77', () => HttpResponse.json(TRAZA_COMIDA)),
+    http.get('/api/v1/periodos/5/registros/peticiones/61', () => HttpResponse.json(TRAZA_PETICION)),
     http.get('/api/v1/periodos/5/registros/comidas/999', () =>
       HttpResponse.json(
         { error: { codigo: 'no_encontrado', mensaje: 'El registro no pertenece a este periodo.' } },
@@ -281,7 +316,11 @@ describe('Datos del periodo', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-15T15:00:00Z'));
     abrir('/hoteleria/periodo/datos');
-    expect(await screen.findByText(/Diciembre 2026 · del/)).toBeInTheDocument();
+    // La primera carga monta rutas, sesión y periodo: con la suite completa en paralelo
+    // tarda más que el segundo por defecto de `findBy*`.
+    expect(
+      await screen.findByText(/Diciembre 2026 · del/, undefined, { timeout: 5000 })
+    ).toBeInTheDocument();
     const grupo = screen.getByRole('radiogroup', { name: 'Fuente de los datos' });
     expect(
       within(grupo)
@@ -307,14 +346,43 @@ describe('Datos del periodo', () => {
     expect(enlaces).toContain('/hoteleria/periodos/5/registros/programacion/31');
   });
 
-  it('peticiones aún no disponibles y envíos con enlace a trazabilidad', async () => {
+  it('peticiones y envíos montan las consultas de P4 y P5 en el rango del periodo', async () => {
     const usuario = userEvent.setup();
     abrir('/hoteleria/periodos/5/datos');
     await usuario.click(await screen.findByRole('radio', { name: 'Peticiones extra' }));
-    expect(await screen.findByText('Peticiones extra: aún no disponible')).toBeInTheDocument();
+    expect(await screen.findAllByText(/Gelatina/)).not.toHaveLength(0);
+    await waitFor(() =>
+      expect(
+        pedidas.some(
+          (u) =>
+            u.includes('/peticiones-extra') &&
+            u.includes('desde=2026-12-01') &&
+            u.includes('hasta=2026-12-31')
+        )
+      ).toBe(true)
+    );
+    const aPeticion = screen
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'))
+      .filter((h) => h.includes('/registros/peticiones/'));
+    expect(aPeticion).toContain('/hoteleria/periodos/5/registros/peticiones/61');
+
     await usuario.click(screen.getByRole('radio', { name: 'Envíos del contratista' }));
-    const enlace = (await screen.findAllByRole('link', { name: 'Ver registro #9' }))[0];
-    expect(enlace.getAttribute('href')).toBe('/hoteleria/periodos/5/registros/envios/9');
+    expect(await screen.findAllByText('Julián Ríos', { exact: false })).not.toHaveLength(0);
+    expect(
+      pedidas.some(
+        (u) =>
+          u.includes('/envios') && u.includes('desde=2026-12-01') && u.includes('hasta=2026-12-31')
+      )
+    ).toBe(true);
+    const aEnvio = screen
+      .getAllByRole('link')
+      .map((a) => a.getAttribute('href'))
+      .filter((h) => h.includes('/registros/envios/'));
+    expect(aEnvio).toContain('/hoteleria/periodos/5/registros/envios/9');
+    const desde = screen.getByLabelText('Desde');
+    expect(desde).toHaveAttribute('min', '2026-12-01');
+    expect(desde).toHaveAttribute('max', '2026-12-31');
   });
 
   it('marcaciones y comidas de médicos usan el rango del periodo', async () => {
@@ -384,6 +452,14 @@ describe('Trazabilidad del registro', () => {
     );
     expect(screen.getByText('#15')).toBeInTheDocument();
     expect(screen.queryByText(/PDF/i)).toBeNull();
+  });
+
+  it('petición: enlaza a su detalle y al detalle del envío que la llevó', async () => {
+    abrir('/hoteleria/periodos/5/registros/peticiones/61');
+    const registro = await screen.findByRole('link', { name: 'Ver el registro completo' });
+    expect(registro.getAttribute('href')).toBe('/hoteleria/peticiones/61');
+    const envio = screen.getByRole('link', { name: 'Ver detalle del envío' });
+    expect(envio.getAttribute('href')).toBe('/hoteleria/envios/9');
   });
 
   it('un registro fuera del periodo muestra no encontrado', async () => {
