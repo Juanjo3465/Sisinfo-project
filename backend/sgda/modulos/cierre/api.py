@@ -11,7 +11,7 @@ from sgda.core.db import sesion_bd
 from sgda.core.idempotencia import con_idempotencia
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.core.trabajos import respuesta_aceptada
-from sgda.modulos.cierre import servicio
+from sgda.modulos.cierre import registros, servicio
 from sgda.modulos.cierre.esquemas import (
     AjusteEntrada,
     AjustePrevisualizarEntrada,
@@ -23,6 +23,9 @@ from sgda.modulos.cierre.esquemas import (
 )
 
 router = APIRouter(tags=["cierre"])
+# Rutas de P8 (Datos del periodo y Trazabilidad, `cierre/registros.py`). Se copian las
+# rutas en vez de `include_router` para que entren en las revisiones de `test_main.py`.
+router.routes.extend(registros.router.routes)
 
 
 @router.get("/periodos/{periodo_id}")

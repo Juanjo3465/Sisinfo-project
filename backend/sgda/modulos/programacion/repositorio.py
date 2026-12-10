@@ -801,3 +801,15 @@ def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> 
             .distinct()
         )
     )
+
+
+def paciente_por_historia(db: Session, historia: str) -> int | None:
+    return db.scalar(select(Paciente.id).where(Paciente.historia_clinica == historia))
+
+
+def seccion_por_codigo(db: Session, codigo: str) -> int | None:
+    return db.scalar(select(Seccion.id).where(Seccion.codigo == codigo))
+
+
+def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
+    return db.scalar(select(Cama.id).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo))

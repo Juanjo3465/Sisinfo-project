@@ -7,6 +7,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { fechaEnRango } from '../../fechas.js';
 import { formatearFechaCorta, formatearHora } from '../../formato.js';
 import { useFranjas } from '../parametros/index.js';
 import {
@@ -35,12 +36,14 @@ function textoConfirmacion(e) {
 /**
  * Historial de envíos reutilizable [PLAN «Trabajo repetido»]: el historial del contratista,
  * el de Hotelería y «Datos del periodo · Envíos» (P8) usan esta misma consulta. No trae
- * acciones: la página decide cuáles poner.
+ * acciones: la página decide cuáles poner. Con `rango` (`{ desde, hasta }`, P8) las fechas
+ * empiezan y se quedan dentro del periodo.
  */
-export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true }) {
+export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true, rango }) {
   const hoy = hoyBogota();
+  const inicial = rango ?? { desde: hoy, hasta: hoy };
   const [filtros, setFiltros] = useState(VACIOS);
-  const [fechas, setFechas] = useState({ desde: hoy, hasta: hoy });
+  const [fechas, setFechas] = useState(inicial);
   const [q, setQ] = useState('');
   const [pagina, setPagina] = useState(1);
 
@@ -78,13 +81,13 @@ export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true }) {
   };
 
   const cambiarFecha = (clave) => (valor) => {
-    setFechas((f) => ({ ...f, [clave]: valor }));
+    setFechas((f) => ({ ...f, [clave]: fechaEnRango(valor, rango, clave) }));
     setPagina(1);
   };
 
   const restablecer = () => {
     setFiltros(VACIOS);
-    setFechas({ desde: hoy, hasta: hoy });
+    setFechas(inicial);
     setQ('');
     setPagina(1);
   };
@@ -120,6 +123,8 @@ export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true }) {
               valor={fechas.desde}
               alCambiar={cambiarFecha('desde')}
               nombre="desde"
+              min={rango?.desde}
+              max={rango?.hasta}
             />
             <CampoTexto
               etiqueta="Hasta"
@@ -127,6 +132,8 @@ export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true }) {
               valor={fechas.hasta}
               alCambiar={cambiarFecha('hasta')}
               nombre="hasta"
+              min={rango?.desde}
+              max={rango?.hasta}
             />
           </>
         ) : null}

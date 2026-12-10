@@ -5,7 +5,6 @@ import {
   ArchivosCargadosPage,
   CargarArchivosPage,
   CargarBiometricoPage,
-  CargarContingenciaPage,
   HistorialCargasPage,
   RevisarCargaPage,
 } from '../features/cargas/index.js';
@@ -28,6 +27,11 @@ import {
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
 import {
+  CargarContingenciaHoteleriaPage,
+  DatosDelPeriodoPage,
+  TrazabilidadRegistroPage,
+} from '../features/cierre/index.js';
+import {
   DetallePeticionExtraPage,
   HistorialPeticionesExtraPage,
   NuevaPeticionExtraPage,
@@ -47,7 +51,7 @@ export const VISTAS_POR_RUTA = {
   '/nutricion/historiales/cargas': HistorialCargasPage,
   '/hoteleria/archivos': ArchivosCargadosPage,
   '/hoteleria/archivos/biometrico': CargarBiometricoPage,
-  '/hoteleria/archivos/contingencia': CargarContingenciaPage,
+  '/hoteleria/archivos/contingencia': CargarContingenciaHoteleriaPage,
   '/hoteleria/cargas/:id': RevisarCargaPage,
   '/hoteleria/historiales/cargas': HistorialCargasPage,
   '/docencia/cargas/:id': RevisarCargaPage,
@@ -92,4 +96,8 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/medicos/convenios': MedicosConveniosPage,
   // P7 · médicos en hotelería
   '/hoteleria/medicos/comidas': ComidasMedicosPage,
+  // P8 · contingencia y datos del periodo
+  '/hoteleria/periodo/datos': DatosDelPeriodoPage,
+  '/hoteleria/periodos/:id/datos': DatosDelPeriodoPage,
+  '/hoteleria/periodos/:id/registros/:fuente/:registroId': TrazabilidadRegistroPage,
 };

@@ -189,6 +189,10 @@ def vincular_archivo(db: Session, carga_id: int, archivo_id: int) -> None:
     db.flush()
 
 
+def fila_por_id(db: Session, fila_id: int) -> FilaCarga | None:
+    return db.get(FilaCarga, fila_id)
+
+
 def obtener(db: Session, carga_id: int) -> Carga | None:
     return db.get(Carga, carga_id)
 
