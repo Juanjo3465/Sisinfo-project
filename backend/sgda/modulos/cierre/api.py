@@ -17,6 +17,7 @@ from sgda.modulos.cierre.esquemas import (
     AjustePrevisualizarEntrada,
     CerrarNovedadEntrada,
     CerrarPeriodoEntrada,
+    FiltrosAjustes,
     FiltrosNovedades,
     ResolverNovedadEntrada,
     SeguimientoEntrada,
@@ -123,10 +124,11 @@ def registrar_ajuste(
 @router.get("/periodos/{periodo_id}/ajustes")
 def listar_ajustes(
     periodo_id: int,
+    filtros: Annotated[FiltrosAjustes, Query()],
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> dict:
-    return servicio.listar_ajustes(db, usuario, periodo_id)
+    return servicio.listar_ajustes(db, usuario, periodo_id, filtros)
 
 
 @router.get("/ajustes/{ajuste_id}")

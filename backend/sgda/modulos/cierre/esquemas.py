@@ -78,6 +78,10 @@ class FiltrosNovedades(FiltrosBase):
     hasta: date | None = None
 
 
+class FiltrosAjustes(FiltrosBase):
+    """Paginación de `GET /periodos/{id}/ajustes` [API 12]."""
+
+
 # --- Salidas --------------------------------------------------------------------
 
 
@@ -101,6 +105,7 @@ __all__ = [
     "AjustePrevisualizarEntrada",
     "CerrarNovedadEntrada",
     "CerrarPeriodoEntrada",
+    "FiltrosAjustes",
     "FiltrosNovedades",
     "NovedadResumen",
     "RegistroAjuste",

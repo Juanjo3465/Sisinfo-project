@@ -217,26 +217,39 @@ def _crear_novedad_idempotente(db: Session, periodo_id: int, datos: dict) -> Nov
     return novedad
 
 
-def cruzar_periodo(db, trabajo, yo: str) -> dict:
-    """Trabajo de cruce de cierre: crea novedades de cierre de forma idempotente y
-    deja el periodo en `en_revision`. Reiniciable gracias a `(periodo_id, clave)`.
+LOTE_CRUCE = 100
 
-    El detalle del cruce de cada fuente (comidas sin convenio, sobre límite,
-    diferencias de biométrico) se consulta vía `puertos.py`; mientras P7 no esté
-    conectado, el cruce no genera esas novedades pero igual deja el periodo listo
-    para revisión (idempotente y seguro)."""
+
+def cruzar_periodo(db, trabajo, yo: str) -> dict:
+    """Trabajo de cruce de cierre: crea novedades de cierre por lotes con punto de
+    control (`guardar_punto_control` y `avanzar`), de forma idempotente por
+    `(periodo_id, clave)`, y deja el periodo en `en_revision` [LT 8.3], [API 12]."""
     periodo_id = int(trabajo.datos["periodo_id"])
     from sgda.modulos.cierre import puertos
 
     puerto = puertos.puerto_medicos()
+    with db.begin():
+        pendientes = _novedades_de_medicos(db, puerto, periodo_id) if puerto is not None else []
+    total = len(pendientes)
+    punto = trabajo.punto_control if isinstance(trabajo.punto_control, dict) else {}
+    inicio = int(punto.get("procesadas", 0) or 0)
+    if inicio < 0 or inicio > total:
+        inicio = 0
     creadas = 0
-    if puerto is not None:
+    for indice in range(inicio, total, LOTE_CRUCE):
+        lote = pendientes[indice : indice + LOTE_CRUCE]
+        procesadas = indice + len(lote)
         with db.begin():
-            for datos in _novedades_de_medicos(db, puerto, periodo_id):
+            for datos in lote:
                 if _crear_novedad_idempotente(db, periodo_id, datos) is not None:
                     creadas += 1
+            trabajos.avanzar(db, trabajo.id, procesadas, total)
+            trabajos.guardar_punto_control(db, trabajo.id, {"procesadas": procesadas})
     # Pasar a en_revision (idempotente: si ya está, no re-transiciona).
     with db.begin():
+        if total == 0:
+            trabajos.avanzar(db, trabajo.id, 0, 0)
+            trabajos.guardar_punto_control(db, trabajo.id, {"procesadas": 0})
         actual = parametros.obtener_periodo(db, periodo_id)
         if actual is not None and actual.estado == parametros.dominio.ESTADO_CERRANDO:
             parametros.cambiar_estado_periodo(
@@ -411,23 +424,29 @@ def agregar_seguimiento(
 @caso_de_uso
 def cerrar_novedad(db: Session, usuario: UsuarioActual, novedad_id: int, observacion: str) -> dict:
     """Cierra una `muchas_peticiones` dejando las peticiones (Nutrición/Enfermería)."""
-    exigir_permiso(usuario, "novedades.cerrar_muchas_peticiones")
+    from sgda.core.concurrencia import bloquear
     from sgda.modulos.cierre.modelos import SeguimientoNovedad
 
+    exigir_permiso(usuario, "novedades.cerrar_muchas_peticiones")
     novedad = _novedad_o_404(db, novedad_id)
     _exigir_destino(db, usuario, novedad)
     if novedad.tipo != dominio.TIPO_MUCHAS_PETICIONES:
         from sgda.core.errores import DatosInvalidos
 
         raise DatosInvalidos({"tipo": "Solo se cierran así las de «muchas peticiones»."})
+    # ORDEN_BLOQUEO (periodo -> novedad) [LT 7.4]
+    _validar_periodo_editable(db, novedad.periodo_id)
+    novedad = bloquear(db, Novedad, novedad_id)
     _exigir_abierta(db, novedad)
+    ahora = ahora_utc().replace(tzinfo=None)
     novedad.estado = dominio.ESTADO_CERRADA
     novedad.resolucion_observacion = observacion
     novedad.resuelta_por = None
+    novedad.resuelta_en = ahora
     db.add(
         SeguimientoNovedad(
             novedad_id=novedad.id,
-            en=ahora_utc().replace(tzinfo=None),
+            en=ahora,
             descripcion=f"Cerrada: {observacion}",
             usuario_id=usuario.id,
         )
@@ -524,13 +543,30 @@ def _validar_periodo_editable(db: Session, periodo_id: int) -> None:
 # --- Ajustes (T4) [API 12], [MD 12], S-26, CL-05/CL-06/CL-07 --------------------
 
 
-def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, novedad_id=None):
-    """Crea un `Ajuste` (+ detalles) dentro de la transacción del caso de uso.
-
-    En `accion='valor'` guarda concepto y monto (S-26, CL-06). En las demás acciones
-    deja los `AjusteDetalle` con `antes`/`despues` (la aplicación real en los módulos
-    dueños se conecta vía `puertos.py` cuando P3/P4/P5 estén integrados)."""
+def _registro_del_periodo(db: Session, periodo, accion: str, registro) -> None:
+    """[API 12 «Ajustes»]: un ajuste toca registros de su periodo."""
     from sgda.core.errores import DatosInvalidos
+    from sgda.modulos.cierre import ajustes
+
+    try:
+        fecha = ajustes.fecha_del_registro(db, accion, registro)
+    except KeyError as error:
+        raise NoEncontrado(f"El registro {registro.clase} #{registro.id} no existe.") from error
+    if fecha is not None and not periodo.desde <= fecha <= periodo.hasta:
+        raise DatosInvalidos(
+            {"registros": f"El registro {registro.clase} es del {fecha}, fuera del periodo."}
+        )
+
+
+def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, novedad_id=None):
+    """Crea un `Ajuste` y aplica sus registros con los módulos dueños, en la transacción
+    del caso de uso (CL-05). `accion='valor'` guarda solo concepto y monto (S-26, CL-06);
+    las demás llaman a P3, P4, P5 o P7 (`cierre/ajustes.py`) y guardan `AjusteDetalle`
+    con la tabla del modelo, el id real y `antes`/`despues`."""
+    from decimal import Decimal
+
+    from sgda.core.errores import DatosInvalidos
+    from sgda.modulos.cierre import ajustes
     from sgda.modulos.cierre.modelos import Ajuste, AjusteDetalle
 
     if datos.accion == dominio.ACCION_VALOR:
@@ -542,7 +578,17 @@ def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, n
         if not datos.registros:
             raise DatosInvalidos({"registros": "Indica al menos un registro para esta acción."})
         registros = datos.registros
-
+    periodo = parametros.obtener_periodo(db, periodo_id)
+    for r in registros:
+        _registro_del_periodo(db, periodo, datos.accion, r)
+    aplicados = [
+        ajustes.aplicar(db, usuario, datos.accion, r, datos.observacion) for r in registros
+    ]
+    valor = (
+        datos.valor
+        if datos.accion == dominio.ACCION_VALOR
+        else sum((a.valor for a in aplicados), Decimal("0"))
+    )
     ajuste = Ajuste(
         periodo_id=periodo_id,
         novedad_id=novedad_id,
@@ -550,20 +596,20 @@ def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, n
         concepto=datos.concepto if datos.accion == dominio.ACCION_VALOR else None,
         observacion=datos.observacion,
         registros=len(registros),
-        valor=_valor_ajuste(db, datos, registros),
+        valor=valor,
         registrado_por=usuario.id,
         registrado_en=ahora_utc().replace(tzinfo=None),
     )
     db.add(ajuste)
     db.flush()  # CL-05: obtiene ajuste.id para enlazar la novedad
-    for r in registros:
+    for a in aplicados:
         db.add(
             AjusteDetalle(
                 ajuste_id=ajuste.id,
-                tabla=r.clase,
-                registro_id=r.id or 0,
-                antes=None,
-                despues=r.datos,
+                tabla=a.tabla,
+                registro_id=a.registro_id,
+                antes=_json(a.antes),
+                despues=_json(a.despues),
             )
         )
     auditoria.registrar(
@@ -572,21 +618,23 @@ def _crear_ajuste(db: Session, usuario: UsuarioActual, periodo_id: int, datos, n
         "ajustar",
         tabla="ajuste",
         registro_id=ajuste.id,
-        despues={"accion": datos.accion, "periodo_id": periodo_id},
+        despues={"accion": datos.accion, "periodo_id": periodo_id, "valor": str(valor)},
     )
     return ajuste
 
 
-def _valor_ajuste(db: Session, datos, registros) -> object:
-    """Monto del ajuste en `Decimal`. En `valor` es el monto dado; en las demás, la
-    suma del costo vigente de cada registro (previsualización). Sin `float`."""
+def _json(valor):
+    """`antes`/`despues` serializables (fechas y montos como texto)."""
+    from datetime import date, datetime
     from decimal import Decimal
 
-    if datos.accion == dominio.ACCION_VALOR:
-        return datos.valor
-    # Para anadir/anular/modificar, el monto fino lo calculan los módulos dueños al
-    # aplicarse; aquí se deja 0 y la previsualización estima con costo vigente.
-    return Decimal("0")
+    if isinstance(valor, dict):
+        return {k: _json(v) for k, v in valor.items()}
+    if isinstance(valor, list):
+        return [_json(v) for v in valor]
+    if isinstance(valor, date | datetime | Decimal):
+        return str(valor)
+    return valor
 
 
 @caso_de_uso
@@ -601,8 +649,12 @@ def registrar_ajuste(db: Session, usuario: UsuarioActual, datos) -> dict:
 
 
 def previsualizar_ajuste(db: Session, usuario: UsuarioActual, datos) -> dict:
-    """`POST /ajustes/previsualizar`: calcula el impacto sin escribir (Decimal)."""
+    """`POST /ajustes/previsualizar`: el valor que sumaría o restaría el ajuste, con el costo
+    vigente en la fecha de cada registro, sin escribir (Decimal). Mismas reglas que
+    `POST /ajustes` (`cierre/ajustes.py`); el servidor calcula, nunca el cliente."""
     from decimal import Decimal
+
+    from sgda.modulos.cierre import ajustes
 
     exigir_permiso(usuario, "ajustes.registrar")
     if datos.accion == dominio.ACCION_VALOR:
@@ -614,34 +666,37 @@ def previsualizar_ajuste(db: Session, usuario: UsuarioActual, datos) -> dict:
         valor = datos.valor
         detalle = f"Ajuste de valor ({datos.concepto}): {valor}"
         return {"valor": str(valor), "registros": 0, "detalle": detalle}
-    # anadir/anular/modificar: estima con el costo vigente de cada registro.
-    total = Decimal("0")
+    if not datos.registros:
+        from sgda.core.errores import DatosInvalidos
+
+        raise DatosInvalidos({"registros": "Indica al menos un registro para esta acción."})
+    periodo = parametros.obtener_periodo(db, datos.periodo_id)
+    if periodo is None:
+        raise NoEncontrado("El periodo no existe.")
     lineas = []
+    total = Decimal("0")
     for r in datos.registros:
-        costo = _costo_estimado(db, r)
-        total += costo
-        lineas.append({"clase": r.clase, "costo": str(costo)})
-    if datos.accion == dominio.ACCION_ANULAR:
-        total = -total
+        _registro_del_periodo(db, periodo, datos.accion, r)
+        valor = ajustes.previsualizar(db, datos.accion, r)
+        total += valor
+        lineas.append({"clase": r.clase, "id": r.id, "valor": str(valor)})
     return {"valor": str(total), "registros": len(datos.registros), "lineas": lineas}
 
 
-def _costo_estimado(db: Session, registro) -> object:
-    """Costo vigente estimado de un registro para la previsualización. Sin P3/P4/P5
-    conectados, usa el costo que venga en `datos.costo` o 0 (se afina al integrar)."""
-    from decimal import Decimal
-
-    datos = registro.datos or {}
-    if "costo" in datos:
-        return Decimal(str(datos["costo"]))
-    return Decimal("0")
-
-
-def listar_ajustes(db: Session, usuario: UsuarioActual, periodo_id: int) -> dict:
+def listar_ajustes(db: Session, usuario: UsuarioActual, periodo_id: int, filtros=None) -> dict:
     if not _es_hoteleria(usuario):
         raise SinPermiso("Solo Hotelería ve los ajustes.")
-    ajustes = repositorio.ajustes_de_periodo(db, periodo_id)
-    return {"elementos": [_ajuste_dict(a) for a in ajustes], "total": len(ajustes)}
+    from sgda.core.paginacion import FiltrosBase, paginar
+
+    pagina = paginar(
+        db, repositorio.consulta_ajustes_de_periodo(periodo_id), filtros or FiltrosBase()
+    )
+    return {
+        "elementos": [_ajuste_dict(a) for a in pagina.elementos],
+        "total": pagina.total,
+        "pagina": pagina.pagina,
+        "tamano": pagina.tamano,
+    }
 
 
 def obtener_ajuste(db: Session, usuario: UsuarioActual, ajuste_id: int) -> dict:

@@ -161,6 +161,56 @@ def test_cruce_idempotente_no_duplica(app_cierre, monkeypatch):
         puertos.registrar_puerto_medicos(None)
 
 
+def test_cruce_por_lotes_guarda_punto_control_y_reanuda(app_cierre, monkeypatch):
+    """El cruce procesa por lotes, actualiza avance y punto de control y se puede reanudar."""
+    _app, ids, fabrica = app_cierre
+    monkeypatch.setattr(trabajos, "FabricaSesion", fabrica, raising=False)
+    monkeypatch.setattr(servicio, "LOTE_CRUCE", 2)
+
+    class _PuertoLotes:
+        def comidas_sin_marcacion(self, db, periodo_id):
+            return [
+                {
+                    "comida_medico_id": None,
+                    "fecha_servicio": date(2026, 11, dia),
+                    "franja_id": None,
+                    "medico_id": None,
+                    "servicio_id": None,
+                    "que_paso": f"Sin marcación día {dia}.",
+                    "valor_en_juego": 0,
+                }
+                for dia in (1, 2, 3, 4, 5)
+            ]
+
+        def comidas_fuera_de_convenio(self, db, periodo_id):
+            return []
+
+        def comidas_sobre_limite(self, db, periodo_id):
+            return []
+
+    from sgda.core.modelos import Trabajo
+    from sgda.modulos.parametros import servicio as parametros
+
+    puertos.registrar_puerto_medicos(_PuertoLotes())
+    try:
+        with fabrica() as db, db.begin():
+            parametros.cambiar_estado_periodo(db, ids["periodo_abierto"], "abierto", "cerrando")
+            t = trabajos.encolar(db, "cruzar_periodo", {"periodo_id": ids["periodo_abierto"]})
+            trabajo_id = t.id
+        # Simula reanudación desde el lote 1 (procesadas=2): crea las 3 restantes.
+        trabajo = _TrabajoFalso(ids["periodo_abierto"], trabajo_id=trabajo_id)
+        trabajo.punto_control = {"procesadas": 2}
+        with fabrica() as db:
+            res = servicio.cruzar_periodo(db, trabajo, "yo")
+        assert res["novedades_creadas"] == 3
+        with fabrica() as db:
+            fila = db.get(Trabajo, trabajo_id)
+            assert (fila.avance_hechas, fila.avance_total) == (5, 5)
+            assert fila.punto_control == {"procesadas": 5}
+    finally:
+        puertos.registrar_puerto_medicos(None)
+
+
 # --- Cierre automático ----------------------------------------------------------
 
 

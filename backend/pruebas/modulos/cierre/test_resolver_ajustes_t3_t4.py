@@ -319,3 +319,36 @@ def test_revisar_periodo_no_toca_resueltas_crea_tardia(app_cierre):
         assert (otra["creadas"], otra["cerradas"], otra["contradichas"]) == (0, 0, 0)
     finally:
         puertos.registrar_puerto_medicos(None)
+
+
+def test_listar_ajustes_pagina(cliente, app_cierre, sesion_de):
+    """GET /periodos/{id}/ajustes pagina con pagina y tamano [API 12]."""
+    _a, ids, _f = app_cierre
+    csrf = sesion_de(cliente, ids["usuarios"]["hoteleria"])
+    for i in range(3):
+        r = cliente.post(
+            "/api/v1/ajustes",
+            json={
+                "periodo_id": ids["periodo_revision"],
+                "accion": "valor",
+                "observacion": f"Ajuste paginado {i}.",
+                "concepto": "otro",
+                "valor": f"{(i + 1) * 1000}",
+            },
+            headers={"X-CSRF-Token": csrf, "Idempotency-Key": f"pag-ajuste-000{i}"},
+        )
+        assert r.status_code == 201, r.text
+    p1 = cliente.get(
+        f"/api/v1/periodos/{ids['periodo_revision']}/ajustes?pagina=1&tamano=2",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert p1.status_code == 200, p1.text
+    d1 = p1.json()
+    assert (d1["total"], d1["pagina"], d1["tamano"], len(d1["elementos"])) == (3, 1, 2, 2)
+    p2 = cliente.get(
+        f"/api/v1/periodos/{ids['periodo_revision']}/ajustes?pagina=2&tamano=2",
+        headers={"X-CSRF-Token": csrf},
+    )
+    assert p2.status_code == 200, p2.text
+    d2 = p2.json()
+    assert (d2["total"], d2["pagina"], d2["tamano"], len(d2["elementos"])) == (3, 2, 2, 1)
