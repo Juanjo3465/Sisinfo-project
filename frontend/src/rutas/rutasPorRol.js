@@ -268,6 +268,19 @@ export const RUTAS_POR_ROL = {
       paquete: 'P10',
       horario: 'NoAplica',
     },
+    {
+      ruta: '/hoteleria/periodos/:id/liquidacion',
+      titulo: 'Detalle del periodo',
+      paquete: 'P10',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
+      ruta: '/hoteleria/liquidacion',
+      titulo: 'Liquidación por rango',
+      paquete: 'P10',
+      horario: 'NoAplica',
+    },
     { ruta: '/hoteleria/reportes', titulo: 'Reportes', paquete: 'P11', horario: 'NoAplica' },
     {
       ruta: '/hoteleria/parametros',
