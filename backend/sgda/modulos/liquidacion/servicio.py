@@ -262,6 +262,20 @@ def liquidacion_del_periodo(db: Session, periodo_id: int) -> dict[str, Any]:
     )
 
 
+def total_actual_de_periodo(db: Session, periodo) -> tuple[dominio.Totales, str, bool]:
+    """Totales del periodo **sin guardar nada** (para el resumen de Inicio): la foto `final`
+    si ya existe; si no, el cálculo en vivo. Devuelve `(totales, estado, pendientes)`."""
+    if periodo.estado == "aprobado":
+        final = repositorio.obtener_foto(db, periodo.id, "final")
+        if final is not None:
+            totales = dominio.totales_desde_sumas(
+                final.subtotal, final.impuestos, final.valor_ajustes, int(final.registros)
+            )
+            return totales, "final", False
+    totales, _, _ = _calcular_periodo(db, periodo)
+    return totales, "provisional", eventos.hay_pendientes(db, EVENTOS_DE_LIQUIDACION)
+
+
 def congelar_liquidacion(db: Session, periodo_id: int) -> str:
     """Crea la foto `final` de un periodo aprobado (la llama el manejador de `PERIODO_APROBADO`).
 
