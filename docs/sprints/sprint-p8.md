@@ -41,7 +41,7 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | **Error corregido:** `peticiones.listar`/`detalle` son `@caso_de_uso` y chocaban con la lectura previa del periodo («A transaction is already begun»), lo que daba un 500. Ahora se llama a `cerrar_lectura(db)` antes [LT 7.2] | Implementado |
 | Nuevo `peticiones.servicio.trazabilidad_peticion` (P4, solo lectura): fila de carga y envío de origen de una petición, que `GET /peticiones-extra/{id}` no expone | Implementado |
 | Pruebas con P4 y P5 reales en lugar de dobles: envío de contingencia (`origen`, `tardio`, `fila_carga_id`, dieta marcada), `ya_registrado` real, motivo de filas omitidas, pestañas y trazabilidad de peticiones y envíos | Implementado |
-| CL-02 (mezcla de periodos): sigue con observación `fuera_del_periodo` por fila; se aparta del `400` de [API 12.1] | Pendiente (decisión de quien supervisa) |
+| CL-02 (mezcla de periodos): observación `fuera_del_periodo` por fila; decidido como [DT P8-D1](../decisiones-tecnicas.md) y reflejado en [API 12.1](../api/mapa-api.md) y la guía | Aprobado / Implementado |
 
 ## Pestañas de P4 y P5 (`p8/pestanas-p4-p5`)
 
