@@ -231,7 +231,9 @@ def cruzar_periodo(db, trabajo, yo: str) -> dict:
     with db.begin():
         pendientes = _novedades_de_medicos(db, puerto, periodo_id) if puerto is not None else []
     total = len(pendientes)
-    punto = trabajo.punto_control if isinstance(trabajo.punto_control, dict) else {}
+    trabajo_id = getattr(trabajo, "id", None)
+    punto_raw = getattr(trabajo, "punto_control", None)
+    punto = punto_raw if isinstance(punto_raw, dict) else {}
     inicio = int(punto.get("procesadas", 0) or 0)
     if inicio < 0 or inicio > total:
         inicio = 0
@@ -243,13 +245,14 @@ def cruzar_periodo(db, trabajo, yo: str) -> dict:
             for datos in lote:
                 if _crear_novedad_idempotente(db, periodo_id, datos) is not None:
                     creadas += 1
-            trabajos.avanzar(db, trabajo.id, procesadas, total)
-            trabajos.guardar_punto_control(db, trabajo.id, {"procesadas": procesadas})
+            if trabajo_id is not None:
+                trabajos.avanzar(db, trabajo_id, procesadas, total)
+                trabajos.guardar_punto_control(db, trabajo_id, {"procesadas": procesadas})
     # Pasar a en_revision (idempotente: si ya está, no re-transiciona).
     with db.begin():
-        if total == 0:
-            trabajos.avanzar(db, trabajo.id, 0, 0)
-            trabajos.guardar_punto_control(db, trabajo.id, {"procesadas": 0})
+        if total == 0 and trabajo_id is not None:
+            trabajos.avanzar(db, trabajo_id, 0, 0)
+            trabajos.guardar_punto_control(db, trabajo_id, {"procesadas": 0})
         actual = parametros.obtener_periodo(db, periodo_id)
         if actual is not None and actual.estado == parametros.dominio.ESTADO_CERRANDO:
             parametros.cambiar_estado_periodo(
