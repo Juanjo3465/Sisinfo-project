@@ -2521,3 +2521,42 @@ def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
 def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
     """Secciones con dietas programadas en una franja (la tarea de límites de P5 las revisa)."""
     return repositorio.secciones_con_dietas_de_franja(db, fecha, franja_id)
+
+
+def datos_para_novedad(
+    db: Session, *, dieta_ids: Iterable[int] = (), observacion_ids: Iterable[int] = ()
+) -> dict[str, dict[int, dict[str, Any]]]:
+    """Contrato con P9 (novedades `no_elaborada` y `no_entregada`, ajustes): ubicación,
+    menú y cantidad de dietas y observaciones, sin datos de salud. Una observación toma
+    paciente, fecha, franja y sección de su dieta. Solo lectura."""
+    observaciones = repositorio.por_ids(db, ObservacionDieta, set(observacion_ids))
+    ids = set(dieta_ids) | {o.dieta_programada_id for o in observaciones.values()}
+    dietas = repositorio.por_ids(db, DietaProgramada, ids)
+
+    def base(d: DietaProgramada) -> dict[str, Any]:
+        return {
+            "paciente_id": d.paciente_id,
+            "fecha": d.fecha,
+            "franja_id": d.franja_id,
+            "servicio_id": d.servicio_id,
+            "seccion_id": d.seccion_id,
+        }
+
+    return {
+        "dietas": {
+            d.id: {**base(d), "menu_dieta_id": d.menu_dieta_id, "cantidad": 1, "estado": d.estado}
+            for d in dietas.values()
+            if d.id in set(dieta_ids)
+        },
+        "observaciones": {
+            o.id: {
+                **base(dietas[o.dieta_programada_id]),
+                "menu_dieta_id": o.menu_dieta_id,
+                "cantidad": o.cantidad,
+                "estado": o.estado,
+                "dieta_id": o.dieta_programada_id,
+            }
+            for o in observaciones.values()
+            if o.dieta_programada_id in dietas
+        },
+    }

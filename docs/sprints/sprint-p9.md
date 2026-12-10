@@ -58,3 +58,14 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 | Novedades de cierre desde P7: `comida_sin_convenio` (`sin_convenio`), `comida_sobre_limite` (`sobre_limite`, `fuera_de_fecha`) y `diferencia_biometrico` (comidas `dentro` sin marcación). Las comidas anuladas no cuentan. `valor_en_juego` sale del costo vigente del menú | Implementado |
 | **P9-D5 (decisión del supervisor, 9 dic 2026):** `muchas_peticiones` se cierra con «Cerrar» (Nutrición o Enfermería) o sola cuando las peticiones del paciente en la franja bajan del umbral S-14 | Aprobado / Implementado |
 
+### `p9/manejadores-operativos`
+
+| Cambio | Estado |
+|---|---|
+| Nuevos manejadores (`cierre/operativas.py`): `PETICION_REGISTRADA` → `cambio_dieta_enviada` y `muchas_peticiones`; `PETICION_MODIFICADA` → reevalúa S-14 en la franja nueva y la anterior; `ENTREGA_MARCADA` → `no_elaborada` / `no_entregada`; `LIMITE_ENVIO_PASADO` → `envio_sin_confirmar`. Antes 5 de los 8 tipos de novedad nunca se creaban | Implementado (`test_integracion_operativas_p9.py`) |
+| Contrato de `ENTREGA_MARCADA` de P5 (guía §1.4) **aprobado sin cambios** por el supervisor (9 dic 2026) | Aprobado / Implementado |
+| Cierre solo de una novedad (`cerrar_sola`): estado `cerrada`, observación y seguimiento; nunca toca una resuelta | Implementado |
+| `valor_en_juego` de las novedades operativas: costo vigente del menú de cada elemento × cantidad | Implementado |
+| Lecturas nuevas de solo lectura para P9: `programacion.servicio.datos_para_novedad` (P3) y `peticiones.servicio.datos_para_novedad` (P4) | Implementado |
+| Una fecha sin periodo, o de un periodo aprobado, no crea novedad | Implementado |
+

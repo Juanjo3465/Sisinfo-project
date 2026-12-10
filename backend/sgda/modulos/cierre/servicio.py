@@ -709,33 +709,6 @@ def al_datos_tardios_incluidos(db: Session, datos: dict) -> None:
     trabajos.encolar(db, "revisar_periodo", {"periodo_id": int(periodo_id), "carga_id": carga_id})
 
 
-def al_peticion_cancelada(db: Session, datos: dict) -> None:
-    """Evento `PETICION_CANCELADA`: si las peticiones del paciente en esa (fecha, franja)
-    bajan del umbral S-14, cierra sola la novedad `muchas_peticiones` abierta (CL-10,
-    decisión P9-D5: se cierra con «Cerrar» o cuando el número baja del límite)."""
-    from sgda.modulos.cierre import puertos
-
-    puerto = puertos.puerto_pacientes()
-    paciente_id = datos.get("paciente_id")
-    fecha_txt = datos.get("fecha")
-    franja_id = datos.get("franja_id")
-    if paciente_id is None or fecha_txt is None or franja_id is None:
-        return
-    from datetime import date as _date
-
-    fecha = _date.fromisoformat(fecha_txt)
-    if puerto.supera_umbral_muchas_peticiones(db, int(paciente_id), fecha, int(franja_id)):
-        return
-    periodo_id = _periodo_de_fecha_id(db, fecha)
-    if periodo_id is None:
-        return
-    clave = dominio.clave_novedad(dominio.TIPO_MUCHAS_PETICIONES, fecha, franja_id, paciente_id)
-    novedad = repositorio.novedad_por_clave(db, periodo_id, clave)
-    if novedad is not None and novedad.estado == dominio.ESTADO_ABIERTA:
-        novedad.estado = dominio.ESTADO_CERRADA
-        novedad.resolucion_observacion = "Cerrada: ya no quedan peticiones en esa franja."
-
-
 def revisar_periodo(db, trabajo, yo: str) -> dict:
     """Revisión de datos tardíos [API 12.1], [MD 2.9], CL-09/CL-10.
 
@@ -793,7 +766,6 @@ def _registrar_cierre_en_bitacora(db, usuario, periodo_id: int) -> None:
 __all__ = [
     "agregar_seguimiento",
     "al_datos_tardios_incluidos",
-    "al_peticion_cancelada",
     "aprobar_periodo",
     "cerrar_novedad",
     "cerrar_periodo",
