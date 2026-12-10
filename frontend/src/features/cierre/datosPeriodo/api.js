@@ -46,14 +46,6 @@ export function usePeriodo(periodoId) {
   });
 }
 
-export function useRegistrosPeriodo(periodoId, filtros) {
-  return useQuery({
-    queryKey: ['datos-periodo', 'registros', periodoId, filtros],
-    queryFn: () => api(`/periodos/${periodoId}/registros?${cadena(filtros)}`),
-    enabled: Boolean(periodoId),
-  });
-}
-
 export function useTrazabilidad(periodoId, fuente, registroId) {
   return useQuery({
     queryKey: ['datos-periodo', 'trazabilidad', periodoId, fuente, registroId],
