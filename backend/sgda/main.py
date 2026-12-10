@@ -133,6 +133,42 @@ def _conectar_verificador_periodo() -> None:
     except ValueError:
         pass
 
+    def _resolver_periodos(db, ids):
+        resultado = {}
+        for pid in ids:
+            p = parametros_servicio.obtener_periodo(db, pid)
+            if p is not None:
+                resultado[pid] = {"nombre": f"{p.desde} — {p.hasta}", "estado": p.estado}
+        return resultado
+
+    def _resolver_franjas(db, ids):
+        franjas = parametros_servicio.obtener_franjas_por_ids(db, ids)
+        return {fid: {"nombre": info["nombre"]} for fid, info in franjas.items()}
+
+    for clase, fn in (("periodo", _resolver_periodos), ("franja", _resolver_franjas)):
+        try:
+            cargas_servicio.registrar_resolutor(clase, fn)
+        except ValueError:
+            pass
+
+    if find_spec("sgda.modulos.programacion.servicio") is not None:
+        from sgda.modulos.programacion import servicio as programacion_servicio
+
+        def _resolver_secciones(db, ids):
+            buscados = set(ids)
+            resultado = {}
+            for area in programacion_servicio.listar_servicios(db).areas:
+                for srv in area.servicios:
+                    for sec in srv.secciones:
+                        if sec.id in buscados:
+                            resultado[sec.id] = {"nombre": sec.nombre, "codigo": sec.codigo}
+            return resultado
+
+        try:
+            cargas_servicio.registrar_resolutor("seccion", _resolver_secciones)
+        except ValueError:
+            pass
+
 
 def crear_app() -> FastAPI:
     _validar_config()

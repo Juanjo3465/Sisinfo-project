@@ -15,6 +15,7 @@ import {
   Seccion,
 } from '../../components/ui/index.js';
 import { RequisitosContrasena } from './RequisitosContrasena.jsx';
+import { Campana } from '../inicio/index.js';
 import { formatearFechaHora } from './fechaHora.js';
 import { cumplePoliticaContrasena } from './politicaContrasena.js';
 import estilos from './Acceso.module.css';
@@ -160,6 +161,7 @@ export function MiCuentaPage({
       sesion={sesion}
       rolBase={rolBase}
       menu={forzarCambio ? { ...menu, secciones: [], pestanasMovil: [], masMovil: [] } : menu}
+      slotCampana={forzarCambio ? undefined : <Campana rolBase={rolBase} />}
       rutaActual={rutaActual}
       horario="NoAplica"
       titulo="Mi cuenta"

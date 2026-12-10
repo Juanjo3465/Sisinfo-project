@@ -1,16 +1,15 @@
-"""Puertos de `liquidacion` hacia paquetes que escribe otra persona [guía P10 sección 6].
+"""Puertos de `liquidacion` hacia `cierre` (P9) [guía P10 sección 6].
 
-`liquidacion` (nivel 7) consulta datos que viven en módulos de niveles inferiores. Mientras uno
-de ellos no esté en `main`, su fuente se registra aquí y, si nadie la registró, el puerto
-responde con un valor neutro. Cuando el paquete llega, registra su función desde su propio
-`manejadores.py` o `resumen.py` y `liquidacion` no cambia.
+`liquidacion` (nivel 7) consulta datos de `cierre` (nivel 6). Por defecto usa los servicios
+reales de `cierre`, y expone `registrar_fuente_cierre` / `registrar_fuente_resoluciones` para
+que las pruebas unitarias puedan inyectar dobles.
 
 Hoy hay dos puertos:
 
 - **Ajustes de solo valor** (P9, `cierre`; S-26, CL-03): los ajustes `accion='valor'` no crean
-  `servicio_prestado`, se suman aparte y entran al total. Sin P9, no hay ajustes.
+  `servicio_prestado`, se suman aparte y entran al total.
 - **Resolución de novedades** (P9, `cierre`; CL-04): decide si una dieta, observación o petición
-  `no_entregada` se paga. Sin P9 nada está resuelto y lo `no_entregada` queda sin liquidar.
+  `no_entregada` se paga.
 """
 
 from __future__ import annotations
