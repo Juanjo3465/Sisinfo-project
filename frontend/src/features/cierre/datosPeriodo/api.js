@@ -32,14 +32,13 @@ export function usePeriodoDeFecha(fecha) {
 export function usePeriodo(periodoId) {
   return useQuery({
     queryKey: ['datos-periodo', 'periodo', periodoId],
+    // `GET /periodos/{id}` (P9). Un periodo que no existe es «vacío», no un error.
     queryFn: async () => {
-      let pagina = 1;
-      for (;;) {
-        const respuesta = await api(`/periodos?${cadena({ pagina, tamano: 200 })}`);
-        const encontrado = respuesta.elementos.find((p) => String(p.id) === String(periodoId));
-        if (encontrado) return encontrado;
-        if (pagina * 200 >= respuesta.total) return null;
-        pagina += 1;
+      try {
+        return await api(`/periodos/${Number(periodoId)}`);
+      } catch (error) {
+        if (error?.estado === 404) return null;
+        throw error;
       }
     },
     enabled: Boolean(periodoId),

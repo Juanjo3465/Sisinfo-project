@@ -12,7 +12,7 @@ import {
 import { ETIQUETA_TIPO, useAprobarPeriodo, usePeriodo } from './api.js';
 import estilos from './Cierre.module.css';
 
-export function AprobacionCierrePage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
+export function AprobacionCierrePage({ propsPantalla }) {
   const { id } = useParams();
   const navegar = useNavigate();
   const periodoId = Number(id);
@@ -36,17 +36,12 @@ export function AprobacionCierrePage({ sesion, rolBase, menu, alSalir, tema, alC
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual="/hoteleria/periodo"
       horario="NoAplica"
       migas={[{ texto: 'Periodo', a: `/hoteleria/periodos/${periodoId}` }]}
       destinoVolver={`/hoteleria/periodos/${periodoId}`}
       titulo="Aprobación del cierre"
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       {!estado.listo ? (
         estado.elemento

@@ -27,8 +27,15 @@ import {
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
 import {
+  AprobacionCierrePage,
+  BandejaNovedadesPage,
   CargarContingenciaHoteleriaPage,
   DatosDelPeriodoPage,
+  DetalleAjustePage,
+  DetallePeriodoPage,
+  DetalleResolverNovedadPage,
+  HistorialAjustesPage,
+  NuevoAjustePage,
   TrazabilidadRegistroPage,
 } from '../features/cierre/index.js';
 import {
@@ -100,4 +107,21 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/periodo/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/registros/:fuente/:registroId': TrazabilidadRegistroPage,
+  // P9 · cierre, novedades y ajustes
+  '/hoteleria/periodo': DetallePeriodoPage,
+  '/hoteleria/periodos/:id': DetallePeriodoPage,
+  '/hoteleria/periodos/:id/aprobar': AprobacionCierrePage,
+  '/hoteleria/historiales/ajustes': HistorialAjustesPage,
+  '/hoteleria/ajustes/nuevo': NuevoAjustePage,
+  '/hoteleria/ajustes/:id': DetalleAjustePage,
+  '/hoteleria/novedades': BandejaNovedadesPage,
+  '/hoteleria/novedades/:id': DetalleResolverNovedadPage,
+  '/nutricion/novedades': BandejaNovedadesPage,
+  '/nutricion/novedades/:id': DetalleResolverNovedadPage,
+  '/enfermeria/novedades': BandejaNovedadesPage,
+  '/enfermeria/novedades/:id': DetalleResolverNovedadPage,
+  '/contratista/novedades': BandejaNovedadesPage,
+  '/contratista/novedades/:id': DetalleResolverNovedadPage,
+  '/docencia/novedades': BandejaNovedadesPage,
+  '/docencia/novedades/:id': DetalleResolverNovedadPage,
 };

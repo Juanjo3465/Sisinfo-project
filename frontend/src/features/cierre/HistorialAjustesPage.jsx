@@ -15,7 +15,7 @@ const ETIQUETA_ACCION = {
   valor: 'Valor',
 };
 
-export function HistorialAjustesPage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
+export function HistorialAjustesPage({ propsPantalla }) {
   const navegar = useNavigate();
   const { puede } = useSesion();
   const [periodoId, setPeriodoId] = useState('');
@@ -28,16 +28,11 @@ export function HistorialAjustesPage({ sesion, rolBase, menu, alSalir, tema, alC
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual="/hoteleria/historiales/ajustes"
       horario="NoAplica"
       titulo="Historial de ajustes"
       subtitulo="Ajustes registrados por periodo"
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       <div className={estilos.formulario}>
         <CampoTexto

@@ -19,4 +19,10 @@ export {
   useObservacionesCarga,
   useSubirCarga,
 } from './api.js';
-export { ESTADOS_CARGA, SUBTIPOS_CONTINGENCIA, TIPOS_CARGA, TIPOS_OBSERVACION } from './tipos.js';
+export {
+  ESTADOS_CARGA,
+  SUBTIPOS_CONTINGENCIA,
+  TIPOS_CARGA,
+  TIPOS_OBSERVACION,
+  etiquetaTipoCarga,
+} from './tipos.js';

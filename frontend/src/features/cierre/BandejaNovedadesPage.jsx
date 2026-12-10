@@ -16,7 +16,8 @@ const ESTADOS = [
   { valor: 'cerrada', texto: 'Cerradas' },
 ];
 
-export function BandejaNovedadesPage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
+export function BandejaNovedadesPage({ propsPantalla }) {
+  const { rolBase } = propsPantalla;
   const navegar = useNavigate();
   const { usuario } = useSesion();
   const base = usuario?.rol_base ?? rolBase ?? '';
@@ -33,16 +34,11 @@ export function BandejaNovedadesPage({ sesion, rolBase, menu, alSalir, tema, alC
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual={base === 'hoteleria' ? '/hoteleria/novedades' : `/${base}/novedades`}
       horario="NoAplica"
       titulo="Novedades"
       subtitulo="Lo que hay que revisar del periodo"
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       <GrupoChipsFiltro etiqueta="Estado de la novedad" className={estilos.filtros}>
         {ESTADOS.map((e) => (
