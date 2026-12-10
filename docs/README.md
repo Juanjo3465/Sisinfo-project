@@ -5,6 +5,7 @@ Sistema de Gestión de Dietas y Alimentación (MVP de Hotelería del Hospital Mi
 | Tema | Documento dueño |
 |---|---|
 | Qué es el sistema y para quién | [contexto-sgda.md](contexto-sgda.md) |
+| Cómo ejecutarlo en local (clonar y levantar) | [guias/ejecucion-local.md](guias/ejecucion-local.md) |
 | Cómo se programa (capas, transacciones, seguridad, pruebas) | [guias/lineamientos-tecnicos.md](guias/lineamientos-tecnicos.md) |
 | Contrato de la API | [api/mapa-api.md](api/mapa-api.md) |
 | Tablas y reglas de negocio | [modelo/modelo-datos.md](modelo/modelo-datos.md) |

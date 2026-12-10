@@ -12,7 +12,9 @@ if [[ -f "$DIR/sgda.crt" && -f "$DIR/sgda.key" ]]; then
     exit 0
 fi
 
-openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
+# En Git Bash (Windows) MSYS convierte "/C=CO/..." en una ruta de Windows y openssl
+# falla; se excluye solo ese argumento de la conversión (en Linux/macOS no influye).
+MSYS2_ARG_CONV_EXCL="/C=" openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
     -keyout "$DIR/sgda.key" -out "$DIR/sgda.crt" \
     -subj "/C=CO/ST=Bogota/O=SGDA/CN=localhost" \
     -addext "subjectAltName=DNS:localhost,DNS:sgda.hospital.local"
