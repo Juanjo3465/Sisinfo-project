@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import itertools
 from dataclasses import replace
-from datetime import date
+from datetime import date, datetime
 from decimal import Decimal
 
 import pytest
@@ -20,9 +20,10 @@ from sqlalchemy import text
 from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.seguridad import UsuarioActual, usuario_actual
+from sgda.modulos.consumos_medicos.modelos import ComidaMedico
 from sgda.modulos.liquidacion.api import router
 from sgda.modulos.liquidacion.modelos import ServicioPrestado
-from sgda.modulos.parametros.modelos import Periodo
+from sgda.modulos.parametros.modelos import Costo, Impuesto, Periodo
 
 _contador = itertools.count(1)
 
@@ -108,6 +109,68 @@ def crear_servicio(
     db.add(fila)
     db.flush()
     db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+    return fila.id
+
+
+def _sin_fk(db, fila) -> None:
+    """Inserta `fila` sin exigir sus padres (otros paquetes) y vuelve a activar las FK."""
+    db.execute(text("SET FOREIGN_KEY_CHECKS=0"))
+    db.add(fila)
+    db.flush()
+    db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
+
+
+def crear_costo(db, valor: str, *, menu_dieta_id: int = 1, franja_id: int = 1) -> int:
+    fila = Costo(
+        menu_dieta_id=menu_dieta_id,
+        franja_id=franja_id,
+        valor=Decimal(valor),
+        vigente_desde=date(2026, 1, 1),
+        motivo="prueba",
+        registrado_por=1,
+        registrado_en=datetime(2026, 1, 1),
+    )
+    _sin_fk(db, fila)
+    return fila.id
+
+
+def crear_impuesto(db, porcentaje: str, concepto: str = "menu_medico") -> None:
+    _sin_fk(
+        db,
+        Impuesto(
+            concepto=concepto,
+            nombre="IVA",
+            porcentaje=Decimal(porcentaje),
+            vigente_desde=date(2026, 1, 1),
+            motivo="prueba",
+            registrado_por=1,
+            registrado_en=datetime(2026, 1, 1),
+        ),
+    )
+
+
+def crear_comida(
+    db,
+    fecha: date,
+    *,
+    estado_convenio: str = "dentro",
+    marcacion_id: int | None = None,
+    medico_id: int = 1,
+    franja_id: int = 1,
+) -> int:
+    fila = ComidaMedico(
+        medico_id=medico_id,
+        fecha=fecha,
+        franja_id=franja_id,
+        menu_dieta_id=1,
+        menu_de_convenio=True,
+        origen="sistema",
+        estado_convenio=estado_convenio,
+        marcacion_id=marcacion_id,
+        registrada_por=1,
+        registrada_en=datetime(2026, 3, 1),
+    )
+    _sin_fk(db, fila)
     return fila.id
 
 

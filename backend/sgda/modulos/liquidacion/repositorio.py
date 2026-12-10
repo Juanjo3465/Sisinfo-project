@@ -141,6 +141,44 @@ def resumen_por_dimension(db: Session, periodo_id: int, dimension: str) -> list:
     return list(db.execute(consulta).all())
 
 
+# --- Escritura de servicios prestados ---------------------------------------------
+
+
+def obtener_por_clave(
+    db: Session, clave_origen: str, *, bloquear: bool = False
+) -> ServicioPrestado | None:
+    consulta = select(SP).where(SP.clave_origen == clave_origen)
+    if bloquear:
+        consulta = consulta.with_for_update()
+    return db.scalar(consulta)
+
+
+def upsert_servicio_prestado(
+    db: Session, clave_origen: str, valores: dict
+) -> tuple[ServicioPrestado, bool]:
+    """Crea o actualiza la fila de `clave_origen` y devuelve `(fila, creada)`.
+
+    Idempotente y segura ante dos manejadores a la vez (CL-02): la restricción única de
+    `clave_origen` decide quién crea; el otro vuelve a leer la fila y la actualiza."""
+    fila = obtener_por_clave(db, clave_origen, bloquear=True)
+    creada = False
+    if fila is None:
+        try:
+            with db.begin_nested():
+                fila = SP(clave_origen=clave_origen, **valores)
+                db.add(fila)
+                db.flush()
+            return fila, True
+        except IntegrityError:
+            fila = obtener_por_clave(db, clave_origen, bloquear=True)
+            if fila is None:
+                raise
+    for campo, valor in valores.items():
+        setattr(fila, campo, valor)
+    db.flush()
+    return fila, creada
+
+
 # --- Fotos de liquidación ---------------------------------------------------------
 
 
@@ -253,7 +291,9 @@ __all__ = [
     "consulta_detalle",
     "guardar_foto",
     "obtener_foto",
+    "obtener_por_clave",
     "resumen_de_foto",
     "resumen_por_dimension",
     "sumar",
+    "upsert_servicio_prestado",
 ]

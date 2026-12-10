@@ -258,6 +258,35 @@ def liquidacion_del_periodo(db: Session, periodo_id: int) -> dict[str, Any]:
     )
 
 
+def congelar_liquidacion(db: Session, periodo_id: int) -> str:
+    """Crea la foto `final` de un periodo aprobado (la llama el manejador de `PERIODO_APROBADO`).
+
+    Idempotente (CL-02): si la foto final ya existe no la toca, ni siquiera si cambiaron los
+    datos después. Un periodo que no está `aprobado` se ignora. Devuelve `creada`, `existente`
+    o `ignorada`. Quien llama ya está en una transacción."""
+    periodo = parametros_servicio.obtener_periodo(db, periodo_id)
+    if periodo is None or periodo.estado != "aprobado":
+        return "ignorada"
+    if repositorio.obtener_foto(db, periodo.id, "final", bloquear=True) is not None:
+        return "existente"
+    totales, cuantos, resumen = _calcular_periodo(db, periodo)
+    repositorio.guardar_foto(
+        db,
+        periodo_id=periodo.id,
+        estado="final",
+        calculada_en=ahora_utc(),
+        subtotal=totales.subtotal,
+        impuestos=totales.impuestos,
+        valor_ajustes=totales.valor_ajustes,
+        total=totales.total,
+        registros=totales.registros,
+        ajustes_incluidos=cuantos,
+        resumen=resumen,
+        sobrescribir=False,
+    )
+    return "creada"
+
+
 def obtener_liquidacion_periodo(
     db: Session, usuario: UsuarioActual, periodo_id: int
 ) -> dict[str, Any]:
