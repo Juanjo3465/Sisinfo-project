@@ -10,6 +10,7 @@ import { useDietas, useFranjasPacientes, useServicios } from './api.js';
 import { TablaDietas } from './TablaDietas.jsx';
 import { ESTADOS_DIETA, opcionesPisos, opcionesSecciones, rutaDetalleDe } from './textos.js';
 import estilos from './Programacion.module.css';
+import { fechaEnRango } from '../../fechas.js';
 
 const TAMANO = 25;
 
@@ -92,7 +93,7 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {}, rango, rutaDetalle 
           valor={filtros.desde}
           min={rango?.desde}
           max={rango?.hasta}
-          alCambiar={(desde) => cambiar({ desde })}
+          alCambiar={(desde) => cambiar({ desde: fechaEnRango(desde, rango, 'desde') })}
           mostrarAyuda={false}
         />
         <CampoTexto
@@ -101,7 +102,7 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {}, rango, rutaDetalle 
           valor={filtros.hasta}
           min={rango?.desde}
           max={rango?.hasta}
-          alCambiar={(hasta) => cambiar({ hasta })}
+          alCambiar={(hasta) => cambiar({ hasta: fechaEnRango(hasta, rango, 'hasta') })}
           mensajeError={
             rangoInvertido
               ? 'La fecha final es anterior a la inicial.'

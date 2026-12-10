@@ -17,12 +17,15 @@ import estilos from './DatosPeriodo.module.css';
 
 function ContenidoPestana({ periodo, fuente }) {
   const base = rutaRegistros(periodo.id);
+  // Las 5 consultas son las de sus módulos dueños [PLAN «Trabajo repetido»], fijadas al
+  // periodo con `rango` y enlazadas a la Trazabilidad de cada registro.
+  const rango = { desde: periodo.desde, hasta: periodo.hasta };
   if (fuente === 'programacion') {
     return (
       <Seccion titulo="Programación de dietas">
         <ConsultaDietas
           rolBase="hoteleria"
-          rango={{ desde: periodo.desde, hasta: periodo.hasta }}
+          rango={rango}
           rutaDetalle={(id) => `${base}/programacion/${id}`}
         />
       </Seccion>
@@ -31,8 +34,8 @@ function ContenidoPestana({ periodo, fuente }) {
   if (fuente === 'marcaciones') {
     return (
       <ConsultaMarcaciones
-        desdeInicial={periodo.desde}
-        hastaInicial={periodo.hasta}
+        rango={rango}
+        rutaDetalle={(id) => `${base}/marcaciones/${id}`}
         tituloSeccion="Marcaciones del biométrico"
       />
     );
@@ -40,8 +43,7 @@ function ContenidoPestana({ periodo, fuente }) {
   if (fuente === 'comidas') {
     return (
       <ConsultaComidasMedicos
-        desdeInicial={periodo.desde}
-        hastaInicial={periodo.hasta}
+        rango={rango}
         clavePreferencias={null}
         rutaDetalleBase={`${base}/comidas`}
         mostrarAccionNueva={false}
@@ -49,7 +51,6 @@ function ContenidoPestana({ periodo, fuente }) {
       />
     );
   }
-  const rango = { desde: periodo.desde, hasta: periodo.hasta };
   if (fuente === 'peticiones') {
     return (
       <Seccion titulo="Peticiones extra">

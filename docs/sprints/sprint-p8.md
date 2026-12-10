@@ -77,6 +77,20 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | Trazabilidad: «Origen» distingue Contingencia, Carga de archivo y Sistema. Antes una dieta de una lista de Dinámica salía como «Sistema» | Implementado |
 | `PC-03` consulta las comidas del día una vez por fila (`comidas_del_periodo_para_cruce`). Aceptable para los tamaños del MVP; si los formatos reales son grandes, conviene que P7 exponga una consulta puntual | Pendiente (deuda conocida) |
 
+## Correcciones de la revisión general (`p8/correcciones-revision`)
+
+| Hallazgo | Corrección | Estado |
+|---|---|---|
+| `PC-03`: una comida repetida en el archivo podía quedar sin aplicar ninguna de sus dos copias (cada una veía a la otra como duplicada) | Solo una fila **anterior** cuenta como la otra copia | Implementado (`test_s17_pc03_comida_repetida_en_el_archivo_entra_una_vez`) |
+| CSV de Excel en español (cp1252): perdía las tildes y no reconocía «Historia clínica» ni «Sección» | Se lee como UTF-8 y, si no lo es, como cp1252 (igual que los lectores de P3 y P7) | Implementado |
+| `.xls`: la hora 00:00 se leía como la fecha 1899-12-31 | La fecha base de Excel se mira antes que «medianoche = fecha» | Implementado |
+| «12:00 m.» y «14:00 hrs» no se reconocían como horas | Se quita el sufijo | Implementado |
+| Pestañas: borrar una fecha mostraba registros de fuera del periodo (el dueño usa los últimos 15 días) | `fechaEnRango` (`src/fechas.js`) en las 5 consultas: una fecha vacía o fuera vuelve al periodo; `ConsultaMarcaciones` y `ConsultaComidasMedicos` aceptan `rango` | Implementado |
+| La pestaña Marcaciones no llevaba a la Trazabilidad | `ConsultaMarcaciones` acepta `rutaDetalle` | Implementado |
+| Enlaces a pantallas de P9 que aún no existen («Ver ajuste», volver a «Detalle del periodo») | `hayRutaHoteleria`: se enlazan solo cuando P9 registra su ruta | Implementado |
+| `registros.py` consultaba `Novedad`, `Ajuste` y `AjusteDetalle` directamente | Las consultas pasan a `cierre/repositorio_registros.py` (archivo propio de P8, no choca con P9) | Implementado |
+| Sin tope de días en `GET /periodos/{id}/registros` | `TOPE_DIAS` (93) como las consultas de los dueños [API 1.5] | Implementado |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |

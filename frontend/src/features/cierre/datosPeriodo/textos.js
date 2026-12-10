@@ -1,3 +1,5 @@
+import { RUTAS_POR_ROL } from '../../../rutas/rutasPorRol.js';
+
 import { formatearFechaLarga } from '../../../formato.js';
 
 export const FUENTES = [
@@ -52,4 +54,13 @@ export function rutaDatos(periodoId) {
 
 export function rutaRegistros(periodoId) {
   return `/hoteleria/periodos/${periodoId}/registros`;
+}
+
+/**
+ * ¿Hay una pantalla de Hotelería registrada con ese patrón? P8 entra antes que P9: los
+ * enlaces a pantallas de P9 (detalle del periodo, detalle del ajuste) solo se muestran
+ * cuando P9 registra su ruta, en vez de llevar a «Página no encontrada».
+ */
+export function hayRutaHoteleria(patron) {
+  return RUTAS_POR_ROL.hoteleria.some((r) => r.ruta === patron);
 }

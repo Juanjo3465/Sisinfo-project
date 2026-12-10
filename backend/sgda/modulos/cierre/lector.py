@@ -100,10 +100,12 @@ def _texto_celda(valor: Any) -> str | None:
     if valor is None:
         return None
     if isinstance(valor, datetime):
+        # Una celda de solo hora llega con la fecha base de Excel (1899-12-30/31, o 1900):
+        # se mira antes que «medianoche = fecha» para que 00:00 siga siendo una hora.
+        if valor.year < 1901:
+            return valor.strftime("%H:%M")
         if valor.time() == time(0, 0):
             return valor.date().isoformat()
-        if valor.date() == date(1899, 12, 30) or valor.year < 1901:
-            return valor.strftime("%H:%M")
         return valor.strftime("%Y-%m-%dT%H:%M")
     if isinstance(valor, date):
         return valor.isoformat()
@@ -141,7 +143,12 @@ def _matriz_xls(contenido: bytes) -> list[list[Any]]:
 
 
 def _matriz_csv(contenido: bytes) -> list[list[Any]]:
-    texto = contenido.decode("utf-8-sig", errors="replace")
+    # Excel en español guarda el CSV en cp1252: si no es UTF-8 válido se lee así, como los
+    # lectores de P3 y P7 (sin esto, «Historia clínica» o «Sección» no se reconocen).
+    try:
+        texto = contenido.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = contenido.decode("cp1252", errors="replace")
     muestra = texto[:4096]
     try:
         dialecto = csv.Sniffer().sniff(muestra, delimiters=",;\t")
@@ -208,6 +215,9 @@ def hora_de_texto(texto: str | None) -> time | None:
     sufijo = re.search(r"\b([ap]) ?m\b", limpio)
     if sufijo is not None:
         limpio = limpio[: sufijo.start()].strip()
+    else:
+        # «12:00 m.» (meridiano) y «14:00 h» / «14:00 hrs»: el sufijo no cambia la hora.
+        limpio = re.sub(r" (m|h|hs|hrs|horas)$", "", limpio)
     partes = re.search(r"(\d{1,2}) (\d{2})(?: \d{2})?$", limpio) or re.fullmatch(
         r"(\d{1,2})(\d{2})", limpio
     )
@@ -579,7 +589,9 @@ class LectorContingencia:
                 for f in cargas.filas_de_carga_por_medico_fecha(
                     db, carga.carga_id, medico_id, fecha, excluir_numero_fila=numero_fila
                 )
-                if f.vinculos.get("franja_id") == franja["id"]
+                # Solo una fila ANTERIOR es «la otra copia»: si no, al aplicar cada fila del
+                # par vería a la otra y ninguna entraría.
+                if f.vinculos.get("franja_id") == franja["id"] and f.numero_fila < numero_fila
             ),
             None,
         )

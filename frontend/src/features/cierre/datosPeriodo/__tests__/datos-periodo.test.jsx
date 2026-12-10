@@ -7,6 +7,7 @@ import { servidor } from '../../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../../pruebas/manejadores.js';
 import { renderizarConRouter } from '../../../../pruebas/renderizarConRouter.jsx';
 import { RutasSgda } from '../../../../rutas/RutasSgda.jsx';
+import { RUTAS_POR_ROL } from '../../../../rutas/rutasPorRol.js';
 
 const HOTELERIA = {
   ...USUARIOS_SEMILLA.hoteleria,
@@ -383,6 +384,11 @@ describe('Datos del periodo', () => {
     const desde = screen.getByLabelText('Desde');
     expect(desde).toHaveAttribute('min', '2026-12-01');
     expect(desde).toHaveAttribute('max', '2026-12-31');
+    // Borrar la fecha no deja la consulta sin rango (el dueño usaría los últimos días).
+    fireEvent.change(desde, { target: { value: '' } });
+    expect(desde).toHaveValue('2026-12-01');
+    fireEvent.change(desde, { target: { value: '2026-10-05' } });
+    expect(desde).toHaveValue('2026-12-01');
   });
 
   it('marcaciones y comidas de médicos usan el rango del periodo', async () => {
@@ -392,6 +398,11 @@ describe('Datos del periodo', () => {
     expect(pedidas.some((u) => u.includes('/marcaciones') && u.includes('desde=2026-12-01'))).toBe(
       true
     );
+    const aMarcacion = screen
+      .getAllByRole('link')
+      .map((l) => l.getAttribute('href'))
+      .filter((h) => h.includes('/registros/marcaciones/'));
+    expect(aMarcacion).toContain('/hoteleria/periodos/5/registros/marcaciones/15');
     await usuario.click(screen.getByRole('radio', { name: 'Comidas de médicos' }));
     await waitFor(() =>
       expect(
@@ -431,9 +442,8 @@ describe('Trazabilidad del registro', () => {
     expect(screen.getByText('dinamica-7dic.xlsx')).toBeInTheDocument();
     expect(screen.getByText('N.º 2')).toBeInTheDocument();
     expect(screen.getByText('Cambio de dieta después del envío')).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: 'Ver ajuste #3' }).getAttribute('href')).toBe(
-      '/hoteleria/ajustes/3'
-    );
+    // El detalle del ajuste es de P9: sin su ruta registrada no se enlaza (no lleva a 404).
+    expect(screen.queryByRole('link', { name: 'Ver ajuste #3' })).toBeNull();
     expect(
       screen.getByRole('link', { name: 'Ver el registro completo' }).getAttribute('href')
     ).toBe('/hoteleria/dietas/31');
@@ -512,14 +522,37 @@ describe('Cargar formato de contingencia (Hotelería)', () => {
     expect(await screen.findByText('Fecha fuera de los periodos')).toBeInTheDocument();
   });
 
-  it('desde Detalle del periodo: muestra el periodo, avisa otra fecha y vuelve a su detalle', async () => {
+  it('con ?periodo= y sin la ruta de P9: muestra el periodo y vuelve a Archivos cargados', async () => {
     abrir('/hoteleria/archivos/contingencia?periodo=4');
     expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
-    await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
-        '/hoteleria/periodos/4'
-      )
+    expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
+      '/hoteleria/archivos'
     );
+  });
+
+  it('desde Detalle del periodo (P9 registrado): avisa otra fecha y vuelve a su detalle', async () => {
+    const rutaP9 = {
+      ruta: '/hoteleria/periodos/:id',
+      titulo: 'Detalle del periodo',
+      paquete: 'P9',
+    };
+    RUTAS_POR_ROL.hoteleria.push(rutaP9);
+    try {
+      abrir('/hoteleria/archivos/contingencia?periodo=4');
+      expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
+      await waitFor(() =>
+        expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
+          '/hoteleria/periodos/4'
+        )
+      );
+    } finally {
+      RUTAS_POR_ROL.hoteleria.splice(RUTAS_POR_ROL.hoteleria.indexOf(rutaP9), 1);
+    }
+  });
+
+  it('con ?periodo=: avisa si la fecha elegida es de otro periodo', async () => {
+    abrir('/hoteleria/archivos/contingencia?periodo=4');
+    expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
     const fecha = screen.getByLabelText('Fecha de servicio');
     fireEvent.change(fecha, { target: { value: '2026-12-20' } });
     expect(

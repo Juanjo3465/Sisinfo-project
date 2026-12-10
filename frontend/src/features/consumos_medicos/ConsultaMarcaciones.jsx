@@ -8,6 +8,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { fechaEnRango } from '../../fechas.js';
 import { formatearFechaLarga, formatearHora } from '../../formato.js';
 import { haceDiasBogotaIso, hoyBogotaIso, useMarcaciones } from './api.js';
 import estilos from './ConsumosMedicos.module.css';
@@ -21,9 +22,13 @@ export function ConsultaMarcaciones({
   desdeInicial,
   hastaInicial,
   tituloSeccion = 'Marcaciones del biométrico',
+  rango,
+  rutaDetalle,
 }) {
-  const [desde, setDesde] = useState(desdeInicial ?? haceDiasBogotaIso(14));
-  const [hasta, setHasta] = useState(hastaInicial ?? hoyBogotaIso());
+  // `rango` (P8, «Datos del periodo»): las fechas empiezan y se quedan en el periodo.
+  // `rutaDetalle(id)`: enlace a la Trazabilidad de cada marcación.
+  const [desde, setDesde] = useState(rango?.desde ?? desdeInicial ?? haceDiasBogotaIso(14));
+  const [hasta, setHasta] = useState(rango?.hasta ?? hastaInicial ?? hoyBogotaIso());
   const [conComida, setConComida] = useState('');
   const [q, setQ] = useState('');
   const [pagina, setPagina] = useState(1);
@@ -93,6 +98,19 @@ export function ConsultaMarcaciones({
           <span className={estilos.estadoAtencion}>Sin comida</span>
         ),
     },
+    ...(rutaDetalle
+      ? [
+          {
+            clave: 'trazabilidad',
+            titulo: 'Trazabilidad',
+            render: (fila) => (
+              <Link to={rutaDetalle(fila.id)} className={estilos.enlaceTabla}>
+                Ver marcación #{fila.id}
+              </Link>
+            ),
+          },
+        ]
+      : []),
   ];
 
   const datos = consulta.data;
@@ -105,8 +123,10 @@ export function ConsultaMarcaciones({
           etiqueta="Desde"
           tipo="date"
           valor={desde}
+          min={rango?.desde}
+          max={rango?.hasta}
           alCambiar={(v) => {
-            setDesde(v);
+            setDesde(fechaEnRango(v, rango, 'desde'));
             setPagina(1);
           }}
         />
@@ -114,8 +134,10 @@ export function ConsultaMarcaciones({
           etiqueta="Hasta"
           tipo="date"
           valor={hasta}
+          min={rango?.desde}
+          max={rango?.hasta}
           alCambiar={(v) => {
-            setHasta(v);
+            setHasta(fechaEnRango(v, rango, 'hasta'));
             setPagina(1);
           }}
         />
@@ -150,6 +172,7 @@ export function ConsultaMarcaciones({
             mapearAMovil={(f) => ({
               titulo: f.medico?.nombre_completo ?? `Médico #${f.medico_id}`,
               subtitulo: `${formatearFechaLarga(f.fecha)} ${formatearHora(f.marcada_en)} · ${f.franja_nombre ?? 'Fuera de franja'}`,
+              ...(rutaDetalle ? { a: rutaDetalle(f.id) } : {}),
             })}
           />
           {totalPaginas > 1 ? (

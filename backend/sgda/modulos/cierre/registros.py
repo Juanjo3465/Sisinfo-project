@@ -6,12 +6,11 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
-from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from sgda.core.db import cerrar_lectura, sesion_bd
 from sgda.core.errores import Codigos, ErrorDominio, NoEncontrado, RangoInvalido, SinPermiso
-from sgda.core.paginacion import TAMANO_MAXIMO, FiltrosBase
+from sgda.core.paginacion import TAMANO_MAXIMO, TOPE_DIAS, FiltrosBase
 from sgda.core.seguridad import (
     PERMISO_NEGADO,
     UsuarioActual,
@@ -21,7 +20,7 @@ from sgda.core.seguridad import (
 from sgda.core.tiempo import a_iso_utc
 from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.cargas import servicio as cargas
-from sgda.modulos.cierre.modelos import Ajuste, AjusteDetalle, Novedad
+from sgda.modulos.cierre import repositorio_registros
 from sgda.modulos.consumos_medicos import servicio as consumos
 from sgda.modulos.envios import servicio as envios
 from sgda.modulos.parametros import servicio as parametros
@@ -58,12 +57,6 @@ TABLA_POR_FUENTE = {
     "envios": "envio",
     "marcaciones": "marcacion",
     "comidas": "comida_medico",
-}
-
-COLUMNA_NOVEDAD = {
-    "programacion": Novedad.dieta_programada_id,
-    "peticiones": Novedad.peticion_extra_id,
-    "comidas": Novedad.comida_medico_id,
 }
 
 TEXTOS_CLINICOS = frozenset(
@@ -193,6 +186,13 @@ def rango(filtros: FiltrosRegistrosPeriodo, periodo: Periodo) -> tuple[date, dat
         raise RangoInvalido(
             "La fecha 'desde' no puede ser posterior a 'hasta'.",
             {"desde": "Debe ser anterior o igual a 'hasta'."},
+        )
+    # Mismo tope que las consultas de los módulos dueños [API 1.5]: un periodo largo no
+    # manda a P3, P4, P5 o P7 un rango que su propia API rechazaría.
+    if (hasta - desde).days + 1 > TOPE_DIAS:
+        raise RangoInvalido(
+            f"El rango no puede superar {TOPE_DIAS} días.",
+            {"hasta": f"Máximo {TOPE_DIAS} días desde 'desde'."},
         )
     return desde, hasta
 
@@ -349,39 +349,27 @@ def origen_comidas(db: Session, usuario: UsuarioActual, registro_id: int) -> Ori
     )
 
 
-# Novedades que no tienen columna propia del registro [API 12]:
-# - `envio_sin_confirmar` nace por (fecha, franja, sección) desde `LIMITE_ENVIO_PASADO` de P5;
-#   un envío muestra las de su misma fecha, franja y sección.
-# - `diferencia_biometrico` va atada a la comida (`comida_medico_id`); una marcación muestra
-#   las de la comida que tiene enlazada.
-TIPO_ENVIO_SIN_CONFIRMAR = "envio_sin_confirmar"
-
-
-def _condicion_novedades(fuente: str, registro_id: int, origen: Origen) -> Any | None:
-    columna = COLUMNA_NOVEDAD.get(fuente)
-    if columna is not None:
-        return columna == registro_id
-    if fuente == "envios":
-        registro = origen.registro
-        if registro.get("seccion_id") is None:
-            return None
-        return and_(
-            Novedad.tipo == TIPO_ENVIO_SIN_CONFIRMAR,
-            Novedad.fecha_servicio == origen.fecha,
-            Novedad.franja_id == registro.get("franja_id"),
-            Novedad.seccion_id == registro["seccion_id"],
-        )
-    if fuente == "marcaciones":
-        comida_id = origen.extra.get("comida_medico_id")
-        return Novedad.comida_medico_id == comida_id if comida_id is not None else None
-    return None
-
-
 def novedades_de(db: Session, fuente: str, registro_id: int, origen: Origen) -> list[dict]:
-    condicion = _condicion_novedades(fuente, registro_id, origen)
-    if condicion is None:
-        return []
-    novedades = db.scalars(select(Novedad).where(condicion).order_by(Novedad.id))
+    """Novedades del registro. Envíos: las `envio_sin_confirmar` de su fecha, franja y
+    sección. Marcaciones: las de la comida que tiene enlazada (`diferencia_biometrico`)."""
+    if fuente == "envios":
+        seccion_id = origen.registro.get("seccion_id")
+        novedades = (
+            repositorio_registros.novedades_de_envio(
+                db, origen.fecha, origen.registro.get("franja_id"), seccion_id
+            )
+            if seccion_id is not None
+            else []
+        )
+    elif fuente == "marcaciones":
+        comida_id = origen.extra.get("comida_medico_id")
+        novedades = (
+            repositorio_registros.novedades_del_registro(db, "comidas", comida_id)
+            if comida_id is not None
+            else []
+        )
+    else:
+        novedades = repositorio_registros.novedades_del_registro(db, fuente, registro_id)
     return [
         {
             "id": n.id,
@@ -399,15 +387,7 @@ def novedades_de(db: Session, fuente: str, registro_id: int, origen: Origen) -> 
 
 
 def ajustes_de(db: Session, fuente: str, registro_id: int) -> list[dict]:
-    filas = db.execute(
-        select(Ajuste, AjusteDetalle)
-        .join(AjusteDetalle, AjusteDetalle.ajuste_id == Ajuste.id)
-        .where(
-            AjusteDetalle.tabla == TABLA_POR_FUENTE[fuente],
-            AjusteDetalle.registro_id == registro_id,
-        )
-        .order_by(Ajuste.id, AjusteDetalle.id)
-    ).all()
+    filas = repositorio_registros.ajustes_del_registro(db, TABLA_POR_FUENTE[fuente], registro_id)
     return [
         {
             "id": a.id,

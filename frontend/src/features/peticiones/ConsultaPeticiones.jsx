@@ -7,6 +7,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { fechaEnRango } from '../../fechas.js';
 import { formatearFechaCorta, formatearHora } from '../../formato.js';
 import {
   guardarFiltrosVista,
@@ -59,14 +60,6 @@ function textoProducto(p) {
 function textoEntrega(p) {
   if (p.entrega_tipo === 'ahora') return `Ahora · ${formatearHora(p.hora_entrega)}`;
   return `${p.franja?.nombre ?? '—'} · ${formatearHora(p.hora_entrega)}`;
-}
-
-/** Recorta una fecha ISO al `rango` del periodo (P8): fuera de él la consulta no aplica. */
-function dentroDelRango(valor, rango) {
-  if (!rango || !valor) return valor;
-  if (valor < rango.desde) return rango.desde;
-  if (valor > rango.hasta) return rango.hasta;
-  return valor;
 }
 
 /**
@@ -123,7 +116,7 @@ export function ConsultaPeticiones({ vistaId, modo = 'dia', rutaDetalle, rango }
   };
 
   const cambiarFecha = (clave) => (valor) => {
-    const fecha = dentroDelRango(valor, rango);
+    const fecha = fechaEnRango(valor, rango, modo === 'dia' ? 'desde' : clave);
     setFechas((f) => (modo === 'dia' ? { desde: fecha, hasta: fecha } : { ...f, [clave]: fecha }));
     setPagina(1);
   };
