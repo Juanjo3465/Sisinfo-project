@@ -7,6 +7,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { fechaEnRango } from '../../fechas.js';
 import { formatearFechaCorta, formatearHora } from '../../formato.js';
 import { useFranjas } from '../parametros/index.js';
 import {
@@ -30,14 +31,6 @@ function textoLugar(e) {
 
 function textoConfirmacion(e) {
   return `${e.confirmado_por?.nombre ?? '—'} · ${formatearHora(e.confirmado_en)}`;
-}
-
-/** Recorta una fecha ISO al `rango` del periodo (P8): fuera de él la consulta no aplica. */
-function dentroDelRango(valor, rango) {
-  if (!rango || !valor) return valor;
-  if (valor < rango.desde) return rango.desde;
-  if (valor > rango.hasta) return rango.hasta;
-  return valor;
 }
 
 /**
@@ -88,7 +81,7 @@ export function ConsultaEnvios({ rutaDetalle, incluirRangoFechas = true, rango }
   };
 
   const cambiarFecha = (clave) => (valor) => {
-    setFechas((f) => ({ ...f, [clave]: dentroDelRango(valor, rango) }));
+    setFechas((f) => ({ ...f, [clave]: fechaEnRango(valor, rango, clave) }));
     setPagina(1);
   };
 

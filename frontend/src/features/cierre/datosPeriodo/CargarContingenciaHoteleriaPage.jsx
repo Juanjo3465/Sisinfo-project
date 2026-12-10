@@ -6,7 +6,12 @@ import { Aviso, Seccion } from '../../../components/ui/index.js';
 import { FormularioCarga, PanelRevisarCarga, useFranjas } from '../../cargas/index.js';
 import { Campana } from '../../inicio/index.js';
 import { usePeriodo, usePeriodoDeFecha } from './api.js';
-import { ESTADOS_PERIODO, SUBTIPOS_HOTELERIA, descripcionPeriodo } from './textos.js';
+import {
+  ESTADOS_PERIODO,
+  SUBTIPOS_HOTELERIA,
+  descripcionPeriodo,
+  hayRutaHoteleria,
+} from './textos.js';
 
 const ARCHIVOS = '/hoteleria/archivos';
 const PERMISO = 'cargas.contingencia_hoteleria';
@@ -71,7 +76,10 @@ export function CargarContingenciaHoteleriaPage({ propsPantalla }) {
     : null;
   const elegido = usePeriodo(periodoId);
   const periodoElegido = periodoId ? elegido.data : null;
-  const destino = periodoElegido ? `/hoteleria/periodos/${periodoElegido.id}` : ARCHIVOS;
+  const destino =
+    periodoElegido && hayRutaHoteleria('/hoteleria/periodos/:id')
+      ? `/hoteleria/periodos/${periodoElegido.id}`
+      : ARCHIVOS;
   const { puede } = useSesion();
   const franjas = useFranjas();
   const [fecha, setFecha] = useState('');

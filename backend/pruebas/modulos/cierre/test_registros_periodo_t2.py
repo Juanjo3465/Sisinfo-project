@@ -468,3 +468,16 @@ def test_trazabilidad_de_una_marcacion_trae_las_novedades_de_su_comida(
     assert [n["id"] for n in marcacion["novedades"]] == [novedad]
     libre = cliente.get(f"{_url(datos)}/marcaciones/{datos['libre']}").json()
     assert libre["novedades"] == []
+
+
+def test_rango_con_tope_de_dias_en_un_periodo_largo(cliente, datos, fabrica_sesion_pruebas):
+    """Un periodo largo no manda a los módulos dueños más de `TOPE_DIAS` [API 1.5]."""
+    largo = _periodo(fabrica_sesion_pruebas, date(2026, 1, 1), date(2026, 6, 30), "abierto")
+    r = cliente.get(f"/periodos/{largo}/registros", params={"fuente": "comidas"})
+    assert r.status_code == 400
+    assert r.json()["error"]["codigo"] == "rango_invalido"
+    r = cliente.get(
+        f"/periodos/{largo}/registros",
+        params={"fuente": "comidas", "desde": "2026-02-01", "hasta": "2026-02-28"},
+    )
+    assert r.status_code == 200, r.text

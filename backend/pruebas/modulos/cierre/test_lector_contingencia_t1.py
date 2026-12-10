@@ -479,6 +479,8 @@ def test_lee_csv_con_punto_y_coma():
         ("9:05", time(9, 5)),
         ("1:05 pm", time(13, 5)),
         ("12:10 a. m.", time(0, 10)),
+        ("12:00 m.", time(12, 0)),
+        ("14:00 hrs", time(14, 0)),
         ("2026-12-20T14:30", time(14, 30)),
         ("25:00", None),
         ("", None),
@@ -504,3 +506,47 @@ def test_fechas(texto, esperado):
 def test_enviado_en_en_utc():
     local = datetime.combine(date(2026, 12, 20), time(12, 40), tzinfo=modulo_lector.ZONA_LOCAL)
     assert local.astimezone(UTC).replace(tzinfo=None) == datetime(2026, 12, 20, 17, 40)
+
+
+def test_celda_de_solo_hora_a_medianoche_sigue_siendo_hora():
+    """En `.xls`, 00:00 llega como la fecha base de Excel; no debe leerse como una fecha."""
+    assert modulo_lector._texto_celda(datetime(1899, 12, 31, 0, 0)) == "00:00"
+    assert modulo_lector._texto_celda(datetime(1899, 12, 30, 23, 15)) == "23:15"
+    assert modulo_lector._texto_celda(datetime(2026, 12, 20, 0, 0)) == "2026-12-20"
+
+
+def test_s17_csv_de_excel_en_espanol_cp1252():
+    contenido = "Historia clínica;Sección;Dieta\n1000000001;05C;BLANDA\n".encode("cp1252")
+    matriz = modulo_lector.matriz_desde_bytes(contenido, "csv")
+    (fila,) = modulo_lector.filas_desde_matriz(matriz)
+    assert fila.datos == {"historia_clinica": "1000000001", "seccion": "05C", "dieta": "BLANDA"}
+
+
+def test_s17_pc03_comida_repetida_en_el_archivo_entra_una_vez(fabrica_sesion_pruebas, base):
+    """La fila corregida y su copia posterior: entra la primera y la otra queda fuera. Antes
+    cada una veía a la otra como «la copia» y no entraba ninguna."""
+    _periodo(fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "abierto")
+    medico = _medico(fabrica_sesion_pruebas, "0010987654", "CARLOS PRUEBA")
+    _menu_medicos(fabrica_sesion_pruebas, base)
+    contenido = _xlsx(
+        [
+            ["Documento", "Fecha", "Franja", "Menú"],
+            ["0010987654", "2026-12-20", "Almuerzo", "SOPA"],
+            ["0010987654", "2026-12-20", "Almuerzo", "AM"],
+        ]
+    )
+    contexto, resultados = _cargar(fabrica_sesion_pruebas, base, "pc03", contenido)
+    assert resultados[0].observaciones[0].campo == "menu"
+    assert _tipos(resultados[1]) == []
+    with fabrica_sesion_pruebas() as db, db.begin():
+        fila = db.scalars(
+            select(FilaCarga).where(
+                FilaCarga.carga_id == contexto.carga_id, FilaCarga.numero_fila == 2
+            )
+        ).one()
+        fila.estado = "corregida"
+        fila.medico_id = medico
+    aplicada = _aplicar(fabrica_sesion_pruebas, contexto, {2: {"menu": "AM"}})
+    assert (aplicada.filas_aplicadas, aplicada.filas_omitidas) == (1, 1)
+    with fabrica_sesion_pruebas() as db:
+        assert len(db.scalars(select(ComidaMedico)).all()) == 1

@@ -16,6 +16,7 @@ import {
   CODIGOS_CONTINGENCIA,
   ESTADOS_NOVEDAD,
   descripcionPeriodo,
+  hayRutaHoteleria,
   nombreFuente,
   rutaDatos,
 } from './textos.js';
@@ -222,9 +223,11 @@ function NovedadesYAjustes({ traza }) {
                 { clave: 'Registrado el', valor: formatearFechaHora(a.registrado_en) },
               ]}
             />
-            <Link className={estilos.enlace} to={`/hoteleria/ajustes/${a.id}`}>
-              Ver ajuste #{a.id}
-            </Link>
+            {hayRutaHoteleria('/hoteleria/ajustes/:id') ? (
+              <Link className={estilos.enlace} to={`/hoteleria/ajustes/${a.id}`}>
+                Ver ajuste #{a.id}
+              </Link>
+            ) : null}
           </li>
         ))}
       </ul>
