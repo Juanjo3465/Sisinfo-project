@@ -135,14 +135,19 @@ def test_autocierre_muchas_peticiones(app_cierre):
         def supera_umbral_muchas_peticiones(self, db, paciente_id, f, franja_id):
             return False  # bajó del umbral S-14
 
-    from sgda.modulos.cierre import puertos
+    from sgda.modulos.cierre import operativas, puertos
 
     puertos.registrar_puerto_pacientes(_PuertoPacientesFalso())
     try:
         with fabrica() as db, db.begin():
-            servicio.al_peticion_cancelada(
+            operativas.al_peticion_cancelada(
                 db,
-                {"paciente_id": 55, "fecha": "2026-10-10", "franja_id": franja_id},
+                {
+                    "paciente_id": 55,
+                    "fecha": "2026-10-10",
+                    "franja_id": franja_id,
+                    "es_dieta": False,
+                },
             )
         with fabrica() as db:
             n = db.get(Novedad, nid)

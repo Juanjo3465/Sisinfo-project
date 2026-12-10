@@ -58,7 +58,9 @@ class PuertoPacientes(Protocol):
 # --- Adaptadores reales -------------------------------------------------------------
 
 
-def _costo(db: Session, menu_dieta_id: int | None, franja_id: int | None, fecha: date) -> Decimal:
+def costo_vigente(
+    db: Session, menu_dieta_id: int | None, franja_id: int | None, fecha: date
+) -> Decimal:
     """Valor en juego de una comida: el costo vigente de su menú en esa fecha (Decimal)."""
     if menu_dieta_id is None:
         return Decimal("0")
@@ -95,7 +97,9 @@ class AdaptadorMedicos:
             "comida_medico_id": comida["id"],
             "franja_id": comida["franja_id"],
             "que_paso": _QUE_PASO[motivo],
-            "valor_en_juego": _costo(db, comida["menu_dieta_id"], comida["franja_id"], fecha),
+            "valor_en_juego": costo_vigente(
+                db, comida["menu_dieta_id"], comida["franja_id"], fecha
+            ),
         }
 
     def comidas_fuera_de_convenio(self, db: Session, periodo_id: int) -> list[dict]:
@@ -162,6 +166,7 @@ def puerto_pacientes() -> PuertoPacientes:
 __all__ = [
     "AdaptadorMedicos",
     "AdaptadorPacientes",
+    "costo_vigente",
     "PuertoMedicos",
     "PuertoPacientes",
     "puerto_medicos",

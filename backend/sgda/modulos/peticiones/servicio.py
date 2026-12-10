@@ -723,3 +723,22 @@ def supera_umbral_muchas_peticiones(
     return dominio.novedad_muchas_peticiones(
         False, distintos, valor(db, Parametros.MUCHAS_PETICIONES_UMBRAL)
     )
+
+
+def datos_para_novedad(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
+    """Contrato con P9 (novedades y ajustes): ubicación, producto y cantidad de cada
+    petición, sin datos de salud. Solo lectura."""
+    return {
+        p.id: {
+            "paciente_id": p.paciente_id,
+            "fecha": p.fecha,
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "seccion_id": p.seccion_id,
+            "menu_dieta_id": p.menu_dieta_id,
+            "cantidad": p.cantidad,
+            "es_dieta": p.es_dieta,
+            "estado": p.estado,
+        }
+        for p in repositorio.por_ids_para_envio(db, peticion_ids)
+    }
