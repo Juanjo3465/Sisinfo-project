@@ -77,6 +77,14 @@ ETIQUETAS = {
     "documento": "Documento",
 }
 NOMBRES_FORMATO = {"pc01": "PC-01", "pc02": "PC-02", "pc03": "PC-03"}
+# A quién sirve la franja de cada formato: pacientes (dietas y envíos) o médicos (comidas).
+# El contrato puede tener una franja de pacientes y otra de médicos con el mismo nombre
+# («Almuerzo»): la columna «Franja» se resuelve primero entre las del tipo del formato.
+APLICA_A_POR_SUBTIPO = {
+    "pc01": ("pacientes", "ambos"),
+    "pc02": ("pacientes", "ambos"),
+    "pc03": ("medicos", "ambos"),
+}
 OBSERVACIONES_QUE_DEJAN_FUERA = frozenset(
     {"fuera_del_periodo", "seccion_ya_enviada", "ya_registrado"}
 )
@@ -342,7 +350,9 @@ class LectorContingencia:
         if fecha is None:
             return Revision(observaciones or [_error("fecha", "Falta la fecha.")], vinculos, {})
         vinculos["fecha"] = fecha
-        franja = self._franja(db, fecha, datos.get("franja"), carga.franja_id, observaciones)
+        franja = self._franja(
+            db, fecha, datos.get("franja"), carga.franja_id, observaciones, subtipo
+        )
         if franja is not None:
             vinculos["franja_id"] = franja["id"]
         observaciones.extend(self._periodo(db, carga, fecha))
@@ -366,15 +376,20 @@ class LectorContingencia:
         texto: str | None,
         franja_formulario: int | None,
         observaciones: list[ObservacionDetectada],
+        subtipo: str = "",
     ) -> dict | None:
         normales = [
             f for f in parametros.obtener_franjas_del_dia(db, fecha) if f["tipo"] == "normal"
         ]
         if texto:
             buscado = normalizar(texto)
-            for franja in normales:
-                if buscado in (normalizar(franja["nombre"]), str(franja["id"])):
-                    return franja
+            candidatas = [f for f in normales if buscado in (normalizar(f["nombre"]), str(f["id"]))]
+            if candidatas:
+                tipos = APLICA_A_POR_SUBTIPO.get(subtipo, ())
+                del_tipo = [f for f in candidatas if f.get("aplica_a") in tipos]
+                # Si solo hay una del otro tipo, se devuelve igual: la revisión del formato
+                # dirá «Esa franja no es de médicos/pacientes», que es más claro.
+                return (del_tipo or candidatas)[0]
             observaciones.append(_error("franja", "Esa franja no existe en esa fecha.", texto))
             return None
         for franja in normales:
