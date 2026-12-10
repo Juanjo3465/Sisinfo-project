@@ -31,14 +31,8 @@ const ETIQUETA_RESULTADO = {
   informativa: 'Cierre informativo',
 };
 
-export function DetalleResolverNovedadPage({
-  sesion,
-  rolBase,
-  menu,
-  alSalir,
-  tema,
-  alCambiarTema,
-}) {
+export function DetalleResolverNovedadPage({ propsPantalla }) {
+  const { rolBase } = propsPantalla;
   const { id } = useParams();
   const novedadId = Number(id);
   const consulta = useNovedad(novedadId);
@@ -47,9 +41,7 @@ export function DetalleResolverNovedadPage({
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual={rolBase === 'hoteleria' ? '/hoteleria/novedades' : `/${rolBase}/novedades`}
       horario="NoAplica"
       migas={[
@@ -60,9 +52,6 @@ export function DetalleResolverNovedadPage({
       ]}
       destinoVolver={rolBase === 'hoteleria' ? '/hoteleria/novedades' : `/${rolBase}/novedades`}
       titulo={novedad ? (ETIQUETA_TIPO[novedad.tipo] ?? 'Novedad') : 'Novedad'}
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       {!estado.listo ? (
         estado.elemento

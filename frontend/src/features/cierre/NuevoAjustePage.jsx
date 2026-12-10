@@ -8,7 +8,7 @@ import { formatearPesos } from '../../formato.js';
 import { usePrevisualizarAjuste, useRegistrarAjuste } from './api.js';
 import estilos from './Cierre.module.css';
 
-export function NuevoAjustePage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
+export function NuevoAjustePage({ propsPantalla }) {
   const navegar = useNavigate();
   const prev = usePrevisualizarAjuste();
   const registrar = useRegistrarAjuste();
@@ -74,17 +74,12 @@ export function NuevoAjustePage({ sesion, rolBase, menu, alSalir, tema, alCambia
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual="/hoteleria/historiales/ajustes"
       horario="NoAplica"
       migas={[{ texto: 'Historial de ajustes', a: '/hoteleria/historiales/ajustes' }]}
       destinoVolver="/hoteleria/historiales/ajustes"
       titulo="Nuevo ajuste"
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       <SalirSinGuardar hayCambios={Boolean(form.valor || form.observacion || form.periodo_id)} />
       <Seccion titulo="Ajuste">

@@ -13,7 +13,7 @@ const ETIQUETA_ACCION = {
   valor: 'Ajuste de valor',
 };
 
-export function DetalleAjustePage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
+export function DetalleAjustePage({ propsPantalla }) {
   const { id } = useParams();
   const consulta = useAjuste(Number(id));
   const estado = useEstadoDeConsulta(consulta, { estaVacio: () => false });
@@ -21,17 +21,12 @@ export function DetalleAjustePage({ sesion, rolBase, menu, alSalir, tema, alCamb
 
   return (
     <Pantalla
-      sesion={sesion}
-      rolBase={rolBase}
-      menu={menu}
+      {...propsPantalla}
       rutaActual="/hoteleria/historiales/ajustes"
       horario="NoAplica"
       migas={[{ texto: 'Historial de ajustes', a: '/hoteleria/historiales/ajustes' }]}
       destinoVolver="/hoteleria/historiales/ajustes"
       titulo="Detalle del ajuste"
-      alSalir={alSalir}
-      tema={tema}
-      alCambiarTema={alCambiarTema}
     >
       {!estado.listo ? (
         estado.elemento
