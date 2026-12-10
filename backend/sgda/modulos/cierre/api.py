@@ -60,7 +60,7 @@ def listar_novedades(
     return servicio.listar_novedades(db, usuario, filtros)
 
 
-@router.get("/novedades/{novedad_id}")
+@router.get("/novedades/{novedad_id:int}")
 def obtener_novedad(
     novedad_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],

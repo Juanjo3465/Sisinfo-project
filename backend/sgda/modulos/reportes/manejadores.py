@@ -17,10 +17,14 @@ from sqlalchemy.orm import Session
 from sgda.core import eventos
 from sgda.core.eventos import Evento
 from sgda.modulos.reportes import (
+    adaptadores,
     dominio,
     servicio,
     trabajos,  # noqa: F401 - registra exportar_archivo
 )
+
+# Conecta en producción (web y trabajador) los adaptadores reales de P2, P3, P4, P5, P7 y P9.
+adaptadores.conectar()
 
 
 @eventos.al(Evento.PERIODO_CERRADO)

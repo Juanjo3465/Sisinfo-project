@@ -11,8 +11,8 @@ Construir el servicio común de exportación (`…/exportar`, 200 o 202), los re
 
 | # | Decisión | Estado |
 |---|---|---|
-| D1 | `reportes` sube al nivel 8 ([ADR 015](../adr/015-reportes-nivel-8.md)). El cambio en `.importlinter` se aplica al final de T1, cuando el senior lo apruebe | Aprobado (falta el visto bueno del senior) |
-| D2 | `reportlab` para PDF. Se agrega a `pyproject.toml`/`uv.lock` al final de T1, con el visto bueno del senior | Aprobado (falta el visto bueno del senior) |
+| D1 | `reportes` sube al nivel 8 ([ADR 015](../adr/015-reportes-nivel-8.md)) en `backend/.importlinter` | Aprobado · Implementado |
+| D2 | `reportlab` para PDF en `backend/pyproject.toml` y `uv.lock` | Aprobado · Implementado |
 | D3 | Oportunidad: `ahora` desde `registrada_en`; `franja`/`hora` desde `hora_entrega` | Aprobado |
 | D4 | Umbral de 5.000 filas en `UMBRAL_EXPORTACION_SYNC` (las pruebas lo bajan); CSV solo interno | Aprobado · Implementado |
 | D5 | Permiso `reportes.consultar` para `hoteleria` y `hoteleria_lider` en `semillas/acceso.py` | Aprobado · Implementado (T2) |
@@ -123,6 +123,17 @@ En [supuestos por confirmar](../supuestos-por-confirmar.md), todos con dueño `r
 - **Datos personales en archivos:** las listas exportan el **nombre** del paciente o del médico cuando su `GET` lo muestra, pero nunca la historia clínica ni el documento. Pendiente de confirmar con el cliente.
 - Sin adaptadores reales: en producción los puertos no están conectados, así que los reportes responden con `fuentes_pendientes` y secciones en `null`, y `periodo_id` da 404 hasta que exista el adaptador de P2. Pendiente.
 
+## Integración con `main` (P4, P5, P8 y P9 · dic 2026)
+
+| Cambio | Estado |
+|---|---|
+| Migración `d8e1a3c5b7f9` (`ix_reporte_periodo_tipo`) encadenada sobre `132f1cbdf436` (1 sola cabeza en `alembic heads`) | Implementado |
+| **D1 y D2 aplicados:** `reportes` en nivel 8 de `backend/.importlinter` (14 contratos KEPT) y `reportlab>=4.2,<5.0` agregado a `pyproject.toml`/`uv.lock` (PDFs activos y probados) | Implementado |
+| **Bug B2 corregido (`archivos/api.py`):** `db.rollback()` tras `verificar_descarga` evita el `InvalidRequestError` en `registrar_descarga` (`GET /archivos/{id}` en verde) | Implementado |
+| **Rutas sombreadas eliminadas:** `:int` en `programacion/api.py`, `cargas/api.py` y `cierre/api.py` → `SOMBREADAS_CONOCIDAS = frozenset()` en `test_rutas_exportar.py` | Implementado |
+| **Adaptadores reales por defecto (`reportes/adaptadores.py`):** P2, P3, P4, P5, P7 y P9 conectados al cargar `reportes/manejadores.py` (incluye `ajustes_de_periodo` paginado con P9 y `contingencias_por_tipo` desde B2). Solo P10 (`liquidacion`) queda pendiente | Implementado (`test_adaptadores_reales_bd.py`) |
+| **Frontend (`cliente.js`):** `apiExportar` movida a `frontend/src/api/cliente.js` eliminando el `fetch` directo con `eslint-disable` en `features/reportes/api.js` | Implementado |
+
 ## Siguiente acción
 
-Con el visto bueno del senior: subir `reportes` al nivel 8 en `.importlinter`, agregar `reportlab` y correr las pruebas de PDF. Revisar T4.
+Fusión de `paquete/p11` en `main` tras la aprobación del PR. Al integrarse P10 (`liquidacion`), conectar `AdaptadorLiquidacion` en `reportes/adaptadores.py`.

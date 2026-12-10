@@ -33,17 +33,8 @@ LISTAS_API_16 = (
 )
 DE_P10 = ("/liquidacion/exportar", "/periodos/7/liquidacion/exportar")
 
-# Sombreadas hoy en `main` (documentadas en docs/sprints/sprint-p11.md). La
-# corrección es del dueño: declarar `/{id:int}` o poner `/exportar` antes de `/{id}`.
-# P9 (`/novedades`) tiene el mismo problema en su rama y entrará aquí al fusionarse
-# si no lo corrige. P4 no: su rama ya declara `/{peticion_id:int}`.
-SOMBREADAS_CONOCIDAS = frozenset(
-    {
-        "/dietas-programadas/exportar",
-        "/versiones-programacion/exportar",
-        "/cargas/exportar",
-    }
-)
+# Todas las rutas `…/exportar` de [API 16] llegan a su destino (sin sombreado).
+SOMBREADAS_CONOCIDAS: frozenset[str] = frozenset()
 
 
 @pytest.fixture(scope="module")

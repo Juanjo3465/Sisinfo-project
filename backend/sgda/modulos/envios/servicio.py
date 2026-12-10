@@ -973,3 +973,69 @@ def fecha_de_envio(db: Session, envio_id: int) -> date:
 def valor_base_de_envio(db: Session, envio_id: int) -> dict:
     """Ids de lo que incluye un envío (P9 previsualiza anularlo)."""
     return _elementos_de_envio(db, envio_id)
+
+
+def envios_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Envíos de `[desde, hasta]` sin datos personales, con nombres de servicio y franja
+    y el límite de la franja en UTC sin zona (solo lectura, P11)."""
+    from sqlalchemy import select
+
+    filas = list(
+        db.scalars(
+            select(Envio)
+            .where(Envio.fecha.between(desde, hasta))
+            .order_by(Envio.fecha.asc(), Envio.id.asc())
+        )
+    )
+    if not filas:
+        return []
+    servicios = {
+        s.id: s.nombre for area in programacion.listar_servicios(db).areas for s in area.servicios
+    }
+    franjas_meta = parametros.obtener_franjas_por_ids(db, {e.franja_id for e in filas})
+    cache_franjas: dict[date, list[FranjaEnvio]] = {}
+
+    def _franjas_dia(dia: date) -> list[FranjaEnvio]:
+        if dia not in cache_franjas:
+            cache_franjas[dia] = _franjas(db, dia)
+        return cache_franjas[dia]
+
+    salida = []
+    for e in filas:
+        del_dia = _franjas_dia(e.fecha)
+        franja = next((f for f in del_dia if f.id == e.franja_id), None)
+        limite_en = _sin_zona(franja.fin) if franja is not None else None
+        salida.append(
+            {
+                "id": e.id,
+                "fecha": e.fecha,
+                "franja_id": e.franja_id,
+                "servicio_id": e.servicio_id,
+                "limite_en": limite_en,
+                "confirmado_en": e.confirmado_en,
+                "servicio_nombre": servicios.get(e.servicio_id),
+                "franja_nombre": (franjas_meta.get(e.franja_id) or {}).get("nombre"),
+            }
+        )
+    return salida
+
+
+def entregas_fallidas_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Conteo agrupado de entregas marcadas `no_elaborada` / `no_entregada` en `[desde, hasta]`
+    (solo lectura, P11)."""
+    from collections import Counter
+
+    conteo: Counter[tuple[date, int, int, str]] = Counter()
+    for p in peticiones.peticiones_para_reporte(db, desde, hasta):
+        if p["estado"] in ("no_elaborada", "no_entregada"):
+            conteo[(p["fecha"], p["franja_id"], p["servicio_id"], p["estado"])] += p["cantidad"]
+    return [
+        {
+            "fecha": fecha,
+            "franja_id": franja_id,
+            "servicio_id": servicio_id,
+            "estado": estado,
+            "cantidad": cantidad,
+        }
+        for (fecha, franja_id, servicio_id, estado), cantidad in sorted(conteo.items())
+    ]

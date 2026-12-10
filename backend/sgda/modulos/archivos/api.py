@@ -27,6 +27,8 @@ def descargar(
     db: Annotated[Session, Depends(sesion_bd)],
 ) -> StreamingResponse:
     info = servicio.verificar_descarga(db, archivo_id, usuario)
+    # Cierra la transacción implícita de lectura antes de `@caso_de_uso` en registrar_descarga.
+    db.rollback()
     flujo = servicio.flujo_para_descarga(info)
     try:
         servicio.registrar_descarga(db, usuario, info)

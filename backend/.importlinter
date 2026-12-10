@@ -52,7 +52,8 @@ forbidden_modules =
 name = Los módulos solo dependen de niveles inferiores
 type = layers
 layers =
-    sgda.modulos.liquidacion | sgda.modulos.reportes
+    sgda.modulos.reportes
+    sgda.modulos.liquidacion
     sgda.modulos.cierre
     sgda.modulos.envios
     sgda.modulos.peticiones | sgda.modulos.consumos_medicos

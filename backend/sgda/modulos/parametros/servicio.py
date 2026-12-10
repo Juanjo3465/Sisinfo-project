@@ -1886,3 +1886,31 @@ def registrar_regla(db: Session, usuario: UsuarioActual, franja_id: int, datos) 
         "ventana_dietas_min": datos.ventana_dietas_min,
         "vigente_desde": datos.vigente_desde.isoformat(),
     }
+
+
+def contrato_vigente_en_fecha(db: Session, fecha: date) -> dict | None:
+    """Contrato vigente en `fecha` con sus vigencias presupuestales (solo lectura, P11)."""
+    from decimal import Decimal
+
+    from sqlalchemy import select
+
+    from sgda.modulos.parametros.modelos import Contrato, VigenciaPresupuestal
+
+    contrato = db.execute(
+        select(Contrato)
+        .where(Contrato.vigente_desde <= fecha, Contrato.vigente_hasta >= fecha)
+        .order_by(Contrato.vigente_desde.desc(), Contrato.id.desc())
+        .limit(1)
+    ).scalar_one_or_none()
+    if contrato is None:
+        return None
+    vigencias = db.execute(
+        select(VigenciaPresupuestal)
+        .where(VigenciaPresupuestal.contrato_id == contrato.id)
+        .order_by(VigenciaPresupuestal.anio.asc())
+    ).scalars()
+    return {
+        "contrato_id": contrato.id,
+        "valor_total": Decimal(str(contrato.valor_total)),
+        "vigencias": [(int(v.anio), Decimal(str(v.valor))) for v in vigencias],
+    }

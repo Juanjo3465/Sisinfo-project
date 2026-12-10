@@ -857,3 +857,44 @@ def liberar_envio(db: Session, envio_id: int) -> list[int]:
         liberadas.append(peticion.id)
     db.flush()
     return liberadas
+
+
+def peticiones_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Todas las peticiones de `[desde, hasta]` (incl. canceladas) sin datos del paciente,
+    enriquecidas con nombres de servicio y producto (solo lectura, P11)."""
+    from sqlalchemy import select
+
+    from sgda.modulos.peticiones.modelos import PeticionExtra
+    from sgda.modulos.programacion import servicio as programacion
+
+    filas = list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.fecha.between(desde, hasta))
+            .order_by(PeticionExtra.fecha.asc(), PeticionExtra.id.asc())
+        )
+    )
+    if not filas:
+        return []
+    servicios = {
+        s.id: s.nombre for area in programacion.listar_servicios(db).areas for s in area.servicios
+    }
+    items = parametros.obtener_items_por_ids(db, {p.menu_dieta_id for p in filas})
+    return [
+        {
+            "id": p.id,
+            "fecha": p.fecha,
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "menu_dieta_id": p.menu_dieta_id,
+            "cantidad": int(p.cantidad),
+            "entrega_tipo": p.entrega_tipo,
+            "registrada_en": p.registrada_en,
+            "hora_entrega": p.hora_entrega,
+            "estado": p.estado,
+            "envio_id": p.envio_id,
+            "servicio_nombre": servicios.get(p.servicio_id),
+            "producto_nombre": (items.get(p.menu_dieta_id) or {}).get("nombre"),
+        }
+        for p in filas
+    ]

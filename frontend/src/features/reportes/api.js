@@ -1,7 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, ErrorApi, EVENTO_NO_AUTORIZADO, extraerNombreDescarga } from '../../api/cliente.js';
-
-const BASE = '/api/v1';
+import { api, apiExportar } from '../../api/cliente.js';
 
 /** `?clave=valor` sin vacíos, en el orden dado. */
 export function construirQuery(parametros = {}) {
@@ -64,57 +62,11 @@ export function useFranjasReporte() {
   });
 }
 
-function descargarBlob(blob, nombre) {
-  const url = URL.createObjectURL(blob);
-  const enlace = document.createElement('a');
-  enlace.href = url;
-  enlace.download = nombre;
-  document.body.appendChild(enlace);
-  enlace.click();
-  enlace.remove();
-  URL.revokeObjectURL(url);
-}
-
 /**
- * `GET …/exportar` [API 1.8]. `apiDescargar` de F1 trataría el 202 como un archivo,
- * así que aquí se distinguen las dos respuestas:
+ * `GET …/exportar` [API 1.8] vía `apiExportar` (`src/api/cliente.js`):
  * - 200 → descarga directa; devuelve `{ tipo: 'descargado', nombre }`.
  * - 202 → devuelve `{ tipo: 'trabajo', trabajoId }` para seguirlo con `useTrabajo`.
- * Errores como `api()`: `ErrorApi` (red con `esRed`, 401 avisa a la sesión).
  */
-export async function solicitarExportacion(ruta, filtros, nombrePorDefecto = 'exportacion') {
-  let respuesta;
-  try {
-    // Excepción a la regla «todo pasa por src/api/cliente.js» (pendiente de F1):
-    // `api()` no devuelve el binario del 200 y `apiDescargar()` descargaría el JSON
-    // del 202 como archivo. Mover a `cliente.js` como `apiExportar` cuando F1 lo apruebe.
-    // eslint-disable-next-line no-restricted-globals
-    respuesta = await fetch(`${BASE}${ruta}${construirQuery(filtros)}`, {
-      method: 'GET',
-      credentials: 'same-origin',
-    });
-  } catch {
-    throw new ErrorApi(
-      0,
-      { error: { codigo: 'error_red', mensaje: 'No se pudo exportar · revisa tu conexión' } },
-      { esRed: true }
-    );
-  }
-  if (respuesta.status === 401) {
-    const volver = `${window.location.pathname}${window.location.search}`;
-    window.dispatchEvent(new CustomEvent(EVENTO_NO_AUTORIZADO, { detail: { volver } }));
-  }
-  if (!respuesta.ok) {
-    throw new ErrorApi(respuesta.status, await respuesta.json().catch(() => null));
-  }
-  if (respuesta.status === 202) {
-    const cuerpo = await respuesta.json();
-    return { tipo: 'trabajo', trabajoId: cuerpo?.trabajo?.id };
-  }
-  const nombre = extraerNombreDescarga(
-    respuesta.headers.get('Content-Disposition') ?? '',
-    nombrePorDefecto
-  );
-  descargarBlob(await respuesta.blob(), nombre);
-  return { tipo: 'descargado', nombre };
+export function solicitarExportacion(ruta, filtros, nombrePorDefecto = 'exportacion') {
+  return apiExportar(`${ruta}${construirQuery(filtros)}`, nombrePorDefecto);
 }

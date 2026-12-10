@@ -790,9 +790,28 @@ def cargas_del_periodo(db: Session, periodo_id: int) -> list[dict[str, Any]]:
     return [item.model_dump(mode="json") for item in _items(db, cargas)]
 
 
+def contingencias_por_tipo_en_rango(db: Session, desde: date, hasta: date) -> dict[str, int]:
+    """Conteo de cargas de contingencia incluidas por subtipo en `[desde, hasta]` (P11)."""
+    from sqlalchemy import func, select
+
+    from sgda.modulos.cargas.modelos import Carga
+
+    filas = db.execute(
+        select(Carga.subtipo, func.count(Carga.id))
+        .where(
+            Carga.tipo == "contingencia",
+            Carga.estado == "incluida",
+            Carga.fecha_servicio.between(desde, hasta),
+        )
+        .group_by(Carga.subtipo)
+    ).all()
+    return {subtipo or "contingencia": int(total) for subtipo, total in filas}
+
+
 __all__ = [
     "TRABAJO_APLICAR",
     "cargas_del_periodo",
+    "contingencias_por_tipo_en_rango",
     "cargas_de_origen",
     "filas_de_carga_por_medico_fecha",
     "hay_cargas_aplicando",
