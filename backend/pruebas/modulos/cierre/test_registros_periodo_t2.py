@@ -400,3 +400,71 @@ def test_la_aplicacion_declara_y_protege_las_rutas():
     assert "/api/v1/periodos/{periodo_id}/registros/{fuente}/{registro_id}" in rutas
     r = TestClient(app).get("/api/v1/periodos/1/registros?fuente=comidas")
     assert r.status_code == 401
+
+
+def _novedad(fabrica, datos, tipo: str, clave: str, **campos) -> int:
+    with fabrica() as db, db.begin():
+        base = {
+            "periodo_id": datos["periodo"],
+            "tipo": tipo,
+            "momento": "operativa",
+            "clave": clave,
+            "origen": "pacientes",
+            "fecha_servicio": FECHA,
+            "que_paso": "Novedad de prueba",
+            "registros_afectados": 1,
+            "valor_en_juego": 0,
+            "estado": "abierta",
+            "detectada_en": AHORA,
+        }
+        novedad = Novedad(**{**base, **campos})
+        db.add(novedad)
+        db.flush()
+        return novedad.id
+
+
+def test_trazabilidad_de_un_envio_trae_su_envio_sin_confirmar(
+    cliente, datos, fabrica_sesion_pruebas
+):
+    """`envio_sin_confirmar` no tiene columna del envío: se busca por fecha, franja y sección."""
+    envio_id = _envio_de_ana(fabrica_sesion_pruebas, datos)
+    with fabrica_sesion_pruebas() as db:
+        dieta = db.get(DietaProgramada, datos["ana"])
+        seccion_id, servicio_id = dieta.seccion_id, dieta.servicio_id
+    propia = _novedad(
+        fabrica_sesion_pruebas,
+        datos,
+        "envio_sin_confirmar",
+        "envio:propia",
+        franja_id=datos["almuerzo"],
+        servicio_id=servicio_id,
+        seccion_id=seccion_id,
+    )
+    _novedad(
+        fabrica_sesion_pruebas,
+        datos,
+        "envio_sin_confirmar",
+        "envio:otro-dia",
+        fecha_servicio=date(2026, 12, 21),
+        franja_id=datos["almuerzo"],
+        seccion_id=seccion_id,
+    )
+    traza = cliente.get(f"{_url(datos)}/envios/{envio_id}").json()
+    assert [n["id"] for n in traza["novedades"]] == [propia]
+
+
+def test_trazabilidad_de_una_marcacion_trae_las_novedades_de_su_comida(
+    cliente, datos, fabrica_sesion_pruebas
+):
+    novedad = _novedad(
+        fabrica_sesion_pruebas,
+        datos,
+        "diferencia_biometrico",
+        "biometrico:comida",
+        comida_medico_id=datos["comida"],
+        medico_id=datos["medico"],
+    )
+    marcacion = cliente.get(f"{_url(datos)}/marcaciones/{datos['marcacion']}").json()
+    assert [n["id"] for n in marcacion["novedades"]] == [novedad]
+    libre = cliente.get(f"{_url(datos)}/marcaciones/{datos['libre']}").json()
+    assert libre["novedades"] == []
