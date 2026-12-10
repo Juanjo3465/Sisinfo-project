@@ -96,6 +96,7 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | Hallazgo | Corrección | Estado |
 |---|---|---|
 | Con las semillas, «Almuerzo» existe como franja de pacientes y como franja de médicos. Un `PC-03` con la columna «Franja = Almuerzo» tomaba la de pacientes y fallaba («Esa franja no es de médicos») | La columna «Franja» se resuelve primero entre las del tipo del formato (`APLICA_A_POR_SUBTIPO`: pacientes para `PC-01`/`PC-02`, médicos para `PC-03`) | Implementado (`test_s17_franja_con_el_mismo_nombre_para_pacientes_y_medicos`) |
+| Una fila `fuera_del_periodo` seguía validándose (médico, menú, convenio) y sumaba errores bloqueantes que impedían aplicar las demás filas de la carga | Si una fila queda fuera del periodo solo lleva esa observación (se acepta con nota, [API 12.1]) | Implementado (`test_cl02_fila_fuera_del_periodo_no_bloquea_la_carga`) |
 
 ## Entregables por tarea
 

@@ -613,3 +613,33 @@ def test_s17_franja_con_el_mismo_nombre_para_pacientes_y_medicos(fabrica_sesion_
         ),
     )
     assert dietas[0].vinculos["franja_id"] == pacientes
+
+
+def test_cl02_fila_fuera_del_periodo_no_bloquea_la_carga(fabrica_sesion_pruebas, base):
+    """Una fila de otro periodo solo lleva `fuera_del_periodo` (se acepta con nota): sin
+    errores del formato que impidan aplicar las demás filas. Hallazgo de la prueba e2e."""
+    # B2 asigna a la carga el periodo de su fecha de servicio (diciembre, en revisión).
+    diciembre = _periodo(
+        fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "en_revision"
+    )
+    _periodo(fabrica_sesion_pruebas, date(2027, 1, 1), date(2027, 1, 31), "abierto")
+    _medico(fabrica_sesion_pruebas, "0010987654", "CARLOS PRUEBA")
+    _menu_medicos(fabrica_sesion_pruebas, base)
+    contenido = _xlsx(
+        [
+            ["Documento", "Fecha", "Franja", "Menú"],
+            ["0010987654", "2026-12-20", "Almuerzo", "AM"],
+            # Enero: sin menú y sin convenio vigente; antes sumaba un error bloqueante.
+            ["0010987654", "2027-01-05", "Almuerzo", ""],
+            ["5555555555", "2027-01-06", "Almuerzo", ""],
+        ]
+    )
+    contexto, resultados = _cargar(
+        fabrica_sesion_pruebas, base, "pc03", contenido, periodo_id=diciembre, tardia=True
+    )
+    assert _tipos(resultados[0]) == []
+    assert _tipos(resultados[1]) == ["fuera_del_periodo"]
+    assert _tipos(resultados[2]) == ["fuera_del_periodo"]
+    # `fuera_del_periodo` se acepta con nota (B2); ningún error del formato se suma.
+    aplicada = _aplicar(fabrica_sesion_pruebas, contexto)
+    assert aplicada.filas_aplicadas == 1
