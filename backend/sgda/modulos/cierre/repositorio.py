@@ -126,19 +126,23 @@ def seguimientos_de(db: Session, novedad_id: int) -> list[SeguimientoNovedad]:
 # --- Ajustes --------------------------------------------------------------------
 
 
-def ajustes_de_periodo(db: Session, periodo_id: int) -> list[Ajuste]:
-    return list(
-        db.execute(
-            select(Ajuste)
-            .where(Ajuste.periodo_id == periodo_id)
-            .order_by(Ajuste.registrado_en.desc(), Ajuste.id.desc())
-        ).scalars()
+def consulta_ajustes_de_periodo(periodo_id: int) -> Select:
+    """Consulta paginable de ajustes de un periodo, del más reciente al más antiguo."""
+    return (
+        select(Ajuste)
+        .where(Ajuste.periodo_id == periodo_id)
+        .order_by(Ajuste.registrado_en.desc(), Ajuste.id.desc())
     )
+
+
+def ajustes_de_periodo(db: Session, periodo_id: int) -> list[Ajuste]:
+    return list(db.execute(consulta_ajustes_de_periodo(periodo_id)).scalars())
 
 
 __all__ = [
     "ajustes_de_periodo",
     "cargas_tardias_del_periodo",
+    "consulta_ajustes_de_periodo",
     "consulta_novedades",
     "conteo_novedades_abiertas",
     "destinos_de_novedad",

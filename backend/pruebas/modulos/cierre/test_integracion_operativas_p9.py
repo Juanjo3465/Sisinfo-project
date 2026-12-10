@@ -152,6 +152,17 @@ def test_peticion_registrada_crea_cambio_dieta_y_muchas_peticiones(
             select(SeguimientoNovedad).where(SeguimientoNovedad.novedad_id == muchas.id)
         ).all()
         assert [s.descripcion for s in seguimientos] == [operativas.CERRADA_BAJO_UMBRAL]
+        from sgda.modulos.auditoria.modelos import Bitacora
+
+        bitacora = db.scalars(
+            select(Bitacora).where(
+                Bitacora.tabla == "novedad",
+                Bitacora.registro_id == muchas.id,
+                Bitacora.accion == "cerrar",
+            )
+        ).all()
+        assert len(bitacora) == 1
+        assert bitacora[0].usuario_id is None
 
 
 def test_novedad_no_se_crea_en_periodo_aprobado(fabrica_sesion_pruebas, publicada):

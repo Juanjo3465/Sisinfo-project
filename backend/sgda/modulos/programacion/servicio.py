@@ -2560,3 +2560,191 @@ def datos_para_novedad(
             if o.dieta_programada_id in dietas
         },
     }
+
+
+# --- Ajustes de P9 (cierre) sobre dietas y observaciones [API 12], [MD 12] ---------------
+
+_TABLA_AJUSTE = {"dieta": "dieta_programada", "observacion": "observacion_dieta"}
+ESTADO_CANCELADA = "cancelada"
+
+
+def _cobro_dieta(d: DietaProgramada) -> dict:
+    return {
+        "menu_dieta_id": d.menu_dieta_id,
+        "franja_id": d.franja_id,
+        "fecha": d.fecha,
+        "cantidad": 1,
+    }
+
+
+def _cobro_observacion(o: ObservacionDieta, dieta: DietaProgramada) -> dict:
+    return {
+        "menu_dieta_id": o.menu_dieta_id,
+        "franja_id": None,
+        "fecha": dieta.fecha,
+        "cantidad": o.cantidad,
+    }
+
+
+def _exigir_datos(datos: dict | None, campos: tuple[str, ...]) -> dict:
+    datos = datos or {}
+    faltan = [c for c in campos if datos.get(c) is None]
+    if faltan:
+        raise DatosInvalidos({"registros": f"Faltan datos del registro: {', '.join(faltan)}."})
+    return datos
+
+
+def aplicar_ajuste_programacion(
+    db: Session,
+    *,
+    clase: str,
+    accion: str,
+    usuario_id: int,
+    registro_id: int | None = None,
+    datos: dict | None = None,
+) -> dict:
+    """Contrato con P9 (`POST /ajustes`): aplica un ajuste del líder de hotelería sobre una
+    dieta u observación en la transacción del llamador. Sin `DELETE` [LT 9.1]: «anular»
+    deja el registro `cancelada` y fuera de la liquidación. Devuelve la tabla, el id,
+    `antes`/`despues` y lo que se cobraba antes y después (para el valor del ajuste)."""
+    from sgda.core.concurrencia import bloquear
+
+    autor = SimpleNamespace(id=usuario_id)
+    if clase not in _TABLA_AJUSTE:
+        raise DatosInvalidos({"clase": "Clase de registro desconocida para programación."})
+    if accion == "anadir":
+        if clase == "dieta":
+            d = _exigir_datos(datos, ("paciente_id", "fecha", "franja_id", "menu_dieta_id"))
+            fecha = date.fromisoformat(str(d["fecha"]))
+            nuevo_id = crear_dieta_contingencia(
+                db,
+                fecha=fecha,
+                franja_id=int(d["franja_id"]),
+                paciente_id=int(d["paciente_id"]),
+                menu_dieta_id=int(d["menu_dieta_id"]),
+                usuario_id=usuario_id,
+                seccion_id=d.get("seccion_id"),
+                cama_id=d.get("cama_id"),
+            )
+            dieta = db.get(DietaProgramada, nuevo_id)
+            return {
+                "tabla": "dieta_programada",
+                "registro_id": nuevo_id,
+                "antes": None,
+                "despues": {"menu_dieta_id": dieta.menu_dieta_id, "estado": dieta.estado},
+                "cobro_antes": None,
+                "cobro_despues": _cobro_dieta(dieta),
+            }
+        d = _exigir_datos(datos, ("dieta_id", "menu_dieta_id", "cantidad"))
+        dieta = bloquear(db, DietaProgramada, int(d["dieta_id"]))
+        parametros.validar_fecha_no_en_periodo_aprobado(db, dieta.fecha)
+        observacion = ObservacionDieta(
+            dieta_programada_id=dieta.id,
+            menu_dieta_id=int(d["menu_dieta_id"]),
+            cantidad=int(d["cantidad"]),
+            texto_origen="Añadida por ajuste",
+            estado="programada",
+        )
+        db.add(observacion)
+        db.flush()
+        auditoria.registrar(
+            db,
+            autor,
+            "ajustar",
+            tabla="observacion_dieta",
+            registro_id=observacion.id,
+            despues={"accion": "anadir"},
+        )
+        return {
+            "tabla": "observacion_dieta",
+            "registro_id": observacion.id,
+            "antes": None,
+            "despues": {
+                "menu_dieta_id": observacion.menu_dieta_id,
+                "cantidad": observacion.cantidad,
+            },
+            "cobro_antes": None,
+            "cobro_despues": _cobro_observacion(observacion, dieta),
+        }
+    if registro_id is None:
+        raise DatosInvalidos({"registros": "Indica el id del registro."})
+    if accion not in ("anular", "modificar"):
+        raise DatosInvalidos({"accion": "La acción debe ser anadir, anular o modificar."})
+    if clase == "dieta":
+        registro = bloquear(db, DietaProgramada, registro_id)
+        fecha = registro.fecha
+        cobro = _cobro_dieta
+        antes = {"menu_dieta_id": registro.menu_dieta_id, "estado": registro.estado}
+    else:
+        registro = bloquear(db, ObservacionDieta, registro_id)
+        dieta = db.get(DietaProgramada, registro.dieta_programada_id)
+        fecha = dieta.fecha
+        cobro = lambda o: _cobro_observacion(o, dieta)  # noqa: E731
+        antes = {
+            "menu_dieta_id": registro.menu_dieta_id,
+            "cantidad": registro.cantidad,
+            "estado": registro.estado,
+        }
+    parametros.validar_fecha_no_en_periodo_aprobado(db, fecha)
+    cobro_antes = None if registro.estado == ESTADO_CANCELADA else cobro(registro)
+    if accion == "anular":
+        if registro.estado == ESTADO_CANCELADA:
+            raise Conflicto("El registro ya está anulado.", Codigos.YA_EXISTE)
+        registro.estado = ESTADO_CANCELADA
+        despues = {"estado": ESTADO_CANCELADA}
+        cobro_despues = None
+    else:
+        d = datos or {}
+        if d.get("menu_dieta_id") is not None:
+            registro.menu_dieta_id = int(d["menu_dieta_id"])
+        if clase == "observacion" and d.get("cantidad") is not None:
+            registro.cantidad = int(d["cantidad"])
+        despues = {"menu_dieta_id": registro.menu_dieta_id}
+        if clase == "observacion":
+            despues["cantidad"] = registro.cantidad
+        cobro_despues = None if registro.estado == ESTADO_CANCELADA else cobro(registro)
+    db.flush()
+    auditoria.registrar(
+        db,
+        autor,
+        "ajustar",
+        tabla=_TABLA_AJUSTE[clase],
+        registro_id=registro.id,
+        antes=antes,
+        despues=despues,
+    )
+    return {
+        "tabla": _TABLA_AJUSTE[clase],
+        "registro_id": registro.id,
+        "antes": antes,
+        "despues": despues,
+        "cobro_antes": cobro_antes,
+        "cobro_despues": cobro_despues,
+    }
+
+
+def cobro_de_programacion(db: Session, clase: str, registro_id: int) -> dict | None:
+    """Lo que se cobra hoy de una dieta u observación (previsualizar un ajuste, P9)."""
+    if clase == "dieta":
+        d = db.get(DietaProgramada, registro_id)
+        if d is None:
+            raise NoEncontrado("La dieta no existe.")
+        return None if d.estado == ESTADO_CANCELADA else _cobro_dieta(d)
+    o = db.get(ObservacionDieta, registro_id)
+    if o is None:
+        raise NoEncontrado("La observación no existe.")
+    dieta = db.get(DietaProgramada, o.dieta_programada_id)
+    return None if o.estado == ESTADO_CANCELADA else _cobro_observacion(o, dieta)
+
+
+def liberar_envio(db: Session, envio_id: int) -> dict:
+    """P5 anula un envío por ajuste (P9): sus dietas y observaciones vuelven a pendientes
+    (`programada`, sin envío). No toca las marcadas ni las canceladas."""
+    dietas = repositorio.dietas_de_envio(db, envio_id)
+    observaciones = repositorio.observaciones_de_envio(db, envio_id)
+    for elemento in (*dietas, *observaciones):
+        if elemento.estado == "enviada":
+            elemento.estado = "programada"
+        elemento.envio_id = None
+    db.flush()
+    return {"dietas": [d.id for d in dietas], "observaciones": [o.id for o in observaciones]}

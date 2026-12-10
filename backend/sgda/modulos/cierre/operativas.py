@@ -22,6 +22,7 @@ from decimal import Decimal
 from sqlalchemy.orm import Session
 
 from sgda.core.tiempo import ahora_utc
+from sgda.modulos.auditoria import servicio as auditoria
 from sgda.modulos.cierre import dominio, puertos, repositorio
 from sgda.modulos.cierre.modelos import Novedad, NovedadDestino, SeguimientoNovedad
 from sgda.modulos.parametros import servicio as parametros
@@ -85,7 +86,7 @@ def crear_novedad(db: Session, tipo: str, clave: str, fecha: date, **campos) -> 
 
 
 def cerrar_sola(db: Session, novedad: Novedad, texto: str, *, carga_id: int | None = None) -> bool:
-    """Cierra una novedad **abierta** sin intervención del líder, con su seguimiento.
+    """Cierra una novedad **abierta** sin intervención del líder, con seguimiento y bitácora.
     Nunca toca una ya resuelta o cerrada (inmutabilidad de resoluciones humanas)."""
     if novedad.estado != dominio.ESTADO_ABIERTA:
         return False
@@ -95,6 +96,18 @@ def cerrar_sola(db: Session, novedad: Novedad, texto: str, *, carga_id: int | No
     if carga_id is not None:
         novedad.cerrada_por_carga_id = carga_id
     db.add(SeguimientoNovedad(novedad_id=novedad.id, en=_ahora(), descripcion=texto))
+    despues: dict = {"estado": dominio.ESTADO_CERRADA}
+    if carga_id is not None:
+        despues["cerrada_por_carga_id"] = carga_id
+    auditoria.registrar(
+        db,
+        None,
+        "cerrar",
+        tabla="novedad",
+        registro_id=novedad.id,
+        antes={"estado": dominio.ESTADO_ABIERTA},
+        despues=despues,
+    )
     return True
 
 

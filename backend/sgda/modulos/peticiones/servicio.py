@@ -742,3 +742,118 @@ def datos_para_novedad(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
         }
         for p in repositorio.por_ids_para_envio(db, peticion_ids)
     }
+
+
+# --- Ajustes de P9 (cierre) sobre peticiones [API 12], [MD 12] ----------------------------
+
+
+def _cobro_peticion(p: PeticionExtra) -> dict | None:
+    if p.estado == dominio.ESTADO_CANCELADA:
+        return None
+    # Una petición de dieta se cobra como la dieta de su franja; un adicional, sin franja.
+    return {
+        "menu_dieta_id": p.menu_dieta_id,
+        "franja_id": p.franja_id if p.es_dieta else None,
+        "fecha": p.fecha,
+        "cantidad": p.cantidad,
+    }
+
+
+def aplicar_ajuste_peticion(
+    db: Session,
+    *,
+    accion: str,
+    usuario: UsuarioActual,
+    peticion_id: int | None = None,
+    datos: dict | None = None,
+    ahora: datetime | None = None,
+) -> dict:
+    """Contrato con P9 (`POST /ajustes`): aplica un ajuste del líder de hotelería sobre una
+    petición en la transacción del llamador. «Añadir» registra la petición que faltó (las
+    de Enfermería que no se digitaron se corrigen así [API 12.1]); «anular» la cancela
+    con motivo `novedad` (sale de la liquidación); «modificar» cambia la cantidad."""
+    from sgda.core.concurrencia import bloquear
+
+    ahora = ahora or ahora_utc()
+    if accion == "anadir":
+        d = datos or {}
+        faltan = [
+            c for c in ("fecha", "franja_id", "paciente_id", "menu_dieta_id") if d.get(c) is None
+        ]
+        if faltan:
+            raise DatosInvalidos(
+                {"registros": f"Faltan datos de la petición: {', '.join(faltan)}."}
+            )
+        nuevo_id = crear_peticion_contingencia(
+            db,
+            fecha=date.fromisoformat(str(d["fecha"])),
+            franja_id=int(d["franja_id"]),
+            paciente_id=int(d["paciente_id"]),
+            menu_dieta_id=int(d["menu_dieta_id"]),
+            cantidad=int(d.get("cantidad") or 1),
+            usuario=usuario,
+            ahora=ahora,
+        )
+        peticion = repositorio.obtener(db, nuevo_id)
+        return {
+            "tabla": TABLA,
+            "registro_id": nuevo_id,
+            "antes": None,
+            "despues": {"cantidad": peticion.cantidad, "estado": peticion.estado},
+            "cobro_antes": None,
+            "cobro_despues": _cobro_peticion(peticion),
+        }
+    if peticion_id is None:
+        raise DatosInvalidos({"registros": "Indica el id de la petición."})
+    if accion not in ("anular", "modificar"):
+        raise DatosInvalidos({"accion": "La acción debe ser anadir, anular o modificar."})
+    peticion = bloquear(db, PeticionExtra, peticion_id)
+    parametros.validar_fecha_no_en_periodo_aprobado(db, peticion.fecha)
+    antes = {"cantidad": peticion.cantidad, "estado": peticion.estado}
+    cobro_antes = _cobro_peticion(peticion)
+    if accion == "anular":
+        if peticion.estado == dominio.ESTADO_CANCELADA:
+            raise Conflicto("La petición ya está cancelada.", Codigos.YA_EXISTE)
+        peticion.estado = dominio.ESTADO_CANCELADA
+        peticion.motivo_cancelacion = dominio.MOTIVO_NOVEDAD
+        peticion.cancelada_por = usuario.id
+        peticion.cancelada_en = ahora.replace(tzinfo=None)
+    else:
+        cantidad = (datos or {}).get("cantidad")
+        if cantidad is None or int(cantidad) < 1:
+            raise DatosInvalidos({"registros": "Indica la cantidad nueva (1 o más)."})
+        peticion.cantidad = int(cantidad)
+    peticion.version += 1
+    despues = {"cantidad": peticion.cantidad, "estado": peticion.estado}
+    db.flush()
+    auditoria.registrar(
+        db, usuario, "ajustar", tabla=TABLA, registro_id=peticion.id, antes=antes, despues=despues
+    )
+    return {
+        "tabla": TABLA,
+        "registro_id": peticion.id,
+        "antes": antes,
+        "despues": despues,
+        "cobro_antes": cobro_antes,
+        "cobro_despues": _cobro_peticion(peticion),
+    }
+
+
+def cobro_de_peticion(db: Session, peticion_id: int) -> dict | None:
+    """Lo que se cobra hoy de una petición (previsualizar un ajuste, P9)."""
+    peticion = repositorio.obtener(db, peticion_id)
+    if peticion is None:
+        raise NoEncontrado("La petición no existe.")
+    return _cobro_peticion(peticion)
+
+
+def liberar_envio(db: Session, envio_id: int) -> list[int]:
+    """P5 anula un envío por ajuste (P9): sus peticiones enviadas vuelven a `registrada`."""
+    liberadas = []
+    for peticion in repositorio.de_envio(db, envio_id):
+        if peticion.estado == dominio.ESTADO_ENVIADA:
+            peticion.estado = dominio.ESTADO_REGISTRADA
+        peticion.envio_id = None
+        liberadas.append(peticion.id)
+    db.flush()
+    return liberadas
