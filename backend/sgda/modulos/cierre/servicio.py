@@ -710,46 +710,10 @@ def al_datos_tardios_incluidos(db: Session, datos: dict) -> None:
 
 
 def revisar_periodo(db, trabajo, yo: str) -> dict:
-    """Revisión de datos tardíos [API 12.1], [MD 2.9], CL-09/CL-10.
+    """Revisión de datos tardíos [API 12.1], CL-09/CL-10: ver `cierre/revision.py`."""
+    from sgda.modulos.cierre import revision
 
-    Reiniciable e idempotente. Sobre las fechas de la carga tardía:
-    - crea las novedades nuevas que aparezcan (clave determinista, sin duplicar);
-    - cierra solas las abiertas que la carga ya resolvió (`cerrada_por_carga_id`);
-    - NUNCA toca una novedad ya resuelta por el líder; si la carga la contradice,
-      crea una nueva con clave distinguible (`:tardia:<carga_id>`).
-    El detalle por fuente llega por `puertos.py`; sin P7 conectado, solo asegura la
-    invariante de no pisar resoluciones humanas."""
-    periodo_id = int(trabajo.datos["periodo_id"])
-    carga_id = trabajo.datos.get("carga_id")
-    from sgda.modulos.cierre import puertos
-
-    puerto = puertos.puerto_medicos()
-    creadas = cerradas = 0
-    if puerto is not None:
-        with db.begin():
-            for datos in _novedades_de_medicos(db, puerto, periodo_id):
-                clave = datos["campos"]["clave"]
-                existente = repositorio.novedad_por_clave(db, periodo_id, clave)
-                if existente is None:
-                    datos["campos"]["detectada_por_carga_id"] = carga_id
-                    if _crear_novedad_idempotente(db, periodo_id, datos) is not None:
-                        creadas += 1
-                elif existente.estado in (
-                    dominio.ESTADO_RESUELTA_SE_PAGA,
-                    dominio.ESTADO_RESUELTA_NO_SE_PAGA,
-                ):
-                    # Resuelta por el líder: no se toca; si la carga la contradice,
-                    # se crea una novedad nueva con clave distinguible (CL-09).
-                    clave_t = dominio.clave_tardia(clave, int(carga_id or 0))
-                    if repositorio.novedad_por_clave(db, periodo_id, clave_t) is None:
-                        nueva = dict(datos)
-                        nueva["clave"] = clave_t
-                        nueva["campos"] = dict(datos["campos"])
-                        nueva["campos"]["clave"] = clave_t
-                        nueva["campos"]["detectada_por_carga_id"] = carga_id
-                        if _crear_novedad_idempotente(db, periodo_id, nueva) is not None:
-                            creadas += 1
-    return {"revisado": True, "periodo_id": periodo_id, "creadas": creadas, "cerradas": cerradas}
+    return revision.revisar_periodo(db, trabajo, yo)
 
 
 def _registrar_cierre_en_bitacora(db, usuario, periodo_id: int) -> None:

@@ -70,7 +70,7 @@ def crear_novedad(db: Session, tipo: str, clave: str, fecha: date, **campos) -> 
         origen=dominio.ORIGEN_POR_TIPO[tipo],
         clave=clave,
         fecha_servicio=fecha,
-        que_paso=QUE_PASO[tipo],
+        que_paso=campos.pop("que_paso", None) or QUE_PASO[tipo],
         estado=dominio.ESTADO_ABIERTA,
         detectada_en=_ahora(),
         registros_afectados=campos.pop("registros_afectados", 1),

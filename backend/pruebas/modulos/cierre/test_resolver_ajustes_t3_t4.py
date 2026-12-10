@@ -248,16 +248,21 @@ def test_aprobar_exitoso_y_luego_periodo_aprobado(cliente, app_cierre, sesion_de
 
 
 def test_revisar_periodo_no_toca_resueltas_crea_tardia(app_cierre):
+    """CL-09: la carga tardía hace que una novedad ya resuelta deje de aplicar. La resuelta
+    no se toca y se crea una nueva `:tardia:` para el líder; una abierta que ya no aplica
+    se cierra sola (CL-10)."""
     _a, ids, fabrica = app_cierre
     per = ids["periodo_revision"]
     fecha = date(2026, 10, 10)
-    # La misma clave que generaría el cruce de médicos (fecha, medico_id None, comida None).
-    clave = dominio.clave_novedad(dominio.TIPO_DIFERENCIA_BIOMETRICO, fecha, None, None)
-    _sembrar(fabrica, per, "diferencia_biometrico", clave=clave, estado="resuelta_se_paga")
+    resuelta = dominio.clave_novedad(dominio.TIPO_DIFERENCIA_BIOMETRICO, fecha, 1, 10)
+    abierta = dominio.clave_novedad(dominio.TIPO_DIFERENCIA_BIOMETRICO, fecha, 2, 20)
+    _sembrar(fabrica, per, "diferencia_biometrico", clave=resuelta, estado="resuelta_no_se_paga")
+    abierta_id = _sembrar(fabrica, per, "diferencia_biometrico", clave=abierta)
 
     class _PuertoMedicosFalso:
+        # Con la carga tardía ya no hay comidas sin marcación.
         def comidas_sin_marcacion(self, db, periodo_id):
-            return [{"comida_medico_id": None, "fecha_servicio": fecha}]
+            return []
 
         def comidas_fuera_de_convenio(self, db, periodo_id):
             return []
@@ -270,22 +275,27 @@ def test_revisar_periodo_no_toca_resueltas_crea_tardia(app_cierre):
     puertos.registrar_puerto_medicos(_PuertoMedicosFalso())
     try:
         with fabrica() as db:
-            servicio.revisar_periodo(db, _TrabajoFalso(per, carga_id=None), "yo")
+            resultado = servicio.revisar_periodo(db, _TrabajoFalso(per, carga_id=None), "yo")
+        assert (resultado["cerradas"], resultado["contradichas"]) == (1, 1)
         with fabrica() as db:
             from sqlalchemy import func, select
 
-            # La resuelta sigue resuelta; se creó una nueva :tardia:.
             resueltas = db.scalar(
                 select(func.count())
                 .select_from(Novedad)
-                .where(Novedad.periodo_id == per, Novedad.estado == "resuelta_se_paga")
+                .where(Novedad.periodo_id == per, Novedad.estado == "resuelta_no_se_paga")
             )
             tardias = db.scalar(
                 select(func.count())
                 .select_from(Novedad)
                 .where(Novedad.periodo_id == per, Novedad.clave.like("%:tardia:%"))
             )
+            assert db.get(Novedad, abierta_id).estado == "cerrada"
         assert resueltas == 1
         assert tardias == 1
+        # Reiniciable: otra corrida no duplica nada.
+        with fabrica() as db:
+            otra = servicio.revisar_periodo(db, _TrabajoFalso(per, carga_id=None), "yo")
+        assert (otra["creadas"], otra["cerradas"], otra["contradichas"]) == (0, 0, 0)
     finally:
         puertos.registrar_puerto_medicos(None)
