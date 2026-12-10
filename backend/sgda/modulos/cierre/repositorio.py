@@ -145,3 +145,21 @@ __all__ = [
     "novedad_por_clave",
     "seguimientos_de",
 ]
+
+
+def novedades_por_tipos_en_rango(
+    db: Session, periodo_id: int, tipos: tuple[str, ...], desde: date, hasta: date
+) -> list[Novedad]:
+    """Novedades de esos tipos con fecha de servicio en `[desde, hasta]` (revisión de
+    datos tardíos). Usa el índice `periodo_estado_tipo` y la fecha."""
+    return list(
+        db.scalars(
+            select(Novedad)
+            .where(
+                Novedad.periodo_id == periodo_id,
+                Novedad.tipo.in_(tipos),
+                Novedad.fecha_servicio.between(desde, hasta),
+            )
+            .order_by(Novedad.id)
+        )
+    )

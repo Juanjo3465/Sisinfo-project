@@ -69,3 +69,12 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 | Lecturas nuevas de solo lectura para P9: `programacion.servicio.datos_para_novedad` (P3) y `peticiones.servicio.datos_para_novedad` (P4) | Implementado |
 | Una fecha sin periodo, o de un periodo aprobado, no crea novedad | Implementado |
 
+### `p9/revisar-periodo`
+
+| Cambio | Estado |
+|---|---|
+| `revisar_periodo` (`cierre/revision.py`) mira solo las fechas de la carga tardía (`cargas.rango_fechas_validas_carga`; el Excel de convenios, sin fecha por fila, revisa todo el periodo) y aplica la regla de su fuente: **médicos** (biométrico, `PC-03`, convenios) o **envíos** (`PC-02`). Antes nunca cerraba nada y solo miraba médicos | Implementado |
+| Médicos: crea las novedades que aparecen (`detectada_por_carga_id`) y cierra solas las abiertas que ya no aplican (`cerrada_por_carga_id`, «Resuelta por la carga tardía #…») | Implementado |
+| Envíos (CL-10): cierra sola `envio_sin_confirmar` cuando la sección ya no tiene nada pendiente, por ejemplo tras un `PC-02` tardío | Implementado (`test_revision_tardia_cierra_envio_sin_confirmar_cubierto_por_pc02`) |
+| **CL-09 corregido:** antes se creaba la novedad `:tardia:` cuando la situación resuelta **seguía igual**. Ahora solo se crea cuando la carga tardía la **cambia** (una resuelta que dejó de aplicar, o un `envio_sin_confirmar` resuelto como «no se paga» que la contingencia cubrió). La resuelta nunca se toca | Implementado |
+

@@ -168,3 +168,44 @@ def test_novedad_no_se_crea_en_periodo_aprobado(fabrica_sesion_pruebas, publicad
     with fabrica_sesion_pruebas() as db, db.begin():
         operativas.al_entrega_marcada(db, evento)
     assert _novedades(fabrica_sesion_pruebas) == []
+
+
+def test_revision_tardia_cierra_envio_sin_confirmar_cubierto_por_pc02(
+    fabrica_sesion_pruebas, datos
+):
+    """CL-10 de punta a punta con P5 real: la sección no confirmó su envío (novedad), luego
+    llega un envío de contingencia que la cubre y `revisar_periodo` la cierra sola."""
+    from types import SimpleNamespace
+
+    from sgda.modulos.cierre import revision
+    from sgda.modulos.envios import servicio as envios
+
+    evento = {
+        "fecha": FECHA.isoformat(),
+        "franja_id": datos["almuerzo"],
+        "seccion_id": datos["seccion_id"],
+    }
+    with fabrica_sesion_pruebas() as db, db.begin():
+        operativas.al_limite_envio_pasado(db, evento)
+    (novedad,) = _novedades(fabrica_sesion_pruebas)
+    with fabrica_sesion_pruebas() as db, db.begin():
+        envios.crear_envio_contingencia(
+            db,
+            fecha=FECHA,
+            franja_id=datos["almuerzo"],
+            seccion_id=datos["seccion_id"],
+            paciente_id=None,
+            enviado_en=datetime(2026, 12, 20, 17, 40),
+            usuario_id=datos["usuario"],
+            fila_carga_id=None,
+        )
+    periodo_id = novedad.periodo_id
+    with fabrica_sesion_pruebas() as db:
+        resultado = revision.revisar_periodo(
+            db, SimpleNamespace(datos={"periodo_id": periodo_id, "carga_id": None}), "yo"
+        )
+    assert resultado["cerradas"] == 1
+    with fabrica_sesion_pruebas() as db:
+        cerrada = db.get(Novedad, novedad.id)
+        assert cerrada.estado == "cerrada"
+        assert cerrada.resolucion_observacion == "Resuelta por datos tardíos."
