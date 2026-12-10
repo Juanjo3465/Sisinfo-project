@@ -140,11 +140,31 @@ def test_sin_verificadores_registrados_falla_fuerte():
         servicio.corte_pasado(None, date(2026, 5, 1), 1, datetime(2026, 5, 1))
 
 
-def test_web_y_trabajador_cargan_sin_lectores_registrados():
-    """Sin lectores reales, arrancar no rompe [guía B2 T3 «Garantizar»]."""
+def test_web_y_trabajador_cargan_y_registran_lectores_reales(monkeypatch):
+    """Arrancar web y trabajador no rompe, registra los lectores del MVP y conecta resolutores."""
+    import sys
+
     from sgda import main, trabajador
+
+    # `registros_limpios` vacía `_lectores`, y los lectores se registran al importar su
+    # módulo. En la suite completa esos módulos ya están en `sys.modules` (otra prueba los
+    # importó) e `import_module` no los re-ejecuta: se sacan de `sys.modules` y del paquete
+    # para que el arranque los ejecute de nuevo. `monkeypatch` restaura todo al terminar,
+    # así la prueba no depende del orden de importación.
+    lectores_importados = [
+        nombre
+        for nombre in list(sys.modules)
+        if nombre.startswith("sgda.modulos.") and nombre.endswith(".lector")
+    ]
+    for nombre in lectores_importados:
+        paquete, _, hijo = nombre.rpartition(".")
+        monkeypatch.delitem(sys.modules, nombre)
+        if hasattr(sys.modules.get(paquete), hijo):
+            monkeypatch.delattr(sys.modules[paquete], hijo)
 
     main._cargar_modulos()
     trabajador.registrar_manejadores()
     importlib.import_module("sgda.modulos.cargas.servicio")
-    assert servicio.tipos_registrados() == ()
+    registrados = set(servicio.tipos_registrados())
+    assert {"dinamica_hospitalizacion", "convenios", "biometrico", "contingencia"} <= registrados
+    assert {"periodo", "franja", "seccion"} <= set(servicio._resolutores)

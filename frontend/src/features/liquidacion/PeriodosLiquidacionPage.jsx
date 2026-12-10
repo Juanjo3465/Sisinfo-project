@@ -58,6 +58,9 @@ export function PeriodosLiquidacionPage({ propsPantalla }) {
       titulo: 'Acciones',
       render: (p) => (
         <span className={estilos.accionesEnLinea}>
+          <Link to={`/hoteleria/periodos/${p.id}`} className={estilos.enlace}>
+            Detalle
+          </Link>
           <Link to={`/hoteleria/periodos/${p.id}/liquidacion`} className={estilos.enlace}>
             Liquidación
           </Link>
@@ -90,17 +93,22 @@ export function PeriodosLiquidacionPage({ propsPantalla }) {
           : undefined
       }
     >
-      <GrupoChipsFiltro etiqueta="Estado del periodo" className={estilos.chips}>
-        {FILTROS_ESTADO.map((f) => (
-          <Chip
-            key={f.valor || 'todos'}
-            texto={f.etiqueta}
-            esRadio
-            seleccionado={estadoElegido === f.valor}
-            alHacerClic={() => cambiarEstado(f.valor)}
-          />
-        ))}
-      </GrupoChipsFiltro>
+      <div className={estilos.accionesEnLinea}>
+        <GrupoChipsFiltro etiqueta="Estado del periodo" className={estilos.chips}>
+          {FILTROS_ESTADO.map((f) => (
+            <Chip
+              key={f.valor || 'todos'}
+              texto={f.etiqueta}
+              esRadio
+              seleccionado={estadoElegido === f.valor}
+              alHacerClic={() => cambiarEstado(f.valor)}
+            />
+          ))}
+        </GrupoChipsFiltro>
+        <Link to="/hoteleria/liquidacion" className={estilos.enlace}>
+          Liquidación por rango
+        </Link>
+      </div>
 
       {!estado.listo ? (
         estado.elemento

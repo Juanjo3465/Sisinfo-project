@@ -5,6 +5,7 @@ export const MENUS_POR_ROL = {
     secciones: [
       { id: 'programacion', texto: 'Programación de hoy', a: '/nutricion/programacion' },
       { id: 'peticiones', texto: 'Peticiones extra', a: '/nutricion/peticiones' },
+      { id: 'novedades', texto: 'Novedades', a: '/nutricion/novedades' },
       {
         id: 'configuracion',
         texto: 'Configuración',
@@ -35,6 +36,7 @@ export const MENUS_POR_ROL = {
       { id: 'mas', texto: 'Más', alAbrir: true },
     ],
     masMovil: [
+      { id: 'novedades', texto: 'Novedades', a: '/nutricion/novedades' },
       {
         id: 'configuracion',
         texto: 'Configuración',
@@ -55,6 +57,7 @@ export const MENUS_POR_ROL = {
     secciones: [
       { id: 'dietas', texto: 'Dietas del piso', a: '/enfermeria/dietas' },
       { id: 'peticiones', texto: 'Peticiones extra', a: '/enfermeria/peticiones' },
+      { id: 'novedades', texto: 'Novedades', a: '/enfermeria/novedades' },
       {
         id: 'usuarios',
         texto: 'Usuarios',
@@ -92,6 +95,7 @@ export const MENUS_POR_ROL = {
       { id: 'despacho', texto: 'Por despachar', a: '/contratista/despacho' },
       { id: 'historial', texto: 'Historial de envíos', a: '/contratista/historial' },
       { id: 'contingencia', texto: 'Contingencia de envíos', a: '/contratista/contingencia' },
+      { id: 'novedades', texto: 'Novedades', a: '/contratista/novedades' },
       {
         id: 'usuarios',
         texto: 'Usuarios',
@@ -119,6 +123,7 @@ export const MENUS_POR_ROL = {
     inicio: '/hoteleria/periodo',
     secciones: [
       { id: 'periodo', texto: 'Periodo actual', a: '/hoteleria/periodo' },
+      { id: 'novedades', texto: 'Novedades', a: '/hoteleria/novedades' },
       {
         id: 'medicos',
         texto: 'Médicos',
@@ -174,6 +179,7 @@ export const MENUS_POR_ROL = {
     inicio: '/docencia/convenios',
     secciones: [
       { id: 'convenios', texto: 'Convenios del mes', a: '/docencia/convenios' },
+      { id: 'novedades', texto: 'Novedades', a: '/docencia/novedades' },
       {
         id: 'festivos',
         texto: 'Festivos',

@@ -1,11 +1,10 @@
 """Adaptadores reales de los puertos de `reportes` (P11) sobre los servicios públicos
-de P2, P3, P4, P5, P7, P8/B2 y P9 [LT 5.3], [guía P11 §6B].
+de P2, P3, P4, P5, P7, P8/B2, P9 y P10 [LT 5.3], [guía P11 §6B].
 
-Solo P10 (`liquidacion`) queda sin adaptador hasta que se integre en `main`.
+Todos los módulos del MVP tienen adaptador real conectado en `_ADAPTADORES`.
 `reportes/manejadores.py` llama a `conectar()` al cargarse (web y trabajador) para que
-en producción todos los puertos disponibles queden conectados; las pruebas pueden
-sobrescribirlos con `puertos.registrar_puerto(...)` o desconectarlos con
-`puertos.limpiar_puertos()`.
+en producción todos los puertos queden conectados; las pruebas pueden sobrescribirlos
+con `puertos.registrar_puerto(...)` o desconectarlos con `puertos.limpiar_puertos()`.
 """
 
 from __future__ import annotations

@@ -2,8 +2,8 @@
 
 - Importa `trabajos` para registrar `@manejador("exportar_archivo")` (el trabajador
   solo auto-importa `manejadores`, `lector`, `resumen` y `tareas`).
-- Importa `servicio`, que registra las fuentes de exportación del módulo, para que
-  el trabajador las encuentre al procesar un 202.
+- Importa `servicio` y `listas`, que registran las fuentes de exportación de reportes
+  y listados, para que el trabajador las encuentre al procesar un 202.
 - Fotos de desempeño por evento (CL-06, D6): `periodo_cerrado` guarda la de cierre y
   `periodo_aprobado` la final, inmutable. Los dos son idempotentes: re-entregar el
   evento no duplica la foto (`dominio.accion_foto`), y corren dentro de la
@@ -19,11 +19,12 @@ from sgda.core.eventos import Evento
 from sgda.modulos.reportes import (
     adaptadores,
     dominio,
+    listas,  # noqa: F401 - registra fuentes de exportación de listas
     servicio,
     trabajos,  # noqa: F401 - registra exportar_archivo
 )
 
-# Conecta en producción (web y trabajador) los adaptadores reales de P2, P3, P4, P5, P7 y P9.
+# Conecta en producción (web y trabajador) los adaptadores reales de P2, P3, P4, P5, P7, P9 y P10.
 adaptadores.conectar()
 
 
