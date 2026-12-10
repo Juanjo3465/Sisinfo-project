@@ -46,8 +46,16 @@ Construir el motor de liquidación del contrato (precisión `Decimal`, redondeo 
 - **Backend:** `pytest pruebas/modulos/liquidacion` contra MySQL 8 (`sgda_test`) en verde. Cubre dominio y precisión, consultas con 0/1/2 dimensiones, `incluir_no_liquidable`, foto provisional/final, manejadores idempotentes y fuera de orden, exportaciones con fórmulas y anti-inyección, RNF-08 al peso exacto, resumen de Inicio y semillas idempotentes.
 - **Frontend:** 9 pruebas nuevas con Vitest + MSW + `renderizarConRouter` (provisional, final, `pendientes: true`, rango con dos dimensiones, toggle persistido, exportación 202 → descarga, permisos de P2 y tarjeta del periodo), con `axe` a 1440 y 390 px. Suite completa: 35 archivos / 286 pruebas en verde. `npm run lint`, `npm run format:check` y `npm run build` limpios.
 
+## Integración con `main` (P9 y P11 · dic 2026)
+
+| Cambio | Estado |
+|---|---|
+| **Eventos de P9 suscritos (`liquidacion/manejadores.py`):** `NOVEDAD_RESUELTA` (CL-04) y `AJUSTE_REGISTRADO` (CL-05) reflejan cambios en `servicio_prestado` | Implementado |
+| **Puertos de P9 conectados por defecto (`liquidacion/puertos.py`):** `ajustes_de_valor` y `resolucion_de_registro` llaman a `cierre.servicio` en producción (sin dejar de aceptar dobles en pruebas) | Implementado (`test_integracion_p9_p11_bd.py`) |
+| **Contrato P10 → P11 (`reportes/adaptadores.py`):** `valores_servidos_para_reporte` y `liquidaciones_de_periodos_para_reporte` conectados en `AdaptadorLiquidacion`; `Consumo` y `Presupuesto` de P11 quedan con **0 fuentes pendientes** | Implementado |
+| **Bitácora de exportación:** `solicitar_exportacion_periodo` y `solicitar_exportacion_rango` registran `accion="exportar"` en `bitacora` [API 1.11 / LT 11.4] | Implementado |
+| **Frontend:** `TarjetaLiquidacionPeriodo` montada dentro de `DetallePeriodoPage` (`/hoteleria/periodo` de P9); `test_rutas_exportar.py` actualizado para las 2 rutas de exportación de P10 | Implementado |
+
 ## Pendientes
 
-- **P9:** montar `TarjetaLiquidacionPeriodo` dentro de `/hoteleria/periodo` cuando exista su vista real y enlazar «Datos del periodo»/«Cerrar y aprobar» desde el detalle de liquidación.
-- **P11:** definir el acceso de `reportes` a `liquidacion.servicio` (D2) y reutilizar las plantillas de exportación si aplica.
 - **Datos reales:** la prueba de aceptación RNF-08 quedó con un fixture sintético; si llega la factura real de octubre, se reemplazan solo los valores del fixture, no la prueba.

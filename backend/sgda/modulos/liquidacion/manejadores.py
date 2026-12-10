@@ -52,7 +52,7 @@ def _aplicar_comida(db: Session, datos: dict) -> None:
 
 def _ids(datos: dict, clave: str) -> list[int]:
     valor = datos.get(clave)
-    if not isinstance(valor, (list, tuple)):
+    if not isinstance(valor, list | tuple):
         return []
     return [i for i in valor if isinstance(i, int) and not isinstance(i, bool)]
 
@@ -88,3 +88,58 @@ def al_aprobar_periodo(db: Session, datos: dict) -> None:
     periodo_id = _id(datos, "periodo_id")
     if periodo_id is not None:
         servicio.congelar_liquidacion(db, periodo_id)
+
+
+@eventos.al(eventos.Evento.NOVEDAD_RESUELTA)
+def al_resolver_novedad(db: Session, datos: dict) -> None:
+    """P9 (`cierre`, CL-04): actualiza `servicio_prestado` del registro de la novedad."""
+    novedad_id = _id(datos, "novedad_id")
+    if novedad_id is None:
+        return
+    from sgda.modulos.cierre import servicio as cierre_servicio
+
+    novedad = cierre_servicio.obtener_resolucion_novedad(db, novedad_id)
+    if novedad is None:
+        return
+    if novedad.get("comida_medico_id") is not None:
+        actualizacion.aplicar_comida(db, int(novedad["comida_medico_id"]))
+    dieta_ids = [int(novedad["dieta_programada_id"])] if novedad.get("dieta_programada_id") else []
+    obs_ids = [int(novedad["observacion_dieta_id"])] if novedad.get("observacion_dieta_id") else []
+    pet_ids = [int(novedad["peticion_extra_id"])] if novedad.get("peticion_extra_id") else []
+    if dieta_ids or obs_ids or pet_ids:
+        actualizacion.aplicar_elementos(
+            db, dieta_ids=dieta_ids, observacion_ids=obs_ids, peticion_ids=pet_ids
+        )
+
+
+@eventos.al(eventos.Evento.AJUSTE_REGISTRADO)
+def al_registrar_ajuste(db: Session, datos: dict) -> None:
+    """P9 (`cierre`, CL-05): refleja ajustes sobre registros en `servicio_prestado`."""
+    ajuste_id = _id(datos, "ajuste_id")
+    if ajuste_id is None:
+        return
+    from sgda.modulos.cierre import servicio as cierre_servicio
+
+    detalles = cierre_servicio.detalles_de_ajuste_para_liquidacion(db, ajuste_id)
+    dieta_ids: list[int] = []
+    obs_ids: list[int] = []
+    pet_ids: list[int] = []
+    envio_ids: list[int] = []
+    for det in detalles:
+        tabla, rid = det["tabla"], int(det["registro_id"])
+        if tabla == "comida_medico":
+            actualizacion.aplicar_comida(db, rid)
+        elif tabla == "dieta_programada":
+            dieta_ids.append(rid)
+        elif tabla == "observacion_dieta":
+            obs_ids.append(rid)
+        elif tabla == "peticion_extra":
+            pet_ids.append(rid)
+        elif tabla == "envio":
+            envio_ids.append(rid)
+    if dieta_ids or obs_ids or pet_ids:
+        actualizacion.aplicar_elementos(
+            db, dieta_ids=dieta_ids, observacion_ids=obs_ids, peticion_ids=pet_ids
+        )
+    for envio_id in envio_ids:
+        actualizacion.aplicar_elementos(db, envio_id=envio_id)

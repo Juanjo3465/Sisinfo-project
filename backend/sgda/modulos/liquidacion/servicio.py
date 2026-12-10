@@ -469,7 +469,7 @@ def solicitar_exportacion_periodo(
     periodo = parametros_servicio.obtener_periodo(db, periodo_id)
     if periodo is None:
         raise NoEncontrado()
-    return trabajos.encolar(
+    trabajo = trabajos.encolar(
         db,
         TIPO_TRABAJO_EXPORTAR,
         {
@@ -481,6 +481,17 @@ def solicitar_exportacion_periodo(
         },
         creado_por=usuario.id,
     )
+    from sgda.modulos.auditoria import servicio as auditoria
+
+    auditoria.registrar(
+        db,
+        usuario,
+        "exportar",
+        tabla="liquidacion",
+        registro_id=periodo.id,
+        despues={"plantilla": plantilla, "periodo_id": periodo.id, "modo": "asincrono"},
+    )
+    return trabajo
 
 
 def solicitar_exportacion_rango(
@@ -489,7 +500,7 @@ def solicitar_exportacion_rango(
     _exigir_hoteleria(usuario)
     assert filtros.desde is not None and filtros.hasta is not None
     dominio.validar_rango(filtros.desde, filtros.hasta)
-    return trabajos.encolar(
+    trabajo = trabajos.encolar(
         db,
         TIPO_TRABAJO_EXPORTAR,
         {
@@ -500,6 +511,21 @@ def solicitar_exportacion_rango(
         },
         creado_por=usuario.id,
     )
+    from sgda.modulos.auditoria import servicio as auditoria
+
+    auditoria.registrar(
+        db,
+        usuario,
+        "exportar",
+        tabla="liquidacion",
+        despues={
+            "plantilla": filtros.plantilla,
+            "desde": filtros.desde.isoformat(),
+            "hasta": filtros.hasta.isoformat(),
+            "modo": "asincrono",
+        },
+    )
+    return trabajo
 
 
 # --- GET /servicios-prestados -----------------------------------------------------------
@@ -586,3 +612,99 @@ def _servicio_prestado_a_dict(fila, mapas: dict[str, dict[int, str]]) -> dict[st
         "prioridad_orden": fila.prioridad_orden,
         "estado": fila.estado,
     }
+
+
+# --- Lecturas de solo lectura para P11 (`reportes`, nivel 8) ------------------------------
+
+
+def valores_servidos_para_reporte(db: Session, desde: date, hasta: date) -> list[dict[str, Any]]:
+    """Consumo liquidable de `[desde, hasta]` agregado por día, franja, servicio, área y
+    concepto (sin datos personales). Contrato con P11 (`reportes/adaptadores.py`)."""
+    from sqlalchemy import func, select
+
+    from sgda.modulos.liquidacion.modelos import ServicioPrestado
+
+    filas = db.execute(
+        select(
+            ServicioPrestado.fecha,
+            ServicioPrestado.franja_id,
+            ServicioPrestado.servicio_id,
+            ServicioPrestado.area_id,
+            ServicioPrestado.concepto,
+            func.coalesce(func.sum(ServicioPrestado.cantidad), 0),
+            func.coalesce(func.sum(ServicioPrestado.valor), 0),
+            func.coalesce(func.sum(ServicioPrestado.valor_impuesto), 0),
+        )
+        .where(
+            ServicioPrestado.fecha.between(desde, hasta),
+            ServicioPrestado.estado == "vigente",
+            ServicioPrestado.liquidable.is_(True),
+        )
+        .group_by(
+            ServicioPrestado.fecha,
+            ServicioPrestado.franja_id,
+            ServicioPrestado.servicio_id,
+            ServicioPrestado.area_id,
+            ServicioPrestado.concepto,
+        )
+        .order_by(ServicioPrestado.fecha.asc())
+    ).all()
+    if not filas:
+        return []
+    areas_codigos: dict[int, str] = {}
+    servicios_nombres: dict[int, str] = {}
+    for area in programacion_servicio.listar_servicios(db).areas:
+        areas_codigos[area.id] = area.codigo
+        for srv in area.servicios:
+            servicios_nombres[srv.id] = srv.nombre
+    salida = []
+    for fecha, franja_id, servicio_id, area_id, concepto, cantidad, sub, imp in filas:
+        subtotal = Decimal(str(sub))
+        impuesto = Decimal(str(imp))
+        salida.append(
+            {
+                "fecha": fecha,
+                "franja_id": franja_id,
+                "servicio_id": servicio_id,
+                "area": areas_codigos.get(area_id, "otro") if area_id is not None else "otro",
+                "concepto": concepto,
+                "cantidad": int(cantidad),
+                "subtotal": subtotal,
+                "impuesto": impuesto,
+                "total": subtotal + impuesto,
+                "servicio_nombre": servicios_nombres.get(servicio_id) if servicio_id else None,
+            }
+        )
+    return salida
+
+
+def liquidaciones_de_periodos_para_reporte(
+    db: Session, desde: date, hasta: date
+) -> list[dict[str, Any]]:
+    """Fotos `final` y `provisional` de los periodos que tocan `[desde, hasta]`, sin tope
+    de 366 días (Presupuesto de P11, CL-05)."""
+    from sqlalchemy import select
+
+    from sgda.modulos.liquidacion.modelos import Liquidacion
+
+    filas = list(db.scalars(select(Liquidacion).order_by(Liquidacion.periodo_id.asc())))
+    salida = []
+    cache: dict[int, object] = {}
+    for liq in filas:
+        pid = int(liq.periodo_id)
+        if pid not in cache:
+            cache[pid] = parametros_servicio.obtener_periodo(db, pid)
+        periodo = cache[pid]
+        if periodo is None or not (periodo.desde <= hasta and periodo.hasta >= desde):
+            continue
+        salida.append(
+            {
+                "periodo_id": pid,
+                "anio": periodo.desde.year,
+                "desde": periodo.desde,
+                "hasta": periodo.hasta,
+                "tipo": liq.estado,
+                "total": Decimal(str(liq.total)),
+            }
+        )
+    return salida

@@ -207,6 +207,26 @@ export const manejadoresBase = [
 
   http.get('/api/v1/medicos', () => HttpResponse.json({ mes: '2026-12', elementos: [] })),
 
+  http.get('/api/v1/periodos/:id/liquidacion', ({ params }) =>
+    HttpResponse.json({
+      periodo: {
+        id: Number(params.id) || 1,
+        codigo: '2026-12-Q1',
+        estado: 'abierto',
+        inicio: '2026-12-01',
+        fin: '2026-12-15',
+      },
+      estado: 'provisional',
+      pendientes: false,
+      registros: 0,
+      subtotal: '0',
+      ajustes_valor: '0',
+      total: '0',
+      actualizado_en: '2026-12-10T10:00:00-05:00',
+      vigencias: [],
+    })
+  ),
+
   http.get('/api/v1/trabajos/:id', ({ params }) =>
     HttpResponse.json({
       id: Number(params.id) || params.id,

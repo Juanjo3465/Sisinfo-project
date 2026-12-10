@@ -39,7 +39,7 @@ def listar_servicios_prestados(
     return servicio.listar_servicios_prestados(db, usuario, filtros)
 
 
-@router.get("/periodos/{periodo_id}/liquidacion")
+@router.get("/periodos/{periodo_id:int}/liquidacion")
 def obtener_liquidacion_periodo(
     periodo_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -67,7 +67,7 @@ def exportar_liquidacion_rango(
     return _hacer(db)
 
 
-@router.get("/periodos/{periodo_id}/liquidacion/exportar", status_code=202)
+@router.get("/periodos/{periodo_id:int}/liquidacion/exportar", status_code=202)
 def exportar_liquidacion_periodo(
     periodo_id: int,
     filtros: Annotated[FiltrosExportacionPeriodo, Query()],

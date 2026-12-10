@@ -13,6 +13,7 @@ import {
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
 import { ESTADOS_CARGA, etiquetaTipoCarga } from '../cargas/index.js';
+import { TarjetaLiquidacionPeriodo } from '../liquidacion/index.js';
 import { formatearFechaHora } from '../../formato.js';
 import { ETIQUETA_TIPO, useCerrarPeriodo, usePeriodo } from './api.js';
 import { hoyBogotaIso, usePeriodoDeFecha } from './datosPeriodo/api.js';
@@ -70,6 +71,8 @@ export function DetallePeriodoPage({ propsPantalla }) {
               Hay una revisión de datos tardíos en curso. No se puede aprobar hasta que termine.
             </Aviso>
           ) : null}
+
+          <TarjetaLiquidacionPeriodo periodoId={periodoId} />
 
           <Seccion titulo="Novedades abiertas">
             {periodo.novedades_abiertas.total === 0 ? (

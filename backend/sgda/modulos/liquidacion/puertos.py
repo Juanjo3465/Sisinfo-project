@@ -21,7 +21,7 @@ from decimal import Decimal
 
 from sqlalchemy.orm import Session
 
-from sgda.modulos.liquidacion.dominio import CERO
+from sgda.modulos.cierre import servicio as cierre_servicio
 
 # (db, desde, hasta) -> (suma de ajustes de solo valor con signo, cuántos ajustes)
 FuenteAjustes = Callable[[Session, date, date], tuple[Decimal, int]]
@@ -29,18 +29,16 @@ FuenteAjustes = Callable[[Session, date, date], tuple[Decimal, int]]
 _fuente_ajustes: FuenteAjustes | None = None
 
 
-def registrar_fuente_cierre(ajustes_de_valor: FuenteAjustes) -> None:
-    """P9 registra cómo se leen los ajustes de solo valor de un rango de fechas."""
+def registrar_fuente_cierre(ajustes_de_valor: FuenteAjustes | None) -> None:
+    """Inyecta un doble en pruebas; `None` vuelve al servicio real de `cierre` (P9)."""
     global _fuente_ajustes
     _fuente_ajustes = ajustes_de_valor
 
 
 def ajustes_de_valor(db: Session, desde: date, hasta: date) -> tuple[Decimal, int]:
-    """Suma con signo de los ajustes de solo valor del rango y cuántos son; `(0, 0)` si P9 aún
-    no registró su fuente."""
-    if _fuente_ajustes is None:
-        return CERO, 0
-    return _fuente_ajustes(db, desde, hasta)
+    """Suma con signo de los ajustes de solo valor del rango y cuántos son (S-26, CL-03)."""
+    fuente = _fuente_ajustes or cierre_servicio.ajustes_de_valor_en_rango
+    return fuente(db, desde, hasta)
 
 
 # (db, clase, registro_id) -> 'resuelta_se_paga' | 'resuelta_no_se_paga' | None.
@@ -50,14 +48,13 @@ FuenteResoluciones = Callable[[Session, str, int], str | None]
 _fuente_resoluciones: FuenteResoluciones | None = None
 
 
-def registrar_fuente_resoluciones(resolucion_de_registro: FuenteResoluciones) -> None:
-    """P9 registra cómo se consulta la resolución de la novedad `no_entregada` de un registro."""
+def registrar_fuente_resoluciones(resolucion_de_registro: FuenteResoluciones | None) -> None:
+    """Inyecta un doble en pruebas; `None` vuelve al servicio real de `cierre` (P9)."""
     global _fuente_resoluciones
     _fuente_resoluciones = resolucion_de_registro
 
 
 def resolucion_de_registro(db: Session, clase: str, registro_id: int) -> str | None:
-    """Resolución de la novedad `no_entregada` del registro, o `None` si no hay (o no hay P9)."""
-    if _fuente_resoluciones is None:
-        return None
-    return _fuente_resoluciones(db, clase, registro_id)
+    """Resolución de la novedad `no_entregada` del registro, o `None` si no hay (CL-04)."""
+    fuente = _fuente_resoluciones or cierre_servicio.resolucion_de_registro
+    return fuente(db, clase, registro_id)

@@ -50,10 +50,7 @@ import {
   ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
-import {
-  DetalleLiquidacionPage,
-  PeriodosLiquidacionPage,
-} from '../features/liquidacion/index.js';
+import { DetalleLiquidacionPage, PeriodosLiquidacionPage } from '../features/liquidacion/index.js';
 import {
   DetalleReportePage,
   HistorialReportesPage,

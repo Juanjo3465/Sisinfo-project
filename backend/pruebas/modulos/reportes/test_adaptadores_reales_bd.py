@@ -116,12 +116,12 @@ def test_adaptadores_reales_desempeno_presupuesto_y_pdf(fabrica_sesion_pruebas, 
         assert len(des["envios"]) == 1
         assert des["envios"][0]["total"] == 1
 
-        # 2. Presupuesto con P2 real (solo liquidacion pendiente hasta P10).
+        # 2. Presupuesto con P2 y P10 reales (0 fuentes pendientes en todo el MVP).
         with fabrica_sesion_pruebas() as db:
             pres = servicio.presupuesto(db, usuario, FiltrosReportes(periodo_id=periodo_id))
-        assert pres["fuentes_pendientes"] == ["liquidacion"]
+        assert pres["fuentes_pendientes"] == []
         assert pres["contrato"]["contrato_id"] is not None
-        assert pres["vigencias"] is None
+        assert len(pres["vigencias"]) == 1
 
         # 3. PDF real de Por despachar (reportlab + P3 real + CL-08 sin textos clínicos).
         with fabrica_sesion_pruebas() as db:

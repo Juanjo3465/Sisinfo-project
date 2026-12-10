@@ -794,7 +794,70 @@ def obtener_resolucion_novedad(db: Session, novedad_id: int) -> dict | None:
         "tipo": novedad.tipo,
         "estado": novedad.estado,
         "ajuste_id": novedad.ajuste_id,
+        "dieta_programada_id": novedad.dieta_programada_id,
+        "observacion_dieta_id": novedad.observacion_dieta_id,
+        "peticion_extra_id": novedad.peticion_extra_id,
+        "comida_medico_id": novedad.comida_medico_id,
     }
+
+
+def detalles_de_ajuste_para_liquidacion(db: Session, ajuste_id: int) -> list[dict]:
+    """Registros afectados (`tabla`, `registro_id`) de un ajuste (solo lectura, P10)."""
+    from sqlalchemy import select
+
+    from sgda.modulos.cierre.modelos import AjusteDetalle
+
+    filas = db.scalars(select(AjusteDetalle).where(AjusteDetalle.ajuste_id == ajuste_id)).all()
+    return [{"tabla": f.tabla, "registro_id": int(f.registro_id)} for f in filas]
+
+
+def ajustes_de_valor_en_rango(db: Session, desde, hasta) -> tuple:
+    """Suma con signo y conteo de ajustes `accion='valor'` (S-26, CL-03) de los periodos
+    que tocan `[desde, hasta]` (solo lectura, P10)."""
+    from decimal import Decimal
+
+    from sqlalchemy import select
+
+    from sgda.modulos.cierre.modelos import Ajuste
+
+    filas = db.scalars(select(Ajuste).where(Ajuste.accion == dominio.ACCION_VALOR)).all()
+    total = Decimal("0")
+    cantidad = 0
+    cache_periodos: dict[int, object] = {}
+    for ajuste in filas:
+        pid = int(ajuste.periodo_id)
+        if pid not in cache_periodos:
+            cache_periodos[pid] = parametros.obtener_periodo(db, pid)
+        periodo = cache_periodos[pid]
+        if periodo is not None and periodo.desde <= hasta and periodo.hasta >= desde:
+            total += Decimal(str(ajuste.valor))
+            cantidad += 1
+    return total, cantidad
+
+
+def resolucion_de_registro(db: Session, clase: str, registro_id: int) -> str | None:
+    """Resolución de la novedad `no_entregada` de un registro (`resuelta_se_paga` o
+    `resuelta_no_se_paga`), o `None` si no hay resolución (CL-04, solo lectura, P10)."""
+    from sqlalchemy import select
+
+    columna = {
+        "dieta": Novedad.dieta_programada_id,
+        "observacion": Novedad.observacion_dieta_id,
+        "peticion": Novedad.peticion_extra_id,
+    }.get(clase)
+    if columna is None:
+        return None
+    novedad = db.scalars(
+        select(Novedad)
+        .where(
+            Novedad.tipo == dominio.TIPO_NO_ENTREGADA,
+            columna == registro_id,
+            Novedad.estado.in_(("resuelta_se_paga", "resuelta_no_se_paga")),
+        )
+        .order_by(Novedad.id.desc())
+        .limit(1)
+    ).first()
+    return novedad.estado if novedad is not None else None
 
 
 def resumen_novedades_periodo(db: Session, periodo_id: int) -> dict:
@@ -856,12 +919,14 @@ def _registrar_cierre_en_bitacora(db, usuario, periodo_id: int) -> None:
 
 __all__ = [
     "agregar_seguimiento",
+    "ajustes_de_valor_en_rango",
     "al_datos_tardios_incluidos",
     "aprobar_periodo",
     "cerrar_novedad",
     "cerrar_periodo",
     "cerrar_periodos_vencidos",
     "cruzar_periodo",
+    "detalles_de_ajuste_para_liquidacion",
     "listar_ajustes",
     "listar_novedades",
     "novedades_por_tipo_en_rango",
@@ -872,6 +937,7 @@ __all__ = [
     "obtener_resolucion_novedad",
     "previsualizar_ajuste",
     "registrar_ajuste",
+    "resolucion_de_registro",
     "resolver_novedad",
     "resumen_novedades_periodo",
     "revisar_periodo",
