@@ -1,6 +1,6 @@
 import { AccionEnLinea, Tabla, useEstadoDeConsulta } from '../../components/ui/index.js';
 import { formatearFechaHora } from '../../formato.js';
-import { ESTADOS_CARGA, TIPOS_CARGA } from './tipos.js';
+import { ESTADOS_CARGA, etiquetaTipoCarga } from './tipos.js';
 
 /**
  * Lista de cargas con acción «Ver revisión». `consulta` es el resultado de `useCargas`;
@@ -17,7 +17,7 @@ export function TablaCargas({ consulta, rutaRevision, pagina, alCambiarPagina, t
   const filas = datos.elementos.map((c) => ({
     id: c.id,
     archivo: c.archivo?.nombre ?? '—',
-    tipo: TIPOS_CARGA[c.tipo]?.etiqueta ?? c.tipo,
+    tipo: etiquetaTipoCarga(c.tipo, c.subtipo),
     estado: ESTADOS_CARGA[c.estado] ?? c.estado,
     cargada_por: c.cargada_por?.nombre ?? '—',
     cargada_en: formatearFechaHora(c.cargada_en),
