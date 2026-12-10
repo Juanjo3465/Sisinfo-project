@@ -110,7 +110,16 @@ def corregir_catalogo(
 
 # --- Aplicación -----------------------------------------------------------------
 
-_TODOS = ("core", "acceso", "parametros", "convenios", "consumos_medicos", "cierre")
+_TODOS = (
+    "core",
+    "acceso",
+    "parametros",
+    "programacion",
+    "convenios",
+    "consumos_medicos",
+    "peticiones",
+    "cierre",
+)
 
 
 def _ordenar(grupos: list[str]) -> list[str]:
@@ -163,4 +172,7 @@ from sgda.semillas import cierre as _cierre  # noqa: E402,F401
 from sgda.semillas import consumos_medicos as _consumos_medicos  # noqa: E402,F401
 from sgda.semillas import convenios as _convenios  # noqa: E402,F401
 from sgda.semillas import core as _core  # noqa: E402,F401
+from sgda.semillas import envios as _envios  # noqa: E402,F401
 from sgda.semillas import parametros as _parametros  # noqa: E402,F401
+from sgda.semillas import peticiones as _peticiones  # noqa: E402,F401
+from sgda.semillas import programacion as _programacion  # noqa: E402,F401

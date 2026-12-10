@@ -10,12 +10,35 @@ import {
   RevisarCargaPage,
 } from '../features/cargas/index.js';
 import {
+  DetalleDietaPage,
+  DietasDelDiaPage,
+  EquivalenciasPage,
+  FichaPacientePage,
+  HistorialDietasPage,
+  HistorialVersionesPage,
+  PrioridadPage,
+  ProgramacionPage,
+  VersionPublicadaPage,
+} from '../features/programacion/index.js';
+import {
   CalendarioFestivosPage,
   ConveniosMesPage,
   HistorialConveniosPage,
   MedicosConveniosPage,
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
+import {
+  DetallePeticionExtraPage,
+  HistorialPeticionesExtraPage,
+  NuevaPeticionExtraPage,
+  PeticionesExtraPage,
+} from '../features/peticiones/index.js';
+import {
+  DetalleEnvioPage,
+  HistorialEnviosPage,
+  ContingenciaEnviosPage,
+  PorDespacharPage,
+} from '../features/envios/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -29,6 +52,39 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/historiales/cargas': HistorialCargasPage,
   '/docencia/cargas/:id': RevisarCargaPage,
   '/docencia/historiales/cargas': HistorialCargasPage,
+  // P3 · programación de dietas
+  '/nutricion/programacion': ProgramacionPage,
+  '/nutricion/historiales/dietas': HistorialDietasPage,
+  '/nutricion/historiales/versiones': HistorialVersionesPage,
+  '/enfermeria/dietas': DietasDelDiaPage,
+  '/enfermeria/historiales/dietas': HistorialDietasPage,
+  '/hoteleria/historiales/dietas': HistorialDietasPage,
+  '/nutricion/dietas/:id': DetalleDietaPage,
+  '/enfermeria/dietas/:id': DetalleDietaPage,
+  '/hoteleria/dietas/:id': DetalleDietaPage,
+  '/nutricion/pacientes/:id': FichaPacientePage,
+  '/enfermeria/pacientes/:id': FichaPacientePage,
+  '/nutricion/configuracion/equivalencias': EquivalenciasPage,
+  '/nutricion/configuracion/prioridad': PrioridadPage,
+  '/nutricion/programacion/versiones/:id': VersionPublicadaPage,
+  // P4 · peticiones extra (T6–T8)
+  '/nutricion/peticiones': PeticionesExtraPage,
+  '/contratista/despacho': PorDespacharPage,
+  '/contratista/contingencia': ContingenciaEnviosPage,
+  '/contratista/historial': HistorialEnviosPage,
+  '/hoteleria/historiales/envios': HistorialEnviosPage,
+  '/contratista/envios/:id': DetalleEnvioPage,
+  '/hoteleria/envios/:id': DetalleEnvioPage,
+  '/nutricion/peticiones/nueva': NuevaPeticionExtraPage,
+  '/nutricion/peticiones/:id': DetallePeticionExtraPage,
+  '/nutricion/historiales/peticiones': HistorialPeticionesExtraPage,
+  '/enfermeria/peticiones': PeticionesExtraPage,
+  '/enfermeria/peticiones/nueva': NuevaPeticionExtraPage,
+  '/enfermeria/peticiones/:id': DetallePeticionExtraPage,
+  '/enfermeria/historiales/peticiones': HistorialPeticionesExtraPage,
+  '/contratista/peticiones/:id': DetallePeticionExtraPage,
+  '/hoteleria/peticiones/:id': DetallePeticionExtraPage,
+  '/hoteleria/historiales/peticiones': HistorialPeticionesExtraPage,
   // P6 · convenios de médicos (T5 y T6)
   '/docencia/convenios': ConveniosMesPage,
   '/docencia/festivos': CalendarioFestivosPage,

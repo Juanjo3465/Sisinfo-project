@@ -22,7 +22,7 @@ Esta guía está escrita para que **un agente de IA haga la mayor parte de la im
 
 - Revisa cada pull request con la lista de [LT 15] más los criterios de aceptación de la tarea.
 - Responde los puntos de la sección 3 antes de que el agente llegue a la tarea que los necesita.
-- P3 es dueño de `programacion` (nivel 3) y desbloquea directamente a **P4** (`peticiones`), **P5** (`envios`), **P8** (contingencia `pc01`) y **P9** (`cierre`). Prioriza las tareas de backend, lectores y semillas (T1–T7) para publicar pronto los servicios internos de la sección 6.
+- P3 es dueño de `programacion` (nivel 3) y desbloquea directamente a **P4** (`peticiones`), **P5** (`envios`), **P8** (contingencia `pc01`) y **P9** (`cierre`). Prioriza las tareas de backend, lectores y semillas (T1–T6) para publicar pronto los servicios internos de la sección 6.
 
 ### 0.3 Documentos fuente
 
@@ -145,8 +145,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Crear `repositorio.py`, `esquemas.py`, `servicio.py` y `api.py` con:
   - `GET /servicios` (todos los autenticados: áreas, servicios/pisos y secciones con su prioridad).
   - `GET /criterios-prioridad` (todos), `POST /criterios-prioridad`, `PATCH /criterios-prioridad/{id}` (no permite editar edades de criterios tipo `edad`), `POST /criterios-prioridad/orden` y `PATCH /secciones/{id}` (todos con `prioridad.configurar` — líder de Nutrición, `motivo`, `version` en PATCH, registro en `cambio_prioridad` y `bitacora`).
-  - `GET /equivalencias` (`nutricion`, filtros `tipo`, `activa`, `q`), `POST /equivalencias` y `PATCH /equivalencias/{id}` (`equivalencias.editar` — líder de Nutrición, `motivo`, `version`).
-  - Exponer `guardar_equivalencia_desde_carga(db, texto, menu_dieta_id, usuario_id)` para el gancho de B2 (`dieta_no_reconocida`).
+  - `GET /equivalencias` (`nutricion`, filtros `tipo`, `activa`, `q`), `POST /equivalencias` y `PATCH /equivalencias/{id}` (`equivalencias.editar` — líder de Nutrición, `motivo`, `version`), validando vía `parametros.servicio` que `menu_dieta_id` exista, esté vigente y tenga `categoria == tipo` (`dieta` o `adicional`), y que `franja_id` corresponda a una franja activa aplicable a pacientes (`aplica_a in ("pacientes", "ambos")`).
+  - Exponer `guardar_equivalencia_desde_carga(db, texto, menu_dieta_id, usuario_id)` para el gancho de B2 (`dieta_no_reconocida`): valida `menu_dieta_id` activo de categoría `dieta`, y si la equivalencia ya existe con `activa=False` o distinto `menu_dieta_id`, la bloquea con `FOR UPDATE`, la reactiva, actualiza `menu_dieta_id` y registra en bitácora.
 
 **Aceptación**
 - Pruebas unitarias de `dominio.py` (prioridad por edad vs sección, `asignada_a_mano`, S-10, S-34) y pruebas contra MySQL 8 (permisos líder vs general → 403, `version` → 409, `cambio_prioridad` registrado).
@@ -172,11 +172,11 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 **Hacer** [API 5], [MD 2.3.1], [SUP S-19, S-21, S-28–S-37]:
 - En `dominio.py`, implementar el reconocedor puro de:
-  - Combinaciones de dietas (separadas por `/`, renglones o espacios; nombres más largos primero; derivaciones no se cobran; selección de la dieta de **mayor costo vigente** vía `parametros.obtener_costo_vigente`; detección de `dieta_no_reconocida` con sugerencia por similitud; `aviso_nada_via_oral` si NVO viene combinada).
+  - Combinaciones de dietas (separadas por `/`, renglones, espacios o puntuación común `,`, `.`, `;`, `()`; nombres más largos primero; derivaciones no se cobran; selección de la dieta de **mayor costo vigente** vía `parametros.obtener_costo_vigente`; detección de `dieta_no_reconocida` con sugerencia por similitud; `aviso_nada_via_oral` si NVO viene combinada).
   - Partición de observaciones por prefijos de franja (`equivalencia_texto` tipo `franja`), conservación de la franja actual + generales, y detección de adicionales (`observacion_dieta`, cantidades, `sin_dieta` en onces S-36).
 - En `lector.py`, implementar `LectorDinamica` (D3) y registrarlo para `dinamica_hospitalizacion` y `dinamica_urgencias`:
   - Reconocer bloques `TRIANGULO: <codigo> <nombre>`, múltiples bloques «Fecha / Dieta» por paciente (`registro` 1, 2… S-30), ignorar «Espacio Servicio de Alimentos» (S-35), guardar `area_servicio` (S-34).
-  - Cruzar contra el censo más reciente del área generado antes del corte de la franja (S-29): cama inexistente o nombre distinto → `diferencia_censo`; paciente del censo ausente en la lista → `diferencia_censo`.
+  - Cruzar contra el censo más reciente del área generado antes del corte de la franja (S-29), sincronizando previamente los censos del área en estado `lista`/`publicada` desde `censo_de_referencia`: cama inexistente o nombre distinto → `diferencia_censo`; paciente del censo ausente en la lista → `diferencia_censo` (y conteo `camas_censo_faltantes` en `resumen`).
   - Conectar `al_corregir_observacion` (B2 D2) para que `guardar_equivalencia: true` inserte en `equivalencia_texto`.
 
 **Aceptación**
@@ -190,10 +190,10 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - `GET /programacion/hoy` (`nutricion`): estado por franja normal de hoy (cargas, inconsistencias, censo usado, borrador, versión vigente/definitiva, hora de corte).
 - `GET /versiones-programacion/borrador?fecha=&franja_id=` (`nutricion`): arma el resumen del borrador desde cargas en `lista` y muestra diff (ingresos, altas, cambios de dieta) frente a la versión vigente.
 - `POST /versiones-programacion/{id}/publicar` (`programacion.publicar`, `Idempotency-Key`):
-  - Bloquea `periodo` y versión con `FOR UPDATE` [LT 7.4].
+  - Bloquea `periodo` (`FOR SHARE`, rechazando `cerrando` con `409 tarea_en_curso` y `aprobado` con `409 periodo_aprobado`) y luego las versiones involucradas en orden ascendente de `id` con `FOR UPDATE` [LT 7.4].
   - Valida que no haya observaciones abiertas en las cargas (`409 observaciones_abiertas`), que no haya pasado el corte (`409 corte_pasado`, salvo `periodo.estado == 'en_revision'` donde nace `definitiva` y `tardia` respetando D4), y concurrencia (`409 version_no_vigente`).
   - Copia dietas de secciones sin cambios desde la versión anterior, inserta las de las secciones nuevas con `prioridad_orden`, `criterio_prioridad_id`, `cambio` y `observacion_dieta`; marca la anterior `reemplazada` y las cargas `publicada` vía `cargas.servicio.marcar_publicadas`; publica `version_publicada` (y `datos_tardios_incluidos` si tardía).
-- `POST /versiones-programacion/{id}/retirar` (`programacion.publicar`, `Idempotency-Key`, `motivo`): solo versión vigente antes del corte; restaura la anterior a `vigente`; publica `version_retirada`.
+- `POST /versiones-programacion/{id}/retirar` (`programacion.publicar`, `Idempotency-Key`, `motivo`): exige periodo abierto (`409 tarea_en_curso` si `cerrando`, `409 periodo_en_revision` si `en_revision`, `409 periodo_aprobado` si `aprobado`), bloquea versión y versión anterior en orden ascendente de `id`; solo versión vigente antes del corte; restaura la anterior a `vigente`; publica `version_retirada`.
 - `GET /versiones-programacion`, `GET /versiones-programacion/{id}`, `POST /versiones-programacion/{id}/vista` (`contratista`).
 - Registrar en `core.tareas` la tarea programada `marcar_versiones_definitivas` (TP-04) y en `cargas` el gancho `registrar_verificador_corte` (B2 D1).
 
@@ -208,8 +208,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - `GET /programacion?fecha=&franja_id=&servicio_id=&seccion_id=` (`contratista`, `enfermeria`, `nutricion`, `hoteleria`; filtros `prioritaria`, `con_cambios`, `con_extras`): programación vigente o definitiva agrupada por servicio y sección, ordenada por `prioridad_orden`. Para `contratista`, incluir `definitiva` y desde cuándo puede enviar.
 - `GET /dietas-programadas` (paginado, lista blanca de filtros de [API 7], `EXPLAIN` verificado en índices de `dieta_programada`).
 - `GET /dietas-programadas/{id}`: respuesta completa de [API 7], omitiendo `dieta_texto`, `observaciones_texto` y `restricciones` cuando el usuario es `hoteleria`.
-- `POST /dietas-programadas/{id}/cancelar` (`exigir_permiso("dietas.cancelar")`, `Idempotency-Key`, `motivo`): bloquea con `FOR UPDATE`; valida versión no definitiva (`409 edicion_vencida`) y dieta no enviada/marcada (`409 ya_enviado`); marca dieta y sus `observacion_dieta` como `cancelada` (deja intactas las peticiones, S-13), registra bitácora y publica `dieta_cancelada`.
-- `GET /pacientes?q=`, `GET /pacientes/{id}`, `GET /pacientes/{id}/consumos` (`nutricion`, `enfermeria`; D2).
+- `POST /dietas-programadas/{id}/cancelar` (`exigir_permiso("dietas.cancelar")`, `Idempotency-Key`, `motivo`): exige periodo abierto (`409 tarea_en_curso` si `cerrando`, `409 periodo_en_revision` si `en_revision`, `409 periodo_aprobado` si `aprobado`) y bloquea versión y dieta en orden de `ORDEN_BLOQUEO` con `FOR UPDATE`; valida versión no definitiva (`409 edicion_vencida`) y dieta no enviada/marcada (`409 ya_enviado`); marca dieta y sus `observacion_dieta` como `cancelada` (deja intactas las peticiones, S-13), registra bitácora y publica `dieta_cancelada`.
+- `GET /pacientes?q=`, `GET /pacientes/{id}`, `GET /pacientes/{id}/consumos` (`nutricion`, `enfermeria`; D2): si un paciente existente ya fue dado de alta (no figura en el último censo), `GET /pacientes/{id}` responde `200` con `activo_en_censo: false`, ubicación en `null` y sus `dietas_de_hoy`.
 
 **Aceptación**
 - Pruebas: `hoteleria` no recibe textos clínicos; cancelar sin `dietas.cancelar` → 403; cancelar tras corte → 409 `edicion_vencida`; cancelar ya enviada → 409 `ya_enviado`; `test_s13_…`; `EXPLAIN` documentado en el PR.
@@ -234,7 +234,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 - Hooks de TanStack Query en `api.js` para todo [API 7].
 - `ProgramacionHoyPage` (`programacion-hoy.md`), integrando `FormularioCarga` y `PanelRevisarCarga` de B2 para `inconsistencias.md` y `comparacion-censo.md`.
 - Flujo «Revisar y publicar» (`versiones-publicadas.md`, `version-publicada.md`) con diálogos de Publicar y Retirar publicación (`motivo`).
-- `EquivalenciasTextosPage` (`equivalencias-textos.md`) y `ConfiguracionPrioridadPage` (`docs/prototipo/p2/configuracion-prioridad.md`, reordenamiento + asignación de secciones, solo líder de Nutrición).
+- `EquivalenciasTextosPage` (`equivalencias-textos.md`) y `ConfiguracionPrioridadPage` (`docs/prototipo/p2/configuracion-prioridad.md`, reordenamiento + asignación de secciones, solo líder de Nutrición; `patron_nombre` sin comodines `%`/`_` se evalúa como subcadena).
 
 **Aceptación**
 - Pruebas Vitest + MSW para Nutrición general y Nutrición líder (verificando que solo el líder edita prioridad y equivalencias); `axe` en verde en 1440 y 390 px.
@@ -275,11 +275,24 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 |---|---|---|
 | `programacion.servicio` | `ubicacion_actual`, `prioridad_de`, `pacientes_que_coinciden`, `obtener_version_definitiva`, `obtener_dieta_para_peticion`, `reemplazar_dieta_por_peticion` | Integración síncrona con P4 (`peticiones`) en la misma transacción y filtro `q` |
 | `programacion.servicio` | `marcar_enviadas`, `marcar_entrega` | Integración síncrona con P5 (`envios`) en la misma transacción |
-| `programacion.servicio` | `crear_dieta_contingencia` | Integración con P8 (contingencia `pc01`) |
+| `programacion.servicio` | `crear_dieta_contingencia` | Integración con P8 (contingencia `pc01`): valida periodo no aprobado/cerrando, soporta pacientes dados de alta (último `RegistroCenso` histórico o `seccion_id`/`cama_id` opcionales) y guarda `fila_carga_id` opcional |
 | `programacion.servicio` | `registrar_enriquecedor_peticiones`, `registrar_enriquecedor_envios`, `registrar_proveedor_consumos_peticiones` | Enriquecimiento desacoplado de consultas sin violar niveles (D1–D2) |
 | `frontend/src/features/programacion/` | `ConsultaDietas`, `DetalleDieta`, `FichaPaciente`, hooks de `api.js` | Reutilización por P4, P5 y P8 |
 
 ---
+
+**Lecturas añadidas para P5 (T2–T5, sin cambio de comportamiento):**
+
+| Función | Para qué |
+|---|---|
+| `elementos_de_seccion_para_envio(db, fecha, franja_id, seccion_id)` | Dietas de una sección y sus observaciones, sin bloquear (P5, confirmar y contingencia) |
+| `elementos_por_ids_para_envio(db, dieta_ids, observacion_ids)` | Dietas y observaciones por id, sin bloquear (P5, envío individual y marcas) |
+| `bloquear_version_para_envio(db, version_id)` | Bloquea la versión en el orden `periodo → versión → elementos` [LT 7.4] |
+| `elementos_de_envio(db, envio_id)` | Ids de las dietas y observaciones de un envío (detalle de P5) |
+| `secciones_que_coinciden(db, texto)` | Filtro `q` de la lista de envíos |
+| `hay_dieta_enviada(db, fecha, franja_id, paciente_id)` | Contingencia PC-02 con paciente |
+| `servicio_de_seccion(db, seccion_id)`, `nombre_de_servicio(db, servicio_id)`, `resumen_de_seccion(db, seccion_id)` | Nombres para respuestas de P5 |
+| `secciones_con_dietas_de_franja(db, fecha, franja_id)` | Tarea `revisar_limites_envio` y semillas de P5 |
 
 ## 7. Inconsistencias conocidas en los documentos y cómo resolverlas
 

@@ -82,6 +82,18 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 ---
 
+### 1.4 Contrato de `ENTREGA_MARCADA` (propuesto por P5, pendiente de aprobación de P9)
+
+| Clave del evento | Tipo | Qué significa |
+|---|---|---|
+| `dieta_id` o `observacion_id` o `peticion_id` | `int` | Elemento marcado (exactamente una de las tres) |
+| `fecha` | texto ISO | Fecha de servicio del elemento |
+| `franja_id` | `int` | Franja del elemento |
+| `seccion_id` | `int` | Sección del elemento |
+| `no_elaborada` | `bool` | `true` si la marca es «no elaborada»; `false` si es «no entregada» |
+
+P5 lo emite desde `POST /marcas-entrega`. P9 debe aprobar o corregir este contrato antes de crear las novedades `no_elaborada` y `no_entregada` (manejador de `ENTREGA_MARCADA`, §1.1).
+
 ## 2. Restricciones que no se negocian
 
 1. `cierre` es **nivel 6**: puede importar módulos de niveles 0 a 5 (siempre solo su `servicio` público), pero **NUNCA** importa `liquidacion` ni `reportes` (nivel 7) [LT 5.1], [LT 5.3].

@@ -14,6 +14,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 
 - `/nutricion/programacion` (P3)
 - `/nutricion/peticiones` (P4)
+- `/nutricion/peticiones/nueva` y `/nutricion/peticiones/:id` (P4 · nueva requiere `peticiones.registrar`; detalle, `peticiones.consultar`)
 - `/nutricion/configuracion` (P2 · requiere permiso `configuracion.editar_nutricion`)
 - `/nutricion/historiales/dietas` (P3)
 - `/nutricion/historiales/peticiones` (P4)
@@ -25,6 +26,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 
 - `/enfermeria/dietas` (P3)
 - `/enfermeria/peticiones` (P4)
+- `/enfermeria/peticiones/nueva` y `/enfermeria/peticiones/:id` (P4 · igual que Nutrición)
 - `/enfermeria/historiales/dietas` (P3)
 - `/enfermeria/historiales/peticiones` (P4)
 
@@ -33,6 +35,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/contratista/despacho` (P5)
 - `/contratista/historial` (P5)
 - `/contratista/contingencia` (P5)
+- `/contratista/peticiones/:id` (P4 · detalle desde Por despachar y avisos; marca la vista)
 
 ## Hotelería (`/hoteleria/*`)
 
@@ -47,6 +50,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/hoteleria/parametros` (P2)
 - `/hoteleria/historiales/dietas` (P3)
 - `/hoteleria/historiales/peticiones` (P4)
+- `/hoteleria/peticiones/:id` (P4 · detalle de solo lectura)
 - `/hoteleria/historiales/envios` (P5)
 - `/hoteleria/historiales/cargas` (B2)
 - `/hoteleria/historiales/ajustes` (P9)

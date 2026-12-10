@@ -7,14 +7,7 @@ import { FormularioCarga, PanelRevisarCarga } from '../cargas/index.js';
 import { Campana } from '../inicio/index.js';
 import { deducirMesDesdeNombreArchivo } from './mesArchivo.js';
 
-export function CargarExcelConveniosPage({
-  sesion,
-  rolBase,
-  menu,
-  alSalir,
-  tema,
-  alCambiarTema,
-}) {
+export function CargarExcelConveniosPage({ sesion, rolBase, menu, alSalir, tema, alCambiarTema }) {
   const navegar = useNavigate();
   const qc = useQueryClient();
   const [cargaValidada, setCargaValidada] = useState(null);

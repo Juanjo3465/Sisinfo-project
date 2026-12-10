@@ -119,6 +119,8 @@ export const manejadoresBase = [
     })
   ),
 
+  http.get('/api/v1/servicios', () => HttpResponse.json({ areas: [] })),
+
   http.patch('/api/v1/configuracion/:clave', async ({ request, params }) => {
     const cuerpo = await request.json();
     const motivo = String(cuerpo?.motivo ?? '').trim();
@@ -173,6 +175,20 @@ export const manejadoresBase = [
         },
       ],
     })
+  ),
+
+  // Peticiones extra [API 8]: stubs vacíos para que el trabajador de desarrollo y las pruebas
+  // que no los sustituyen no choquen con peticiones sin manejar. Las pruebas de P4 traen su
+  // propio estado con `crearManejadoresPeticiones` (features/peticiones/simulacion.js).
+  http.get('/api/v1/peticiones-extra', () =>
+    HttpResponse.json({ elementos: [], total: 0, pagina: 1, tamano: 50 })
+  ),
+
+  http.get('/api/v1/peticiones-extra/:id', () =>
+    HttpResponse.json(
+      { error: { codigo: 'no_encontrado', mensaje: 'La petición no existe.', campos: {} } },
+      { status: 404 }
+    )
   ),
 
   http.get('/api/v1/servicios-medicos', () => HttpResponse.json({ elementos: [] })),

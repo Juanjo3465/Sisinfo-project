@@ -62,9 +62,7 @@ describe('P1 T9 · Administración TI y líderes', () => {
       http.get('/api/v1/auth/me', () => HttpResponse.json(ADMIN_CON_PERMISOS)),
       http.get('/api/v1/configuracion', () =>
         HttpResponse.json({
-          elementos: [
-            { clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 },
-          ],
+          elementos: [{ clave: 'sesion_inactividad_min', valor: '10', tipo: 'entero', version: 1 }],
         })
       ),
       http.get('/api/v1/usuarios', () =>
@@ -159,9 +157,7 @@ describe('P1 T9 · Administración TI y líderes', () => {
     unmount();
 
     renderizarRuta('/admin/roles');
-    expect(
-      await screen.findByText('No tienes permiso para ver esta pantalla')
-    ).toBeInTheDocument();
+    expect(await screen.findByText('No tienes permiso para ver esta pantalla')).toBeInTheDocument();
   });
 
   it('InicioAdminPage exige motivo en sesión y DetalleEditarUsuarioPage muestra 409 cambio_concurrente', async () => {
@@ -215,7 +211,9 @@ describe('P1 T9 · Administración TI y líderes', () => {
 
     // Sin motivo -> error local y sin enviar PATCH
     await user.click(screen.getByRole('button', { name: 'Guardar tiempo de sesión' }));
-    expect(await screen.findByText('Ingresa un motivo de al menos 3 caracteres.')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Ingresa un motivo de al menos 3 caracteres.')
+    ).toBeInTheDocument();
     expect(patchCfg).toBeNull();
 
     // Con motivo -> PATCH incluye valor, version y motivo

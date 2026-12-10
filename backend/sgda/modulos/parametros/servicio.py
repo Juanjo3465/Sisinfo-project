@@ -694,6 +694,26 @@ def obtener_item(db: Session, menu_dieta_id: int, vigente_en: date | None = None
     return item
 
 
+def obtener_franja(db: Session, franja_id: int) -> Franja:
+    """Franja por id (público para P3: validar equivalencias). 404 si no existe."""
+    franja = repositorio.obtener_franja(db, franja_id)
+    if franja is None:
+        raise NoEncontrado("La franja no existe.")
+    return franja
+
+
+def items_vigentes_para_programacion(db: Session, fecha: date | None = None) -> list[MenuDieta]:
+    """Ítems vigentes de `dieta` y `adicional` del contrato vigente (público para P3)."""
+    dia = fecha or fecha_hoy()
+    contrato = repositorio.contrato_vigente_en(db, dia) or repositorio.contrato_mas_reciente(db)
+    if contrato is None:
+        return []
+    consulta = repositorio.consulta_items(db, contrato.id, vigente=True, hoy=dia).where(
+        MenuDieta.categoria.in_(("dieta", "adicional"))
+    )
+    return list(db.scalars(consulta))
+
+
 def obtener_items_por_ids(db: Session, item_ids) -> dict[int, dict]:
     """Resuelve ítems del catálogo en lote por id (público para P7/P10)."""
     ids_unicos = list({int(iid) for iid in item_ids})
@@ -811,6 +831,24 @@ def obtener_menu_dieta(db: Session, usuario: UsuarioActual, menu_dieta_id: int) 
     """Detalle de un ítem del catálogo con sus franjas y costo vigente [API 6]."""
     item = obtener_item(db, menu_dieta_id)
     return _item_a_dict(db, item, fecha_hoy())
+
+
+def buscar_items_por_nombre(db: Session, q: str) -> list[int]:
+    """Ids de ítems del catálogo cuyo nombre o código coincide con `q` (prefijo, como el
+    catálogo). Contrato público de P2 para la búsqueda `q` de P4 [API 8]."""
+    return repositorio.ids_de_items_por_nombre(db, q)
+
+
+def franjas_de_item(db: Session, menu_dieta_id: int) -> list[int]:
+    """Franjas normales (`menu_franja`) en las que se ofrece un ítem del catálogo.
+
+    Contrato público de P2 para P4/P5 (MD 6): un adicional o un «Nada vía oral»
+    (`sin_servicio`) no lleva franjas y devuelve `[]`. Evita que otros módulos tengan que
+    leer el detalle completo (`obtener_menu_dieta`) solo para conocer sus franjas."""
+    item = obtener_item(db, menu_dieta_id)
+    if item.categoria == "adicional" or item.sin_servicio:
+        return []
+    return repositorio.franjas_de_menu(db, item.id)
 
 
 def listar_menus_dietas(db: Session, usuario: UsuarioActual, filtros) -> dict:

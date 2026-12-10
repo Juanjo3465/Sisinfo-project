@@ -30,6 +30,11 @@ uv run lint-imports            # contratos de acoplamiento (.importlinter)
 uv run pytest                  # pruebas (integración: requieren MySQL en Docker)
 ```
 
+**Base de pruebas limpia (V-P5-3).** Las pruebas de integración usan `SGDA_TEST_BD_URL` y
+recrean el esquema al empezar. No corras dos suites a la vez contra la misma base: MySQL
+responde `1684 … concurrent DDL statement` y el arranque de la prueba falla (no es un fallo
+del código). Para repetir una corrida, espera a que termine la anterior o usa otra base.
+
 Arranque: la web es una **fábrica**, `gunicorn sgda.main:crear_app()`; el trabajador,
 `python -m sgda.trabajador`; las semillas, `python -m sgda.semillas [--grupo core|acceso|todo]`.
 

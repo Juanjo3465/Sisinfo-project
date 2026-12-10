@@ -36,7 +36,16 @@ def principal(argumentos: list[str] | None = None) -> int:
     analizador = argparse.ArgumentParser(prog="python -m sgda.semillas")
     analizador.add_argument(
         "--grupo",
-        choices=("core", "acceso", "parametros", "convenios", "consumos_medicos", "cierre", "todo"),
+        choices=(
+            "core",
+            "acceso",
+            "parametros",
+            "programacion",
+            "convenios",
+            "consumos_medicos",
+            "cierre",
+            "todo",
+        ),
         default="todo",
     )
     analizador.add_argument("--volumen", action="store_true", help="datos ficticios de volumen")
@@ -45,7 +54,7 @@ def principal(argumentos: list[str] | None = None) -> int:
     configurar_registro()
 
     grupos = (
-        ["core", "acceso", "parametros", "convenios", "consumos_medicos", "cierre"]
+        ["core", "acceso", "parametros", "programacion", "convenios", "consumos_medicos", "cierre"]
         if args.grupo == "todo"
         else [args.grupo]
     )

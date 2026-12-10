@@ -1,0 +1,96 @@
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--espacio-12);
+  align-items: end;
+  margin-bottom: var(--espacio-16);
+}
+
+@media (max-width: 1024px) {
+  .filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .filtros {
+    grid-template-columns: 1fr;
+  }
+}
+
+.accionesFiltros {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: var(--espacio-12);
+}
+
+.subtexto {
+  display: block;
+  color: var(--texto-tinta-2);
+}
+
+.enlaceAccion {
+  color: var(--acento-primario);
+  text-decoration: underline;
+}
+
+.formulario {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espacio-12);
+  align-items: start;
+}
+
+@media (max-width: 767px) {
+  .formulario {
+    grid-template-columns: 1fr;
+  }
+}
+
+.pacienteElegido {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espacio-12);
+}
+
+.resultados {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+  margin-top: var(--espacio-8);
+}
+
+.acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--espacio-12);
+  margin-top: var(--espacio-16);
+}
+
+.listaEfectos {
+  margin: 0 0 var(--espacio-12);
+  padding-left: var(--espacio-16);
+}
+
+.estadoDetalle {
+  display: flex;
+  align-items: center;
+  gap: var(--espacio-8);
+  margin-bottom: var(--espacio-16);
+}
+
+.seguimiento {
+  margin: 0;
+  padding-left: var(--espacio-16);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-12);
+}
+
+.hito {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-4);
+}

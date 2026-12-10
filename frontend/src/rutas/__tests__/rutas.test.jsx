@@ -157,7 +157,10 @@ describe('Sesión, permisos y rutas por rol (T8)', () => {
   it('rutas públicas (/recuperar-contrasena y /restablecer-contrasena) no redirigen a /ingreso si /auth/me da 401', async () => {
     servidor.use(
       http.get('/api/v1/auth/me', () =>
-        HttpResponse.json({ error: { codigo: 'sin_sesion', mensaje: 'Sin sesión' } }, { status: 401 })
+        HttpResponse.json(
+          { error: { codigo: 'sin_sesion', mensaje: 'Sin sesión' } },
+          { status: 401 }
+        )
       )
     );
 
