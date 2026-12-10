@@ -867,3 +867,175 @@ def describir_envio(db: Session, tipo: str, elemento_id: int) -> str | None:
         dieta["marcada_en"],
         dieta["estado"],
     )
+
+
+# --- Ajustes de P9 (cierre) sobre envíos [API 12], [MD 12] --------------------------------
+
+
+def _elementos_de_envio(db: Session, envio_id: int) -> dict:
+    ids = programacion.elementos_de_envio(db, envio_id)
+    return {**ids, "peticiones": peticiones.peticiones_de_envio(db, envio_id)}
+
+
+def aplicar_ajuste_envio(
+    db: Session,
+    *,
+    accion: str,
+    usuario_id: int,
+    envio_id: int | None = None,
+    datos: dict | None = None,
+) -> dict:
+    """Contrato con P9 (`POST /ajustes`): aplica un ajuste del líder de hotelería sobre un
+    envío en la transacción del llamador.
+
+    - «Añadir»: registra el envío que faltó y marca enviado lo pendiente de la sección
+      (igual que una contingencia de envíos), con `confirmado_en` del ajuste.
+    - «Anular»: sin `DELETE` [LT 9.1]: sus dietas, observaciones y peticiones vuelven a
+      pendientes y el envío queda con 0 elementos (decisión P9-D6: `envio` no tiene estado).
+    - «Modificar»: cambia `confirmado_en` (la hora en que se envió).
+
+    Devuelve los elementos que cambiaron para que `cierre` calcule el valor del ajuste."""
+    from sgda.core.concurrencia import bloquear
+
+    autor = SimpleNamespace(id=usuario_id)
+    if accion == "anadir":
+        d = datos or {}
+        faltan = [
+            c for c in ("fecha", "franja_id", "seccion_id", "confirmado_en") if d.get(c) is None
+        ]
+        if faltan:
+            raise DatosInvalidos({"registros": f"Faltan datos del envío: {', '.join(faltan)}."})
+        enviado_en = datetime.fromisoformat(str(d["confirmado_en"]).replace("Z", "+00:00"))
+        nuevo_id = crear_envio_contingencia(
+            db,
+            fecha=date.fromisoformat(str(d["fecha"])),
+            franja_id=int(d["franja_id"]),
+            seccion_id=int(d["seccion_id"]),
+            paciente_id=d.get("paciente_id"),
+            enviado_en=enviado_en,
+            usuario_id=usuario_id,
+            fila_carga_id=None,
+        )
+        envio = repositorio.envio_por_id(db, nuevo_id)
+        return {
+            "tabla": TABLA,
+            "registro_id": nuevo_id,
+            "antes": None,
+            "despues": {"elementos": envio.elementos},
+            "elementos_enviados": _elementos_de_envio(db, nuevo_id),
+            "elementos_liberados": None,
+        }
+    if envio_id is None:
+        raise DatosInvalidos({"registros": "Indica el id del envío."})
+    envio = bloquear(db, Envio, envio_id)
+    parametros.validar_fecha_no_en_periodo_aprobado(db, envio.fecha)
+    if accion == "anular":
+        if envio.elementos == 0:
+            raise Conflicto("El envío ya está anulado.", Codigos.YA_EXISTE)
+        antes = {"elementos": envio.elementos}
+        liberados = _elementos_de_envio(db, envio.id)
+        programacion.liberar_envio(db, envio.id)
+        peticiones.liberar_envio(db, envio.id)
+        envio.elementos = 0
+        despues = {"elementos": 0}
+    elif accion == "modificar":
+        nuevo = (datos or {}).get("confirmado_en")
+        if nuevo is None:
+            raise DatosInvalidos({"registros": "Indica la hora nueva del envío (confirmado_en)."})
+        antes = {"confirmado_en": a_iso_utc(envio.confirmado_en)}
+        envio.confirmado_en = _sin_zona(datetime.fromisoformat(str(nuevo).replace("Z", "+00:00")))
+        despues = {"confirmado_en": a_iso_utc(envio.confirmado_en)}
+        liberados = None
+    else:
+        raise DatosInvalidos({"accion": "La acción debe ser anadir, anular o modificar."})
+    db.flush()
+    auditoria.registrar(
+        db, autor, "ajustar", tabla=TABLA, registro_id=envio.id, antes=antes, despues=despues
+    )
+    return {
+        "tabla": TABLA,
+        "registro_id": envio.id,
+        "antes": antes,
+        "despues": despues,
+        "elementos_enviados": None,
+        "elementos_liberados": liberados,
+    }
+
+
+def fecha_de_envio(db: Session, envio_id: int) -> date:
+    """Fecha de servicio de un envío (P9 valida que un ajuste sea de su periodo)."""
+    envio = repositorio.envio_por_id(db, envio_id)
+    if envio is None:
+        raise NoEncontrado("El envío no existe.")
+    return envio.fecha
+
+
+def valor_base_de_envio(db: Session, envio_id: int) -> dict:
+    """Ids de lo que incluye un envío (P9 previsualiza anularlo)."""
+    return _elementos_de_envio(db, envio_id)
+
+
+def envios_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Envíos de `[desde, hasta]` sin datos personales, con nombres de servicio y franja
+    y el límite de la franja en UTC sin zona (solo lectura, P11)."""
+    from sqlalchemy import select
+
+    filas = list(
+        db.scalars(
+            select(Envio)
+            .where(Envio.fecha.between(desde, hasta))
+            .order_by(Envio.fecha.asc(), Envio.id.asc())
+        )
+    )
+    if not filas:
+        return []
+    servicios = {
+        s.id: s.nombre for area in programacion.listar_servicios(db).areas for s in area.servicios
+    }
+    franjas_meta = parametros.obtener_franjas_por_ids(db, {e.franja_id for e in filas})
+    cache_franjas: dict[date, list[FranjaEnvio]] = {}
+
+    def _franjas_dia(dia: date) -> list[FranjaEnvio]:
+        if dia not in cache_franjas:
+            cache_franjas[dia] = _franjas(db, dia)
+        return cache_franjas[dia]
+
+    salida = []
+    for e in filas:
+        del_dia = _franjas_dia(e.fecha)
+        franja = next((f for f in del_dia if f.id == e.franja_id), None)
+        limite_en = _sin_zona(franja.fin) if franja is not None else None
+        salida.append(
+            {
+                "id": e.id,
+                "fecha": e.fecha,
+                "franja_id": e.franja_id,
+                "servicio_id": e.servicio_id,
+                "limite_en": limite_en,
+                "confirmado_en": e.confirmado_en,
+                "servicio_nombre": servicios.get(e.servicio_id),
+                "franja_nombre": (franjas_meta.get(e.franja_id) or {}).get("nombre"),
+            }
+        )
+    return salida
+
+
+def entregas_fallidas_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Conteo agrupado de entregas marcadas `no_elaborada` / `no_entregada` en `[desde, hasta]`
+    (solo lectura, P11)."""
+    from collections import Counter
+
+    conteo: Counter[tuple[date, int, int, str]] = Counter()
+    for p in peticiones.peticiones_para_reporte(db, desde, hasta):
+        if p["estado"] in ("no_elaborada", "no_entregada"):
+            conteo[(p["fecha"], p["franja_id"], p["servicio_id"], p["estado"])] += p["cantidad"]
+    return [
+        {
+            "fecha": fecha,
+            "franja_id": franja_id,
+            "servicio_id": servicio_id,
+            "estado": estado,
+            "cantidad": cantidad,
+        }
+        for (fecha, franja_id, servicio_id, estado), cantidad in sorted(conteo.items())
+    ]

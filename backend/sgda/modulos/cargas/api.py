@@ -70,7 +70,7 @@ def listar(
     return servicio.listar_cargas(db, usuario, filtros)
 
 
-@router.get("/{carga_id}")
+@router.get("/{carga_id:int}")
 def detalle(
     carga_id: Annotated[int, Path(ge=1)],
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],

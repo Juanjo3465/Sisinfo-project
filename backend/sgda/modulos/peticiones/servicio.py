@@ -738,3 +738,190 @@ def obtener_peticiones_para_liquidacion(
         }
         for p in repositorio.para_liquidacion(db, envio_id, sorted({int(i) for i in ids}))
     ]
+
+
+def supera_umbral_muchas_peticiones(
+    db: Session, paciente_id: int, fecha: date, franja_id: int
+) -> bool:
+    """Contrato con P9 (S-14): ¿el paciente tiene en esa franja tantos productos distintos
+    de adicionales activos como el umbral `MUCHAS_PETICIONES_UMBRAL`? `cierre` crea la
+    novedad `muchas_peticiones` cuando se llega al umbral y la cierra sola si baja de él."""
+    distintos = repositorio.productos_distintos(db, paciente_id, fecha, franja_id)
+    return dominio.novedad_muchas_peticiones(
+        False, distintos, valor(db, Parametros.MUCHAS_PETICIONES_UMBRAL)
+    )
+
+
+def datos_para_novedad(db: Session, peticion_ids: list[int]) -> dict[int, dict]:
+    """Contrato con P9 (novedades y ajustes): ubicación, producto y cantidad de cada
+    petición, sin datos de salud. Solo lectura."""
+    return {
+        p.id: {
+            "paciente_id": p.paciente_id,
+            "fecha": p.fecha,
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "seccion_id": p.seccion_id,
+            "menu_dieta_id": p.menu_dieta_id,
+            "cantidad": p.cantidad,
+            "es_dieta": p.es_dieta,
+            "estado": p.estado,
+        }
+        for p in repositorio.por_ids_para_envio(db, peticion_ids)
+    }
+
+
+# --- Ajustes de P9 (cierre) sobre peticiones [API 12], [MD 12] ----------------------------
+
+
+def _cobro_peticion(p: PeticionExtra) -> dict | None:
+    if p.estado == dominio.ESTADO_CANCELADA:
+        return None
+    # Una petición de dieta se cobra como la dieta de su franja; un adicional, sin franja.
+    return {
+        "menu_dieta_id": p.menu_dieta_id,
+        "franja_id": p.franja_id if p.es_dieta else None,
+        "fecha": p.fecha,
+        "cantidad": p.cantidad,
+    }
+
+
+def aplicar_ajuste_peticion(
+    db: Session,
+    *,
+    accion: str,
+    usuario: UsuarioActual,
+    peticion_id: int | None = None,
+    datos: dict | None = None,
+    ahora: datetime | None = None,
+) -> dict:
+    """Contrato con P9 (`POST /ajustes`): aplica un ajuste del líder de hotelería sobre una
+    petición en la transacción del llamador. «Añadir» registra la petición que faltó (las
+    de Enfermería que no se digitaron se corrigen así [API 12.1]); «anular» la cancela
+    con motivo `novedad` (sale de la liquidación); «modificar» cambia la cantidad."""
+    from sgda.core.concurrencia import bloquear
+
+    ahora = ahora or ahora_utc()
+    if accion == "anadir":
+        d = datos or {}
+        faltan = [
+            c for c in ("fecha", "franja_id", "paciente_id", "menu_dieta_id") if d.get(c) is None
+        ]
+        if faltan:
+            raise DatosInvalidos(
+                {"registros": f"Faltan datos de la petición: {', '.join(faltan)}."}
+            )
+        nuevo_id = crear_peticion_contingencia(
+            db,
+            fecha=date.fromisoformat(str(d["fecha"])),
+            franja_id=int(d["franja_id"]),
+            paciente_id=int(d["paciente_id"]),
+            menu_dieta_id=int(d["menu_dieta_id"]),
+            cantidad=int(d.get("cantidad") or 1),
+            usuario=usuario,
+            ahora=ahora,
+        )
+        peticion = repositorio.obtener(db, nuevo_id)
+        return {
+            "tabla": TABLA,
+            "registro_id": nuevo_id,
+            "antes": None,
+            "despues": {"cantidad": peticion.cantidad, "estado": peticion.estado},
+            "cobro_antes": None,
+            "cobro_despues": _cobro_peticion(peticion),
+        }
+    if peticion_id is None:
+        raise DatosInvalidos({"registros": "Indica el id de la petición."})
+    if accion not in ("anular", "modificar"):
+        raise DatosInvalidos({"accion": "La acción debe ser anadir, anular o modificar."})
+    peticion = bloquear(db, PeticionExtra, peticion_id)
+    parametros.validar_fecha_no_en_periodo_aprobado(db, peticion.fecha)
+    antes = {"cantidad": peticion.cantidad, "estado": peticion.estado}
+    cobro_antes = _cobro_peticion(peticion)
+    if accion == "anular":
+        if peticion.estado == dominio.ESTADO_CANCELADA:
+            raise Conflicto("La petición ya está cancelada.", Codigos.YA_EXISTE)
+        peticion.estado = dominio.ESTADO_CANCELADA
+        peticion.motivo_cancelacion = dominio.MOTIVO_NOVEDAD
+        peticion.cancelada_por = usuario.id
+        peticion.cancelada_en = ahora.replace(tzinfo=None)
+    else:
+        cantidad = (datos or {}).get("cantidad")
+        if cantidad is None or int(cantidad) < 1:
+            raise DatosInvalidos({"registros": "Indica la cantidad nueva (1 o más)."})
+        peticion.cantidad = int(cantidad)
+    peticion.version += 1
+    despues = {"cantidad": peticion.cantidad, "estado": peticion.estado}
+    db.flush()
+    auditoria.registrar(
+        db, usuario, "ajustar", tabla=TABLA, registro_id=peticion.id, antes=antes, despues=despues
+    )
+    return {
+        "tabla": TABLA,
+        "registro_id": peticion.id,
+        "antes": antes,
+        "despues": despues,
+        "cobro_antes": cobro_antes,
+        "cobro_despues": _cobro_peticion(peticion),
+    }
+
+
+def cobro_de_peticion(db: Session, peticion_id: int) -> dict | None:
+    """Lo que se cobra hoy de una petición (previsualizar un ajuste, P9)."""
+    peticion = repositorio.obtener(db, peticion_id)
+    if peticion is None:
+        raise NoEncontrado("La petición no existe.")
+    return _cobro_peticion(peticion)
+
+
+def liberar_envio(db: Session, envio_id: int) -> list[int]:
+    """P5 anula un envío por ajuste (P9): sus peticiones enviadas vuelven a `registrada`."""
+    liberadas = []
+    for peticion in repositorio.de_envio(db, envio_id):
+        if peticion.estado == dominio.ESTADO_ENVIADA:
+            peticion.estado = dominio.ESTADO_REGISTRADA
+        peticion.envio_id = None
+        liberadas.append(peticion.id)
+    db.flush()
+    return liberadas
+
+
+def peticiones_para_reporte(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Todas las peticiones de `[desde, hasta]` (incl. canceladas) sin datos del paciente,
+    enriquecidas con nombres de servicio y producto (solo lectura, P11)."""
+    from sqlalchemy import select
+
+    from sgda.modulos.peticiones.modelos import PeticionExtra
+    from sgda.modulos.programacion import servicio as programacion
+
+    filas = list(
+        db.scalars(
+            select(PeticionExtra)
+            .where(PeticionExtra.fecha.between(desde, hasta))
+            .order_by(PeticionExtra.fecha.asc(), PeticionExtra.id.asc())
+        )
+    )
+    if not filas:
+        return []
+    servicios = {
+        s.id: s.nombre for area in programacion.listar_servicios(db).areas for s in area.servicios
+    }
+    items = parametros.obtener_items_por_ids(db, {p.menu_dieta_id for p in filas})
+    return [
+        {
+            "id": p.id,
+            "fecha": p.fecha,
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "menu_dieta_id": p.menu_dieta_id,
+            "cantidad": int(p.cantidad),
+            "entrega_tipo": p.entrega_tipo,
+            "registrada_en": p.registrada_en,
+            "hora_entrega": p.hora_entrega,
+            "estado": p.estado,
+            "envio_id": p.envio_id,
+            "servicio_nombre": servicios.get(p.servicio_id),
+            "producto_nombre": (items.get(p.menu_dieta_id) or {}).get("nombre"),
+        }
+        for p in filas
+    ]

@@ -27,8 +27,15 @@ import {
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
 import {
+  AprobacionCierrePage,
+  BandejaNovedadesPage,
   CargarContingenciaHoteleriaPage,
   DatosDelPeriodoPage,
+  DetalleAjustePage,
+  DetallePeriodoPage,
+  DetalleResolverNovedadPage,
+  HistorialAjustesPage,
+  NuevoAjustePage,
   TrazabilidadRegistroPage,
 } from '../features/cierre/index.js';
 import {
@@ -43,7 +50,15 @@ import {
   ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
-import { DetalleLiquidacionPage, PeriodosLiquidacionPage } from '../features/liquidacion/index.js';
+import {
+  DetalleLiquidacionPage,
+  PeriodosLiquidacionPage,
+} from '../features/liquidacion/index.js';
+import {
+  DetalleReportePage,
+  HistorialReportesPage,
+  ReportesPage,
+} from '../features/reportes/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -101,8 +116,29 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/periodo/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/registros/:fuente/:registroId': TrazabilidadRegistroPage,
+  // P9 · cierre, novedades y ajustes
+  '/hoteleria/periodo': DetallePeriodoPage,
+  '/hoteleria/periodos/:id': DetallePeriodoPage,
+  '/hoteleria/periodos/:id/aprobar': AprobacionCierrePage,
+  '/hoteleria/historiales/ajustes': HistorialAjustesPage,
+  '/hoteleria/ajustes/nuevo': NuevoAjustePage,
+  '/hoteleria/ajustes/:id': DetalleAjustePage,
+  '/hoteleria/novedades': BandejaNovedadesPage,
+  '/hoteleria/novedades/:id': DetalleResolverNovedadPage,
+  '/nutricion/novedades': BandejaNovedadesPage,
+  '/nutricion/novedades/:id': DetalleResolverNovedadPage,
+  '/enfermeria/novedades': BandejaNovedadesPage,
+  '/enfermeria/novedades/:id': DetalleResolverNovedadPage,
+  '/contratista/novedades': BandejaNovedadesPage,
+  '/contratista/novedades/:id': DetalleResolverNovedadPage,
+  '/docencia/novedades': BandejaNovedadesPage,
+  '/docencia/novedades/:id': DetalleResolverNovedadPage,
   // P10 · liquidación
   '/hoteleria/periodos': PeriodosLiquidacionPage,
   '/hoteleria/periodos/:id/liquidacion': DetalleLiquidacionPage,
   '/hoteleria/liquidacion': DetalleLiquidacionPage,
+  // P11 · reportes
+  '/hoteleria/reportes': ReportesPage,
+  '/hoteleria/reportes/:id': DetalleReportePage,
+  '/hoteleria/historiales/reportes': HistorialReportesPage,
 };

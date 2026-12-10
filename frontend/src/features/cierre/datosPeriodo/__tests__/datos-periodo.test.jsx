@@ -7,7 +7,6 @@ import { servidor } from '../../../../pruebas/servidor.js';
 import { USUARIOS_SEMILLA } from '../../../../pruebas/manejadores.js';
 import { renderizarConRouter } from '../../../../pruebas/renderizarConRouter.jsx';
 import { RutasSgda } from '../../../../rutas/RutasSgda.jsx';
-import { RUTAS_POR_ROL } from '../../../../rutas/rutasPorRol.js';
 
 const HOTELERIA = {
   ...USUARIOS_SEMILLA.hoteleria,
@@ -249,6 +248,15 @@ function manejadoresBase() {
       const periodos = [DICIEMBRE, NOVIEMBRE].filter((p) => p.desde <= fecha && fecha <= p.hasta);
       return HttpResponse.json(pagina(periodos));
     }),
+    http.get('/api/v1/periodos/:id', ({ params }) => {
+      const periodo = [DICIEMBRE, NOVIEMBRE].find((p) => String(p.id) === params.id);
+      return periodo
+        ? HttpResponse.json(periodo)
+        : HttpResponse.json(
+            { error: { codigo: 'no_encontrado', mensaje: 'El periodo no existe.' } },
+            { status: 404 }
+          );
+    }),
     http.get('/api/v1/franjas', () =>
       HttpResponse.json({
         elementos: [{ id: 2, nombre: 'Almuerzo', tipo: 'normal', aplica_a: 'ambos' }],
@@ -442,8 +450,10 @@ describe('Trazabilidad del registro', () => {
     expect(screen.getByText('dinamica-7dic.xlsx')).toBeInTheDocument();
     expect(screen.getByText('N.º 2')).toBeInTheDocument();
     expect(screen.getByText('Cambio de dieta después del envío')).toBeInTheDocument();
-    // El detalle del ajuste es de P9: sin su ruta registrada no se enlaza (no lleva a 404).
-    expect(screen.queryByRole('link', { name: 'Ver ajuste #3' })).toBeNull();
+    // P9 registró `/hoteleria/ajustes/:id`: el enlace aparece (`hayRutaHoteleria`).
+    expect(screen.getByRole('link', { name: 'Ver ajuste #3' }).getAttribute('href')).toBe(
+      '/hoteleria/ajustes/3'
+    );
     expect(
       screen.getByRole('link', { name: 'Ver el registro completo' }).getAttribute('href')
     ).toBe('/hoteleria/dietas/31');
@@ -522,32 +532,14 @@ describe('Cargar formato de contingencia (Hotelería)', () => {
     expect(await screen.findByText('Fecha fuera de los periodos')).toBeInTheDocument();
   });
 
-  it('con ?periodo= y sin la ruta de P9: muestra el periodo y vuelve a Archivos cargados', async () => {
+  it('desde Detalle del periodo (P9): muestra el periodo y vuelve a su detalle', async () => {
     abrir('/hoteleria/archivos/contingencia?periodo=4');
     expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
-    expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
-      '/hoteleria/archivos'
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
+        '/hoteleria/periodos/4'
+      )
     );
-  });
-
-  it('desde Detalle del periodo (P9 registrado): avisa otra fecha y vuelve a su detalle', async () => {
-    const rutaP9 = {
-      ruta: '/hoteleria/periodos/:id',
-      titulo: 'Detalle del periodo',
-      paquete: 'P9',
-    };
-    RUTAS_POR_ROL.hoteleria.push(rutaP9);
-    try {
-      abrir('/hoteleria/archivos/contingencia?periodo=4');
-      expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
-      await waitFor(() =>
-        expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
-          '/hoteleria/periodos/4'
-        )
-      );
-    } finally {
-      RUTAS_POR_ROL.hoteleria.splice(RUTAS_POR_ROL.hoteleria.indexOf(rutaP9), 1);
-    }
   });
 
   it('con ?periodo=: avisa si la fecha elegida es de otro periodo', async () => {

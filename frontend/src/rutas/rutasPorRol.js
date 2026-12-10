@@ -1,6 +1,19 @@
 export const RUTAS_POR_ROL = {
   nutricion: [
     {
+      ruta: '/nutricion/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/nutricion/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/nutricion/novedades',
+    },
+    {
       ruta: '/nutricion/programacion',
       titulo: 'Programación de hoy',
       paquete: 'P3',
@@ -113,6 +126,19 @@ export const RUTAS_POR_ROL = {
     },
   ],
   enfermeria: [
+    {
+      ruta: '/enfermeria/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/enfermeria/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/enfermeria/novedades',
+    },
     { ruta: '/enfermeria/dietas', titulo: 'Dietas del piso', paquete: 'P3', horario: 'Oculto' },
     {
       ruta: '/enfermeria/peticiones',
@@ -166,6 +192,19 @@ export const RUTAS_POR_ROL = {
     },
   ],
   contratista: [
+    {
+      ruta: '/contratista/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/contratista/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/contratista/novedades',
+    },
     { ruta: '/contratista/despacho', titulo: 'Por despachar', paquete: 'P5', horario: 'Visible' },
     {
       ruta: '/contratista/historial',
@@ -197,6 +236,49 @@ export const RUTAS_POR_ROL = {
     },
   ],
   hoteleria: [
+    {
+      ruta: '/hoteleria/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/hoteleria/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/novedades',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id',
+      titulo: 'Detalle del periodo',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/aprobar',
+      titulo: 'Aprobación del cierre',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+      permiso: 'periodos.aprobar',
+    },
+    {
+      ruta: '/hoteleria/ajustes/nuevo',
+      titulo: 'Nuevo ajuste',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/ajustes',
+      permiso: 'ajustes.registrar',
+    },
+    {
+      ruta: '/hoteleria/ajustes/:id',
+      titulo: 'Detalle del ajuste',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/ajustes',
+    },
     { ruta: '/hoteleria/periodo', titulo: 'Periodo actual', paquete: 'P9', horario: 'NoAplica' },
     {
       ruta: '/hoteleria/periodo/datos',
@@ -281,7 +363,21 @@ export const RUTAS_POR_ROL = {
       paquete: 'P10',
       horario: 'NoAplica',
     },
-    { ruta: '/hoteleria/reportes', titulo: 'Reportes', paquete: 'P11', horario: 'NoAplica' },
+    {
+      ruta: '/hoteleria/reportes',
+      titulo: 'Reportes',
+      paquete: 'P11',
+      horario: 'NoAplica',
+      permiso: 'reportes.consultar',
+    },
+    {
+      ruta: '/hoteleria/reportes/:id',
+      titulo: 'Detalle del reporte',
+      paquete: 'P11',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/reportes',
+      permiso: 'reportes.consultar',
+    },
     {
       ruta: '/hoteleria/parametros',
       titulo: 'Parámetros del contrato',
@@ -348,9 +444,23 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de reportes',
       paquete: 'P11',
       horario: 'NoAplica',
+      permiso: 'reportes.consultar',
     },
   ],
   docencia: [
+    {
+      ruta: '/docencia/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/docencia/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/docencia/novedades',
+    },
     {
       ruta: '/docencia/convenios',
       titulo: 'Convenios del mes',

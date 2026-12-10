@@ -175,7 +175,7 @@ def listar_versiones(
     return servicio.listar_versiones(db, usuario, filtros)
 
 
-@router.get("/versiones-programacion/{version_id}")
+@router.get("/versiones-programacion/{version_id:int}")
 def obtener_version(
     version_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],
@@ -245,7 +245,7 @@ def listar_dietas(
     return servicio.listar_dietas(db, usuario, filtros)
 
 
-@router.get("/dietas-programadas/{dieta_id}")
+@router.get("/dietas-programadas/{dieta_id:int}")
 def obtener_dieta(
     dieta_id: int,
     usuario: Annotated[UsuarioActual, Depends(usuario_actual)],

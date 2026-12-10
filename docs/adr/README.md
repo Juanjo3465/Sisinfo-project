@@ -20,6 +20,7 @@ Las primeras seis recogen las decisiones ya tomadas al iniciar el MVP (fuente: `
 | [012](012-creado-por-y-usuario-sistema.md) | `creado_por` y usuario de sistema `id = 1` | Aceptada | 1 dic 2026 |
 | [013](013-auth-me-debe-cambiar-contrasena.md) | Inclusión de `debe_cambiar_contrasena` en `GET /api/v1/auth/me` | Aceptada | 1 dic 2026 |
 | [014](014-almacen-detras-de-un-protocolo.md) | El almacén de objetos detrás de un protocolo (`archivos.almacenamiento`) | Aceptada | 5 dic 2026 |
+| [015](015-reportes-nivel-8.md) | `reportes` sube al nivel 8, encima de `liquidacion` (D1 de P11) | Propuesta | 8 dic 2026 |
 
 ## Cómo agregar un ADR
 
