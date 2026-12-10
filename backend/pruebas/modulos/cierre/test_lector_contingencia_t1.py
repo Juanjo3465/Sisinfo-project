@@ -12,6 +12,7 @@ from pruebas.modulos.programacion.test_servicios_dietas_t6 import _envio
 from pruebas.modulos.programacion.test_versiones_t4 import FECHA, _carga, base
 from sgda.core.errores import DatosInvalidos, SinPermiso
 from sgda.core.seguridad import UsuarioActual
+from sgda.modulos.auditoria.modelos import Bitacora
 from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cargas.modelos import FilaCarga
 from sgda.modulos.cierre import lector as modulo_lector
@@ -360,6 +361,13 @@ def test_s17_pc03_comidas_de_medicos(fabrica_sesion_pruebas, base):
         comida = db.scalars(select(ComidaMedico)).one()
         assert (comida.medico_id, comida.fecha, comida.origen) == (medico, FECHA, "contingencia")
         assert comida.menu_dieta_id == menu
+        # Bitácora del módulo dueño: quien subió la carga, sin un rol inventado.
+        fila = db.scalars(
+            select(Bitacora).where(
+                Bitacora.tabla == "comida_medico", Bitacora.registro_id == comida.id
+            )
+        ).one()
+        assert (fila.usuario_id, fila.rol) == (base["usuario"], None)
     _, otra = _cargar(
         fabrica_sesion_pruebas,
         base,

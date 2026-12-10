@@ -424,9 +424,9 @@ describe('Datos del periodo', () => {
 });
 
 describe('Trazabilidad del registro', () => {
-  it('registro del sistema: carga de la dinámica, versión, novedad y ajuste', async () => {
+  it('registro de una carga de la dinámica: archivo, versión, novedad y ajuste', async () => {
     abrir('/hoteleria/periodos/5/registros/programacion/31');
-    expect(await screen.findByText('Sistema')).toBeInTheDocument();
+    expect(await screen.findByText('Carga de archivo')).toBeInTheDocument();
     expect(screen.getByText('Lista de hospitalización')).toBeInTheDocument();
     expect(screen.getByText('dinamica-7dic.xlsx')).toBeInTheDocument();
     expect(screen.getByText('N.º 2')).toBeInTheDocument();
@@ -460,6 +460,8 @@ describe('Trazabilidad del registro', () => {
     expect(registro.getAttribute('href')).toBe('/hoteleria/peticiones/61');
     const envio = screen.getByRole('link', { name: 'Ver detalle del envío' });
     expect(envio.getAttribute('href')).toBe('/hoteleria/envios/9');
+    // Sin carga de origen: la petición se digitó en el sistema.
+    expect(screen.getByText('Sistema')).toBeInTheDocument();
   });
 
   it('un registro fuera del periodo muestra no encontrado', async () => {
@@ -475,7 +477,7 @@ describe('Trazabilidad del registro', () => {
     unmount();
     anchoDePantalla(390);
     const movil = abrir('/hoteleria/periodos/5/registros/programacion/31');
-    await screen.findByText('Sistema');
+    await screen.findByText('Carga de archivo');
     await auditarAxe(movil.container);
   });
 });

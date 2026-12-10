@@ -44,9 +44,18 @@ function tipoDeCarga(carga) {
   return carga.subtipo ? `${tipo} ${CODIGOS_CONTINGENCIA[carga.subtipo] ?? carga.subtipo}` : tipo;
 }
 
+/** De dónde salió el registro: su `origen` si lo trae (envíos, comidas); si no, la carga. */
+function origenDe(traza) {
+  const r = traza.registro;
+  if (r.origen === 'contingencia' || traza.cargas.some((c) => c.tipo === 'contingencia')) {
+    return 'Contingencia';
+  }
+  if (traza.cargas.length) return 'Carga de archivo';
+  return 'Sistema';
+}
+
 function paresDelRegistro(traza) {
   const r = traza.registro;
-  const deContingencia = traza.cargas.some((c) => c.tipo === 'contingencia');
   return [
     { clave: 'Fuente', valor: nombreFuente(traza.fuente) },
     { clave: 'Registro', valor: `#${r.id}` },
@@ -59,7 +68,7 @@ function paresDelRegistro(traza) {
     ...(r.medico ? [{ clave: 'Médico', valor: r.medico.nombre_completo ?? valor(r.medico) }] : []),
     ...(r.dieta ? [{ clave: 'Dieta', valor: valor(r.dieta) }] : []),
     ...(r.estado ? [{ clave: 'Estado', valor: valor(r.estado) }] : []),
-    { clave: 'Origen', valor: deContingencia ? 'Contingencia' : 'Sistema' },
+    { clave: 'Origen', valor: origenDe(traza) },
   ];
 }
 

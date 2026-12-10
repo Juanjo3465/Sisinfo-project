@@ -7,6 +7,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time
+from types import SimpleNamespace
 from typing import Any, BinaryIO
 
 import openpyxl
@@ -14,7 +15,6 @@ import xlrd
 from sqlalchemy.orm import Session
 
 from sgda.core.errores import ErrorDominio
-from sgda.core.seguridad import UsuarioActual
 from sgda.core.tiempo import ZONA_LOCAL
 from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cargas.servicio import (
@@ -262,17 +262,11 @@ class Revision:
         return any(o.tipo in OBSERVACIONES_QUE_DEJAN_FUERA for o in self.observaciones)
 
 
-def _usuario_de_carga(usuario_id: int) -> UsuarioActual:
-    return UsuarioActual(
-        id=usuario_id,
-        usuario="",
-        nombre="",
-        rol="hoteleria",
-        rol_base="hoteleria",
-        es_lider=False,
-        permisos=frozenset(),
-        sesion_id=0,
-    )
+def _autor_de_carga(usuario_id: int) -> SimpleNamespace:
+    """Quien subió la carga, para la bitácora del módulo dueño: solo su `id`, igual que la
+    contingencia de envíos de P5. No se inventan rol ni permisos: la aplicación corre en el
+    trabajador, sin sesión, y el permiso ya se revisó al subir la carga."""
+    return SimpleNamespace(id=usuario_id)
 
 
 class LectorContingencia:
@@ -678,7 +672,7 @@ class LectorContingencia:
         if carga.subtipo == "pc03":
             consumos.crear_comida_contingencia(
                 db,
-                usuario=_usuario_de_carga(carga.cargada_por),
+                usuario=_autor_de_carga(carga.cargada_por),
                 medico_id=v["medico_id"],
                 fecha=v["fecha"],
                 franja_id=v["franja_id"],

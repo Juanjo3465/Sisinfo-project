@@ -68,6 +68,14 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | «Cargar formato de contingencia» acepta `?periodo=<id>`, para llegar desde «Detalle del periodo» (P9) [API 12.1, paso 2]: muestra el periodo, avisa si la fecha es de otro y vuelve a `/hoteleria/periodos/<id>` | Implementado |
 | Se borra `CargarContingenciaPage` de B2: desde P8 la ruta la sirve `CargarContingenciaHoteleriaPage` y ya no tenía uso | Implementado |
 | P9 debe enlazar «Cargar formato de contingencia» de su detalle a `/hoteleria/archivos/contingencia?periodo=<id>` | Pendiente (al integrar P9) |
+## Pendientes menores (`p8/pendientes-menores`)
+
+| Cambio | Estado |
+|---|---|
+| El lector ya no arma un `UsuarioActual` falso (rol `hoteleria`, sin permisos) para P7: pasa solo el `id` de quien subió la carga (`SimpleNamespace`, igual que P5). La bitácora guarda el usuario real sin un rol inventado | Implementado |
+| `cargas.servicio.cargas_de_origen` lee la fila con `repositorio.fila_por_id`, no con `db.get` desde el servicio [LT 5] | Implementado |
+| Trazabilidad: «Origen» distingue Contingencia, Carga de archivo y Sistema. Antes una dieta de una lista de Dinámica salía como «Sistema» | Implementado |
+| `PC-03` consulta las comidas del día una vez por fila (`comidas_del_periodo_para_cruce`). Aceptable para los tamaños del MVP; si los formatos reales son grandes, conviene que P7 exponga una consulta puntual | Pendiente (deuda conocida) |
 
 ## Entregables por tarea
 
