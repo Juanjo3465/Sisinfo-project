@@ -46,7 +46,7 @@ class FiltrosServiciosPrestados(RangoFechasAgrupado):
     especialidad_id: int | None = Field(default=None, ge=1)
     franja_id: int | None = Field(default=None, ge=1)
     solicitante: SolicitanteLiteral | None = None
-    liquidable: bool | None = None
+    liquidable: bool = True
     origen: OrigenLiteral | None = None
 
     @property

@@ -20,11 +20,13 @@ from sqlalchemy import text
 from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.seguridad import UsuarioActual, usuario_actual
+from sgda.modulos.acceso.modelos import Usuario
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico
 from sgda.modulos.liquidacion import dominio
 from sgda.modulos.liquidacion.api import router
 from sgda.modulos.liquidacion.modelos import ServicioPrestado
-from sgda.modulos.parametros.modelos import Costo, Impuesto, Periodo
+from sgda.modulos.parametros.modelos import Costo, Franja, Impuesto, MenuDieta, Periodo
+from sgda.modulos.programacion.modelos import Seccion
 
 _contador = itertools.count(1)
 
@@ -131,6 +133,77 @@ def _sin_fk(db, fila) -> None:
     db.execute(text("SET FOREIGN_KEY_CHECKS=1"))
 
 
+def crear_catalogos_liquidacion(
+    db,
+    *,
+    menus=(1,),
+    franja_id: int = 1,
+    seccion_id: int = 1,
+    servicio_id: int = 1,
+) -> None:
+    """Padres que `servicio_prestado` sí necesita con FK activas al correr un manejador.
+
+    El resto de padres (periodo, costo, comida, dieta…) se insertan sin FK porque
+    pertenecen a otros paquetes; los de aquí también se insertan así, pero deben
+    existir de verdad para que el `INSERT` real del manejador no viole la FK."""
+    _sin_fk(
+        db,
+        Franja(
+            id=franja_id,
+            contrato_id=1,
+            tipo="normal",
+            nombre="Almuerzo",
+            orden=franja_id,
+            aplica_a="ambos",
+            activa=True,
+        ),
+    )
+    for menu_id in menus:
+        _sin_fk(
+            db,
+            MenuDieta(
+                id=menu_id,
+                contrato_id=1,
+                categoria="dieta",
+                nombre=f"Dieta {menu_id}",
+                disponible_desde=date(2026, 1, 1),
+                motivo="prueba",
+            ),
+        )
+    _sin_fk(
+        db,
+        Seccion(
+            id=seccion_id,
+            servicio_id=servicio_id,
+            codigo=f"S{seccion_id}",
+            nombre="Sección",
+            asignada_a_mano=False,
+        ),
+    )
+
+
+def crear_usuario(db, id_: int, usuario: str | None = None) -> int:
+    """Un usuario sintético con ese id (lo referencian trabajos y `solicitado_por`)."""
+    _sin_fk(
+        db,
+        Usuario(
+            id=id_,
+            usuario=usuario or f"usuario{id_}",
+            nombre_completo="Usuario de prueba",
+            documento=f"S-{id_}",
+            correo=f"usuario{id_}@example.test",
+            rol_id=1,
+            estado="activo",
+            acceso_desde=date(2026, 1, 1),
+            contrasena_hash="no-usar",
+            contrasena_cambiada_en=datetime(2026, 1, 1),
+            debe_cambiar_contrasena=False,
+            creado_en=datetime(2026, 1, 1),
+        ),
+    )
+    return id_
+
+
 def crear_costo(db, valor: str, *, menu_dieta_id: int = 1, franja_id: int = 1) -> int:
     fila = Costo(
         menu_dieta_id=menu_dieta_id,
@@ -192,6 +265,10 @@ def entorno(fabrica_sesion_pruebas, esquema_creable):
 
 @pytest.fixture
 def cliente(fabrica_sesion_pruebas, esquema_creable):
+    # El rol de hotelería tiene id 1: debe existir para la FK de `trabajo.creado_por`.
+    with fabrica_sesion_pruebas() as db, db.begin():
+        crear_usuario(db, hoteleria().id, hoteleria().usuario)
+
     app = FastAPI()
     registrar_manejadores_error(app)
     app.include_router(router, prefix="/api/v1")

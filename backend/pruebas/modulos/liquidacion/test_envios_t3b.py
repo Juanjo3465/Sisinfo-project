@@ -18,7 +18,14 @@ from sgda.modulos.parametros.modelos import Periodo
 from sgda.modulos.peticiones.modelos import PeticionExtra
 from sgda.modulos.programacion.modelos import Area, DietaProgramada, ObservacionDieta, Servicio
 
-from .conftest import _sin_fk, crear_costo, crear_impuesto, crear_periodo
+from .conftest import (
+    _sin_fk,
+    crear_catalogos_liquidacion,
+    crear_costo,
+    crear_impuesto,
+    crear_periodo,
+    crear_usuario,
+)
 
 FECHA = date(2026, 3, 10)
 AHORA = datetime(2026, 3, 10, 12, 0)
@@ -36,6 +43,8 @@ def base(entorno):
         _sin_fk(db, Area(id=2, codigo="urgencias", nombre="Urgencias"))
         _sin_fk(db, Servicio(id=1, area_id=1, piso=2, nombre="Medicina interna"))
         _sin_fk(db, Servicio(id=2, area_id=2, piso=1, nombre="Urgencias adultos"))
+        crear_catalogos_liquidacion(db)
+        crear_usuario(db, 7)
     return pid
 
 
@@ -91,9 +100,11 @@ def _observacion(db, dieta_id, envio_id, *, cantidad=2, estado="enviada"):
     return fila.id
 
 
-def _peticion(db, envio_id, *, es_dieta=True, cantidad=1, estado="enviada", servicio_id=2):
+def _peticion(
+    db, envio_id, *, es_dieta=True, cantidad=1, estado="enviada", servicio_id=2, paciente=1
+):
     fila = PeticionExtra(
-        paciente_id=1,
+        paciente_id=paciente,
         servicio_id=servicio_id,
         seccion_id=1,
         menu_dieta_id=1,
@@ -129,7 +140,7 @@ def test_un_envio_crea_dieta_observacion_y_peticiones(entorno, base):
         dieta = _dieta(db, envio)
         obs = _observacion(db, dieta, envio, cantidad=2)
         dieta_extra = _peticion(db, envio, es_dieta=True, cantidad=1)
-        producto = _peticion(db, envio, es_dieta=False, cantidad=3)
+        producto = _peticion(db, envio, es_dieta=False, cantidad=3, paciente=2)
     _confirmar(entorno, envio)
     filas = {f.clave_origen: f for f in _filas(entorno)}
     assert set(filas) == {
