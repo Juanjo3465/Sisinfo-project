@@ -711,3 +711,15 @@ def trazabilidad_peticion(db: Session, peticion_id: int) -> dict | None:
     if peticion is None:
         return None
     return {"fila_carga_id": peticion.fila_carga_id, "envio_id": peticion.envio_id}
+
+
+def supera_umbral_muchas_peticiones(
+    db: Session, paciente_id: int, fecha: date, franja_id: int
+) -> bool:
+    """Contrato con P9 (S-14): ¿el paciente tiene en esa franja tantos productos distintos
+    de adicionales activos como el umbral `MUCHAS_PETICIONES_UMBRAL`? `cierre` crea la
+    novedad `muchas_peticiones` cuando se llega al umbral y la cierra sola si baja de él."""
+    distintos = repositorio.productos_distintos(db, paciente_id, fecha, franja_id)
+    return dominio.novedad_muchas_peticiones(
+        False, distintos, valor(db, Parametros.MUCHAS_PETICIONES_UMBRAL)
+    )

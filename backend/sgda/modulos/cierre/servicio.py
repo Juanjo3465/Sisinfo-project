@@ -710,20 +710,21 @@ def al_datos_tardios_incluidos(db: Session, datos: dict) -> None:
 
 
 def al_peticion_cancelada(db: Session, datos: dict) -> None:
-    """Evento `PETICION_CANCELADA`: si el paciente ya no tiene peticiones activas en
-    esa (fecha, franja), cierra sola la novedad `muchas_peticiones` abierta (CL-10)."""
+    """Evento `PETICION_CANCELADA`: si las peticiones del paciente en esa (fecha, franja)
+    bajan del umbral S-14, cierra sola la novedad `muchas_peticiones` abierta (CL-10,
+    decisión P9-D5: se cierra con «Cerrar» o cuando el número baja del límite)."""
     from sgda.modulos.cierre import puertos
 
     puerto = puertos.puerto_pacientes()
     paciente_id = datos.get("paciente_id")
     fecha_txt = datos.get("fecha")
     franja_id = datos.get("franja_id")
-    if puerto is None or paciente_id is None or fecha_txt is None or franja_id is None:
+    if paciente_id is None or fecha_txt is None or franja_id is None:
         return
     from datetime import date as _date
 
     fecha = _date.fromisoformat(fecha_txt)
-    if puerto.peticiones_activas(db, int(paciente_id), fecha, int(franja_id)) > 0:
+    if puerto.supera_umbral_muchas_peticiones(db, int(paciente_id), fecha, int(franja_id)):
         return
     periodo_id = _periodo_de_fecha_id(db, fecha)
     if periodo_id is None:

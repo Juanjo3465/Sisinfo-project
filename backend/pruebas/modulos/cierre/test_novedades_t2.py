@@ -132,8 +132,8 @@ def test_autocierre_muchas_peticiones(app_cierre):
     )
 
     class _PuertoPacientesFalso:
-        def peticiones_activas(self, db, paciente_id, f, franja_id):
-            return 0  # ya no quedan peticiones
+        def supera_umbral_muchas_peticiones(self, db, paciente_id, f, franja_id):
+            return False  # bajó del umbral S-14
 
     from sgda.modulos.cierre import puertos
 
