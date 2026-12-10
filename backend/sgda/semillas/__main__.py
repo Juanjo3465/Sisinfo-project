@@ -43,6 +43,7 @@ def principal(argumentos: list[str] | None = None) -> int:
             "programacion",
             "convenios",
             "consumos_medicos",
+            "reportes",
             "todo",
         ),
         default="todo",
@@ -53,7 +54,15 @@ def principal(argumentos: list[str] | None = None) -> int:
     configurar_registro()
 
     grupos = (
-        ["core", "acceso", "parametros", "programacion", "convenios", "consumos_medicos"]
+        [
+            "core",
+            "acceso",
+            "parametros",
+            "programacion",
+            "convenios",
+            "consumos_medicos",
+            "reportes",
+        ]
         if args.grupo == "todo"
         else [args.grupo]
     )

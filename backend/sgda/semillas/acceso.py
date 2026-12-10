@@ -155,6 +155,8 @@ _ACCIONES_PERMISO: dict[str, str] = {
     "novedades.resolver": "Resolver novedades abiertas del periodo",
     "ajustes.registrar": "Registrar ajustes sobre periodos cerrados",
     "periodos.aprobar": "Aprobar el cierre definitivo del periodo",
+    "reportes.consultar": "Consultar reportes de desempeño, consumo y presupuesto",
+    "programacion.descargar_lista": "Descargar la lista de Por despachar en PDF",
 }
 
 # codigo, reservado_lider, otorgable, rol_base_permitido [guía B1 §5].
@@ -193,6 +195,8 @@ _PERMISOS = (
     ("novedades.resolver", True, False, None),
     ("ajustes.registrar", True, False, None),
     ("periodos.aprobar", True, False, None),
+    ("reportes.consultar", False, False, None),
+    ("programacion.descargar_lista", False, False, None),
 )
 
 # Asignación directa permiso -> roles (los líderes heredan además los de su base).
@@ -238,6 +242,10 @@ _ASIGNACIONES: dict[str, tuple[str, ...]] = {
     "novedades.resolver": ("hoteleria_lider",),
     "ajustes.registrar": ("hoteleria_lider",),
     "periodos.aprobar": ("hoteleria_lider",),
+    # P11 (D5): reportes de desempeño, consumo y presupuesto [API 14].
+    "reportes.consultar": ("hoteleria", "hoteleria_lider"),
+    # P11 (CL-08): «Descargar lista» de Por despachar [API 7].
+    "programacion.descargar_lista": ("contratista", "nutricion", "hoteleria"),
 }
 
 # usuario, nombre, rol (demo, solo fuera de producción); documento sintético.
