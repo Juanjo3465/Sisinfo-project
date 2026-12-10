@@ -43,6 +43,7 @@ import {
   ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
+import { DetalleLiquidacionPage, PeriodosLiquidacionPage } from '../features/liquidacion/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -100,4 +101,8 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/periodo/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/datos': DatosDelPeriodoPage,
   '/hoteleria/periodos/:id/registros/:fuente/:registroId': TrazabilidadRegistroPage,
+  // P10 · liquidación
+  '/hoteleria/periodos': PeriodosLiquidacionPage,
+  '/hoteleria/periodos/:id/liquidacion': DetalleLiquidacionPage,
+  '/hoteleria/liquidacion': DetalleLiquidacionPage,
 };
