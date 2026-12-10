@@ -108,6 +108,26 @@ def test_resolver_ya_resuelta_409(cliente, app_cierre, sesion_de):
     assert r.json()["error"]["codigo"] == "ya_enviado"
 
 
+def test_resolver_ya_resuelta_409_dice_quien_la_resolvio(cliente, app_cierre, sesion_de):
+    """CL-04: el 409 nombra a quien la resolvió y cuándo, no a quien vuelve a intentarlo."""
+    from datetime import datetime
+
+    _a, ids, fabrica = app_cierre
+    nid = _sembrar(
+        fabrica, ids["periodo_revision"], "no_entregada", clave="r3b", estado="resuelta_se_paga"
+    )
+    with fabrica() as db, db.begin():
+        novedad = db.get(Novedad, nid)
+        novedad.resuelta_por = ids["usuarios"]["nutricion"]
+        novedad.resuelta_en = datetime(2026, 10, 12, 17, 48)  # 12:48 en Bogotá
+    csrf = sesion_de(cliente, ids["usuarios"]["hoteleria"])
+    r = _resolver(cliente, nid, csrf, {"resultado": "se_paga", "observacion": "x"})
+    assert r.status_code == 409
+    assert r.json()["error"]["mensaje"] == (
+        "La novedad ya fue resuelta por Usuario nutricion a las 12:48."
+    )
+
+
 def test_resolver_biometrico_se_paga_exige_ajuste_400(cliente, app_cierre, sesion_de):
     _a, ids, fabrica = app_cierre
     nid = _sembrar(fabrica, ids["periodo_revision"], "diferencia_biometrico", clave="r4")

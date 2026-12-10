@@ -131,6 +131,13 @@ def periodo_de_fecha(db: Session, fecha: date) -> Periodo | None:
     return repositorio.periodo_de_fecha(db, fecha)
 
 
+def bloquear_periodo(db: Session, periodo_id: int, *, compartido: bool = False) -> Periodo | None:
+    """Bloquea el periodo primero (`ORDEN_BLOQUEO`: `periodo -> registros`) [LT 7.4]:
+    `FOR UPDATE` para cerrarlo o aprobarlo; `FOR SHARE` (`compartido`) para resolver
+    novedades o registrar ajustes sin que cambie de estado a la vez. Público para P9."""
+    return repositorio.bloquear_periodo(db, periodo_id, compartido=compartido)
+
+
 def obtener_periodo(db: Session, periodo_id: int) -> Periodo | None:
     """Periodo por id, o `None` si no existe. Getter público para `cierre` (P9),
     que no puede importar `parametros.modelos` directamente [LT 5.3]."""

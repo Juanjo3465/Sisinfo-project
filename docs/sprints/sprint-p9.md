@@ -78,3 +78,13 @@ Construir en el módulo `cierre` (nivel 6) el flujo de cierre y aprobación del 
 | Envíos (CL-10): cierra sola `envio_sin_confirmar` cuando la sección ya no tiene nada pendiente, por ejemplo tras un `PC-02` tardío | Implementado (`test_revision_tardia_cierra_envio_sin_confirmar_cubierto_por_pc02`) |
 | **CL-09 corregido:** antes se creaba la novedad `:tardia:` cuando la situación resuelta **seguía igual**. Ahora solo se crea cuando la carga tardía la **cambia** (una resuelta que dejó de aplicar, o un `envio_sin_confirmar` resuelto como «no se paga» que la contingencia cubrió). La resuelta nunca se toca | Implementado |
 
+### `p9/resolver-aprobar`
+
+| Cambio | Estado |
+|---|---|
+| **Orden de bloqueo** (`periodo -> registros`, [LT 7.4]): cerrar y aprobar bloquean el periodo con `FOR UPDATE` **antes** de comprobar (antes aprobar contaba las novedades abiertas sin bloqueo); resolver y registrar ajustes lo bloquean con `FOR SHARE` antes de la novedad. Nuevo `parametros.servicio.bloquear_periodo(db, id, compartido=…)` | Implementado |
+| CL-04: el 409 `ya_enviado` nombra a **quien resolvió** la novedad y la hora (antes mostraba a quien volvía a intentarlo) | Implementado (`test_resolver_ya_resuelta_409_dice_quien_la_resolvio`) |
+| Bitácora del cierre manual y de los seguimientos (antes no se registraban) | Implementado |
+| `GET /periodos/{id}`: «fuentes con su última carga» y todas las cargas tardías con nombre de archivo y lo que cambiaron [API 12]. Nueva lectura `cargas.servicio.cargas_del_periodo` (B2) | Implementado |
+| `GET /periodos/{id}` para otro rol: 403 (antes 404), igual que el resto de `cierre` | Implementado |
+
