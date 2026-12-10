@@ -14,6 +14,7 @@ from sgda.modulos.liquidacion import actualizacion, manejadores, servicio
 from sgda.modulos.liquidacion.modelos import Liquidacion, LiquidacionResumen, ServicioPrestado
 
 from .conftest import (
+    crear_catalogos_liquidacion,
     crear_comida,
     crear_costo,
     crear_impuesto,
@@ -39,6 +40,7 @@ def base(entorno):
     """Un periodo abierto, un costo de 12000.55555 y un impuesto del 8 %."""
     with entorno() as db, db.begin():
         pid = crear_periodo(db, date(2026, 3, 1), date(2026, 3, 31))
+        crear_catalogos_liquidacion(db)
         crear_costo(db, "12000.55555")
         crear_impuesto(db, "8")
     return pid

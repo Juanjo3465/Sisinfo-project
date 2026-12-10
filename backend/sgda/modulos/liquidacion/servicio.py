@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_HALF_UP, Decimal
 from typing import Any
 
 from sqlalchemy.orm import Session
@@ -59,6 +59,19 @@ def _exigir_hoteleria(usuario: UsuarioActual) -> None:
 
 def _texto(valor: Decimal) -> str:
     return format(valor, "f")
+
+
+_CINCO_DECIMALES = Decimal("0.00001")
+
+
+def _dinero(valor: Decimal) -> str:
+    """Importes con los 5 decimales de las columnas `DECIMAL(16,5)` (RNF-08)."""
+    return format(Decimal(valor).quantize(_CINCO_DECIMALES, rounding=ROUND_HALF_UP), "f")
+
+
+def _total(valor: Decimal) -> str:
+    """El total va redondeado a pesos, pero se escribe con 2 decimales (moneda)."""
+    return format(Decimal(valor).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP), "f")
 
 
 # --- Nombres de las dimensiones ----------------------------------------------------
@@ -147,7 +160,7 @@ def consultar_liquidacion(
         cond_no = repositorio.condiciones(**criterios, liquidable=False)
         valor_no, _, registros_no = repositorio.sumar(db, cond_no)
         respuesta["registros_no_liquidables"] = registros_no
-        respuesta["valor_no_liquidable"] = _texto(valor_no)
+        respuesta["valor_no_liquidable"] = _dinero(valor_no)
 
     if dimensiones:
         cond_grupos = repositorio.condiciones(
@@ -165,10 +178,10 @@ def consultar_liquidacion(
 
 def _totales_a_dict(totales: dominio.Totales) -> dict[str, Any]:
     return {
-        "subtotal": _texto(totales.subtotal),
-        "impuestos": _texto(totales.impuestos),
-        "valor_ajustes": _texto(totales.valor_ajustes),
-        "total": _texto(totales.total),
+        "subtotal": _dinero(totales.subtotal),
+        "impuestos": _dinero(totales.impuestos),
+        "valor_ajustes": _dinero(totales.valor_ajustes),
+        "total": _total(totales.total),
         "registros": totales.registros,
     }
 
@@ -197,10 +210,10 @@ def _armar_grupos(
                 grupo[dimension] = valor
         registros, valor, impuestos, _filas, valor_no = fila[n : n + 5]
         grupo["registros"] = int(registros)
-        grupo["valor"] = _texto(Decimal(valor))
-        grupo["impuestos"] = _texto(Decimal(impuestos))
+        grupo["valor"] = _dinero(Decimal(valor))
+        grupo["impuestos"] = _dinero(Decimal(impuestos))
         if incluir_no_liquidable:
-            grupo["valor_no_liquidable"] = _texto(Decimal(valor_no))
+            grupo["valor_no_liquidable"] = _dinero(Decimal(valor_no))
         grupos.append(grupo)
     return grupos
 
@@ -330,7 +343,7 @@ def _resumen_a_dict(db: Session, filas: list[tuple[str, str, int, Decimal]]) -> 
                 "valor": clave,
                 "nombre": mapa.get(int(clave)) if clave.isdigit() and mapa else None,
                 "registros": registros,
-                "total": _texto(valor),
+                "total": _dinero(valor),
             }
             for clave, registros, valor in items
         ]
@@ -352,10 +365,10 @@ def _foto_a_dict(db: Session, periodo, foto, *, pendientes: bool) -> dict[str, A
         },
         "estado": foto.estado,
         "calculada_en": foto.calculada_en.isoformat(),
-        "subtotal": _texto(Decimal(foto.subtotal)),
-        "impuestos": _texto(Decimal(foto.impuestos)),
-        "valor_ajustes": _texto(Decimal(foto.valor_ajustes)),
-        "total": _texto(Decimal(foto.total)),
+        "subtotal": _dinero(Decimal(foto.subtotal)),
+        "impuestos": _dinero(Decimal(foto.impuestos)),
+        "valor_ajustes": _dinero(Decimal(foto.valor_ajustes)),
+        "total": _total(Decimal(foto.total)),
         "registros": int(foto.registros),
         "ajustes_incluidos": int(foto.ajustes_incluidos),
         "pendientes": pendientes,
