@@ -176,6 +176,23 @@ def calcular_totales(
     )
 
 
+def totales_desde_sumas(
+    subtotal: Any, impuestos: Any, valor_ajustes: Any, registros: int
+) -> Totales:
+    """Igual que `calcular_totales`, pero a partir de sumas que ya hizo la base de datos
+    (`SUM` sobre `DECIMAL(16,5)` es exacto). El redondeo a pesos sigue siendo uno solo."""
+    subtotal_d = a_decimal(subtotal, "subtotal")
+    impuestos_d = a_decimal(impuestos, "impuestos")
+    ajustes = a_decimal(valor_ajustes, "valor_ajustes")
+    return Totales(
+        subtotal=subtotal_d,
+        impuestos=impuestos_d,
+        valor_ajustes=ajustes,
+        total=redondear_a_pesos(subtotal_d + impuestos_d + ajustes),
+        registros=registros,
+    )
+
+
 # --- Qué se liquida [guía P10 sección 2], [SUP S-30, S-33] ------------------------
 
 
@@ -287,13 +304,13 @@ def validar_agrupacion(agrupar_por: str | Sequence[str] | None) -> tuple[str, ..
 
 
 def validar_rango(desde: date, hasta: date) -> int:
-    """Días del rango (`hasta - desde`). `desde > hasta` o más de 366 días -> 400
-    `rango_invalido`."""
-    dias = (hasta - desde).days
-    if dias < 0:
+    """Días del rango, contando `desde` y `hasta` (igual que `core.paginacion.RangoFechas`).
+    `desde > hasta` o más de 366 días -> 400 `rango_invalido`."""
+    if hasta < desde:
         raise RangoInvalido(
             "«Desde» no puede ser posterior a «Hasta».", {"desde": "Rango inválido"}
         )
+    dias = (hasta - desde).days + 1
     if dias > MAX_DIAS_RANGO:
         raise RangoInvalido(
             f"El rango no puede superar {MAX_DIAS_RANGO} días.", {"hasta": "Rango demasiado largo"}
