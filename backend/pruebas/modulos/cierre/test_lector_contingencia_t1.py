@@ -14,13 +14,13 @@ from sgda.core.errores import DatosInvalidos, SinPermiso
 from sgda.core.seguridad import UsuarioActual
 from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cargas.modelos import FilaCarga
-from sgda.modulos.cierre import contingencia_envios
 from sgda.modulos.cierre import lector as modulo_lector
 from sgda.modulos.cierre.lector import LECTOR
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico
 from sgda.modulos.convenios.modelos import Medico
+from sgda.modulos.envios.modelos import Envio
 from sgda.modulos.parametros.modelos import Contrato, MenuDieta, MenuFranja, Periodo
-from sgda.modulos.programacion.modelos import DietaProgramada
+from sgda.modulos.programacion.modelos import DietaProgramada, Seccion
 
 assert base
 assert publicada
@@ -370,60 +370,73 @@ def test_s17_pc03_comidas_de_medicos(fabrica_sesion_pruebas, base):
     assert otra[0].observaciones[0].que_corregir == "Esa comida ya está registrada en el sistema."
 
 
-class _EnviosFalsos:
-    def __init__(self, registrados=()):
-        self.registrados = set(registrados)
-        self.creados: list[dict] = []
-
-    def envio_registrado(self, db, *, fecha, franja_id, seccion_id, paciente_id):
-        return (fecha, franja_id, seccion_id) in self.registrados
-
-    def crear_envio_contingencia(self, db, **datos):
-        self.creados.append(datos)
-        return len(self.creados)
+def _codigo_seccion_de_ana(fabrica, datos) -> tuple[int, str]:
+    with fabrica() as db:
+        dieta = db.get(DietaProgramada, datos["dietas"][datos["ana"]])
+        return dieta.seccion_id, db.get(Seccion, dieta.seccion_id).codigo
 
 
-@pytest.fixture
-def envios_falsos():
-    falsos = _EnviosFalsos()
-    contingencia_envios.usar_envios(falsos)
-    yield falsos
-    contingencia_envios.usar_envios(None)
-
-
-def test_s17_pc02_sin_modulo_de_envios(fabrica_sesion_pruebas, base):
-    _periodo(fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "abierto")
-    contenido = _xlsx([["Sección", "Hora de envío"], ["05C", "12:40"]])
-    _, resultados = _cargar(fabrica_sesion_pruebas, base, "pc02", contenido)
-    assert resultados[0].estado_fila == "con_error"
-    assert "envíos" in resultados[0].observaciones[0].que_corregir
-
-
-def test_s17_pc02_envios_de_contingencia(fabrica_sesion_pruebas, base, envios_falsos):
+def test_s17_pc02_crea_envio_de_contingencia_en_p5(fabrica_sesion_pruebas, publicada):
+    """PC-02 con P5 real [API 12.1]: el envío nace `origen=contingencia`, `tardio`, con su
+    fila de carga, y marca enviadas las dietas pendientes de la sección (CL-04)."""
     _periodo(fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "en_revision")
-    with fabrica_sesion_pruebas() as db:
-        seccion_12s = modulo_lector.programacion.seccion_por_codigo(db, "12S")
-    envios_falsos.registrados.add((FECHA, base["almuerzo"], seccion_12s))
+    seccion_id, codigo = _codigo_seccion_de_ana(fabrica_sesion_pruebas, publicada)
     contenido = _xlsx(
         [
             ["Fecha", "Franja", "Sección", "Hora de envío"],
-            ["2026-12-20", "Almuerzo", "05c", time(12, 40)],
-            ["2026-12-20", "Almuerzo", "12S", "1:05 pm"],
+            ["2026-12-20", "Almuerzo", codigo.lower(), time(12, 40)],
             ["2026-12-20", "Almuerzo", "99Z", "25:00"],
         ]
     )
-    contexto, resultados = _cargar(fabrica_sesion_pruebas, base, "pc02", contenido, tardia=True)
+    contexto, resultados = _cargar(
+        fabrica_sesion_pruebas, publicada, "pc02", contenido, tardia=True
+    )
     assert _tipos(resultados[0]) == []
-    assert _tipos(resultados[1]) == ["ya_registrado"]
-    assert {o.campo for o in resultados[2].observaciones} == {"seccion", "hora"}
+    assert {o.campo for o in resultados[1].observaciones} == {"seccion", "hora"}
     aplicada = _aplicar(fabrica_sesion_pruebas, contexto)
-    assert aplicada.filas_aplicadas == 1
-    (creado,) = envios_falsos.creados
-    assert creado["fecha"] == FECHA
-    assert creado["franja_id"] == base["almuerzo"]
-    assert creado["enviado_en"] == datetime(2026, 12, 20, 17, 40)
-    assert creado["usuario_id"] == base["usuario"]
-    assert creado["paciente_id"] is None
+    assert (aplicada.filas_aplicadas, aplicada.filas_omitidas) == (1, 0)
+    with fabrica_sesion_pruebas() as db:
+        envio = db.scalars(select(Envio).where(Envio.origen == "contingencia")).one()
+        assert (envio.fecha, envio.franja_id, envio.seccion_id) == (
+            FECHA,
+            publicada["almuerzo"],
+            seccion_id,
+        )
+        assert envio.tardio is True
+        assert envio.fila_carga_id is not None
+        assert envio.confirmado_en == datetime(2026, 12, 20, 17, 40)
+        dieta = db.get(DietaProgramada, publicada["dietas"][publicada["ana"]])
+        assert dieta.envio_id == envio.id
+
+
+def test_s17_pc02_ya_registrado_con_envio_real(fabrica_sesion_pruebas, publicada):
+    _periodo(fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "en_revision")
+    _envio(fabrica_sesion_pruebas, publicada)
+    _, codigo = _codigo_seccion_de_ana(fabrica_sesion_pruebas, publicada)
+    contenido = _xlsx([["Sección", "Hora de envío"], [codigo, "1:05 pm"]])
+    _, resultados = _cargar(fabrica_sesion_pruebas, publicada, "pc02", contenido, tardia=True)
+    assert _tipos(resultados[0]) == ["ya_registrado"]
+
+
+def test_s17_aplicar_cuenta_el_motivo_de_las_filas_omitidas(fabrica_sesion_pruebas, publicada):
+    """Si el periodo se aprueba entre validar y aplicar, la fila no entra y el resultado
+    dice por qué (solo conteos, sin datos de la fila)."""
+    periodo_id = _periodo(
+        fabrica_sesion_pruebas, date(2026, 12, 1), date(2026, 12, 31), "en_revision"
+    )
+    _, codigo = _codigo_seccion_de_ana(fabrica_sesion_pruebas, publicada)
+    contenido = _xlsx([["Sección", "Hora de envío"], [codigo, "12:40"]])
+    contexto, resultados = _cargar(
+        fabrica_sesion_pruebas, publicada, "pc02", contenido, tardia=True
+    )
+    assert _tipos(resultados[0]) == []
+    with fabrica_sesion_pruebas() as db, db.begin():
+        db.get(Periodo, periodo_id).estado = "aprobado"
+    aplicada = _aplicar(fabrica_sesion_pruebas, contexto)
+    assert (aplicada.filas_aplicadas, aplicada.filas_omitidas) == (0, 1)
+    assert aplicada.detalle == {"pc02": 0, "omitidas_con_observacion": 1}
+    with fabrica_sesion_pruebas() as db:
+        assert db.scalars(select(Envio)).first() is None
 
 
 def test_cl08_encabezados_con_tildes_espacios_y_columna_faltante(fabrica_sesion_pruebas, base):

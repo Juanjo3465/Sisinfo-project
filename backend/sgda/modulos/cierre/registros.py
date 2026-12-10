@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import importlib
 from dataclasses import dataclass, field
 from datetime import date
 from typing import Annotated, Any
@@ -10,7 +9,7 @@ from pydantic import Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from sgda.core.db import sesion_bd
+from sgda.core.db import cerrar_lectura, sesion_bd
 from sgda.core.errores import Codigos, ErrorDominio, NoEncontrado, RangoInvalido, SinPermiso
 from sgda.core.paginacion import TAMANO_MAXIMO, FiltrosBase
 from sgda.core.seguridad import (
@@ -24,7 +23,9 @@ from sgda.modulos.acceso import servicio as acceso
 from sgda.modulos.cargas import servicio as cargas
 from sgda.modulos.cierre.modelos import Ajuste, AjusteDetalle, Novedad
 from sgda.modulos.consumos_medicos import servicio as consumos
+from sgda.modulos.envios import servicio as envios
 from sgda.modulos.parametros import servicio as parametros
+from sgda.modulos.peticiones import servicio as peticiones
 from sgda.modulos.programacion import servicio as programacion
 
 FUENTES = ("programacion", "peticiones", "envios", "marcaciones", "comidas")
@@ -180,24 +181,6 @@ def sin_textos_clinicos(valor: Any) -> Any:
     return valor
 
 
-def modulo_disponible(nombre: str, funciones: tuple[str, ...]) -> Any | None:
-    try:
-        modulo = importlib.import_module(f"sgda.modulos.{nombre}.servicio")
-    except ModuleNotFoundError:
-        return None
-    if all(callable(getattr(modulo, f, None)) for f in funciones):
-        return modulo
-    return None
-
-
-def peticiones() -> Any | None:
-    return modulo_disponible("peticiones", ("listar", "detalle"))
-
-
-def envios() -> Any | None:
-    return modulo_disponible("envios", ("listar", "detalle"))
-
-
 def rango(filtros: FiltrosRegistrosPeriodo, periodo: Periodo) -> tuple[date, date]:
     desde = filtros.desde or periodo.desde
     hasta = filtros.hasta or periodo.hasta
@@ -247,28 +230,20 @@ def listar_registros(
     exigir_hoteleria(usuario)
     periodo = obtener_periodo(db, usuario, periodo_id)
     dueno = filtros_del_dueno(filtros, periodo)
-    disponible = True
     if filtros.fuente == "programacion":
         pagina = programacion.listar_dietas(db, usuario, dueno)
     elif filtros.fuente == "comidas":
         pagina = consumos.listar_comidas(db, usuario, dueno)
     elif filtros.fuente == "marcaciones":
         pagina = consumos.listar_marcaciones(db, usuario, dueno)
+    elif filtros.fuente == "peticiones":
+        # `peticiones.listar` es un `@caso_de_uso` y abre su propia transacción: se cierra
+        # antes la lectura implícita (periodo) para no chocar con ella [LT 7.2].
+        cerrar_lectura(db)
+        pagina = peticiones.listar(db, usuario, dueno)
     else:
-        modulo = peticiones() if filtros.fuente == "peticiones" else envios()
-        disponible = modulo is not None
-        if modulo is None:
-            pagina = {"elementos": [], "total": 0, "pagina": dueno.pagina, "tamano": dueno.tamano}
-        else:
-            pagina = modulo.listar(db, usuario, dueno)
-    return sin_textos_clinicos(
-        {
-            "fuente": filtros.fuente,
-            "periodo": periodo.salida(),
-            "disponible": disponible,
-            **pagina,
-        }
-    )
+        pagina = envios.listar(db, usuario, dueno)
+    return sin_textos_clinicos({"fuente": filtros.fuente, "periodo": periodo.salida(), **pagina})
 
 
 def origen_programacion(db: Session, usuario: UsuarioActual, registro_id: int) -> Origen:
@@ -288,25 +263,21 @@ def origen_programacion(db: Session, usuario: UsuarioActual, registro_id: int) -
 
 
 def origen_peticiones(db: Session, usuario: UsuarioActual, registro_id: int) -> Origen:
-    modulo = peticiones()
-    if modulo is None:
-        raise NoEncontrado("Las peticiones extra aún no están disponibles.")
-    registro = modulo.detalle(db, usuario, registro_id)
-    envio_id = registro.get("envio_id")
+    cerrar_lectura(db)  # `peticiones.detalle` es un `@caso_de_uso` (ver `listar_registros`).
+    registro = peticiones.detalle(db, usuario, registro_id)
+    traza = peticiones.trazabilidad_peticion(db, registro_id) or {}
+    envio_id = traza.get("envio_id")
     return Origen(
         registro=registro,
         fecha=date.fromisoformat(registro["fecha"]),
-        fila_carga_id=registro.get("fila_carga_id"),
+        fila_carga_id=traza.get("fila_carga_id"),
         envio={"id": envio_id} if envio_id is not None else None,
         extra={"seguimiento": registro.get("seguimiento", [])},
     )
 
 
 def origen_envios(db: Session, usuario: UsuarioActual, registro_id: int) -> Origen:
-    modulo = envios()
-    if modulo is None:
-        raise NoEncontrado("El registro de envíos aún no está disponible.")
-    registro = modulo.detalle(db, usuario, registro_id)
+    registro = envios.detalle(db, usuario, registro_id)
     confirmado_por = registro.get("confirmado_por")
     return Origen(
         registro=registro,

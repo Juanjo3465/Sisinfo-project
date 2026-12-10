@@ -813,19 +813,3 @@ def seccion_por_codigo(db: Session, codigo: str) -> int | None:
 
 def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
     return db.scalar(select(Cama.id).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo))
-
-
-def seccion_con_envios(db: Session, fecha: date, franja_id: int, seccion_id: int) -> bool:
-    return (
-        db.scalar(
-            select(DietaProgramada.id)
-            .where(
-                DietaProgramada.fecha == fecha,
-                DietaProgramada.franja_id == franja_id,
-                DietaProgramada.seccion_id == seccion_id,
-                DietaProgramada.envio_id.is_not(None),
-            )
-            .limit(1)
-        )
-        is not None
-    )
