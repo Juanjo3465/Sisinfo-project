@@ -370,3 +370,17 @@ def hay_peticion_enviada(db: Session, fecha: date, franja_id: int, paciente_id: 
         )
         is not None
     )
+
+
+def para_liquidacion(db: Session, envio_id: int | None, ids: list[int]) -> list[PeticionExtra]:
+    """Peticiones de un envío y/o por id, sin bloquear (lectura para P10)."""
+    condiciones = []
+    if envio_id is not None:
+        condiciones.append(PeticionExtra.envio_id == envio_id)
+    if ids:
+        condiciones.append(PeticionExtra.id.in_(ids))
+    if not condiciones:
+        return []
+    return list(
+        db.scalars(select(PeticionExtra).where(or_(*condiciones)).order_by(PeticionExtra.id))
+    )

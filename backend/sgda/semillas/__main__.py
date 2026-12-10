@@ -43,7 +43,9 @@ def principal(argumentos: list[str] | None = None) -> int:
             "programacion",
             "convenios",
             "consumos_medicos",
+            "peticiones",
             "cierre",
+            "liquidacion",
             "reportes",
             "todo",
         ),
@@ -62,7 +64,9 @@ def principal(argumentos: list[str] | None = None) -> int:
             "programacion",
             "convenios",
             "consumos_medicos",
+            "peticiones",
             "cierre",
+            "liquidacion",
             "reportes",
         ]
         if args.grupo == "todo"

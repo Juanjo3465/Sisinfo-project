@@ -50,6 +50,7 @@ import {
   ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
+import { DetalleLiquidacionPage, PeriodosLiquidacionPage } from '../features/liquidacion/index.js';
 import {
   DetalleReportePage,
   HistorialReportesPage,
@@ -129,6 +130,10 @@ export const VISTAS_POR_RUTA = {
   '/contratista/novedades/:id': DetalleResolverNovedadPage,
   '/docencia/novedades': BandejaNovedadesPage,
   '/docencia/novedades/:id': DetalleResolverNovedadPage,
+  // P10 · liquidación
+  '/hoteleria/periodos': PeriodosLiquidacionPage,
+  '/hoteleria/periodos/:id/liquidacion': DetalleLiquidacionPage,
+  '/hoteleria/liquidacion': DetalleLiquidacionPage,
   // P11 · reportes
   '/hoteleria/reportes': ReportesPage,
   '/hoteleria/reportes/:id': DetalleReportePage,

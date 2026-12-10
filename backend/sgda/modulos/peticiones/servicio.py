@@ -713,6 +713,33 @@ def trazabilidad_peticion(db: Session, peticion_id: int) -> dict | None:
     return {"fila_carga_id": peticion.fila_carga_id, "envio_id": peticion.envio_id}
 
 
+def obtener_peticiones_para_liquidacion(
+    db: Session,
+    *,
+    envio_id: int | None = None,
+    ids: list[int] | tuple[int, ...] = (),
+) -> list[dict]:
+    """Estado actual de peticiones, para P10 (`liquidacion`). Solo lectura y sin datos del
+    paciente: solo lo necesario para valorar y ubicar el consumo."""
+    return [
+        {
+            "id": p.id,
+            "estado": p.estado,
+            "es_dieta": p.es_dieta,
+            "cantidad": p.cantidad,
+            "fecha": p.fecha.isoformat(),
+            "franja_id": p.franja_id,
+            "servicio_id": p.servicio_id,
+            "seccion_id": p.seccion_id,
+            "menu_dieta_id": p.menu_dieta_id,
+            "prioridad_orden": p.prioridad_orden,
+            "registrada_por": p.registrada_por,
+            "envio_id": p.envio_id,
+        }
+        for p in repositorio.para_liquidacion(db, envio_id, sorted({int(i) for i in ids}))
+    ]
+
+
 def supera_umbral_muchas_peticiones(
     db: Session, paciente_id: int, fecha: date, franja_id: int
 ) -> bool:

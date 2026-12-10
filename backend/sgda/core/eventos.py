@@ -33,12 +33,13 @@ from __future__ import annotations
 
 import logging
 import random
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import and_, or_, select, update
+from sqlalchemy.orm import Session
 
 from sgda.core.db import FabricaSesion
 from sgda.core.modelos import EventoPendiente
@@ -164,6 +165,27 @@ def publicar(
             creado_en=momento,
         )
     )
+
+
+def hay_pendientes(db: Session, nombres: Iterable[str]) -> bool:
+    """¿Hay eventos de esos nombres por procesar (`pendiente` o `en_proceso`)?
+
+    Lo usan las consultas que se alimentan de eventos (liquidación) para avisar
+    «actualizando cálculos» en lugar de mostrar totales que parecen definitivos [API 13].
+    Así quien consulta no importa el modelo interno `EventoPendiente`.
+    """
+    lista = list(nombres)
+    if not lista:
+        return False
+    existe = db.scalar(
+        select(EventoPendiente.id)
+        .where(
+            EventoPendiente.estado.in_(("pendiente", "en_proceso")),
+            EventoPendiente.nombre.in_(lista),
+        )
+        .limit(1)
+    )
+    return existe is not None
 
 
 # --- Despacho (lo usa el trabajador T13) ----------------------------------------

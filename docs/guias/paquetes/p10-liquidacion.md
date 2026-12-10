@@ -77,8 +77,8 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | **Usa (frontend e inicio)** | **F1** (`frontend` + `inicio` n1) | `api()`, `useTrabajo`, `Selector`, `Pantalla`, `useEstadoDeConsulta`, `src/formato.js`, `src/preferencias.js`, `renderizarConRouter`; backend `inicio.registrar_resumen` | **Implementado en `main`** |
 | **Usa (archivos)** | **B2** (`archivos` n1) | `archivos.servicio.guardar_archivo(..., clase="exportacion", expira_en=ahora + 7 días)` para descargar plantillas `factura` y `matriz` vía `GET /archivos/{id}` | **Implementado en `main`** |
 | **Usa (costos, impuestos, periodos)** | **P2** (`parametros` n2) | `obtener_costo_vigente`, `obtener_impuesto_vigente`, `periodo_de_fecha`; en frontend `NuevoPeriodoDialogo` | **Implementado en `main`** |
-| **Escucha eventos y lee datos de** | **P3, P4, P5, P6, P7, P9** (niveles 3–6) | Escucha sus eventos en `manejadores.py` y consulta sus servicios públicos para armar `servicio_prestado` y leer ajustes de solo valor (`accion='valor'`). Mientras alguno no esté en `main`, usar `liquidacion/puertos.py` con dobles en pruebas | Parcialmente implementado |
-| **Expone a** | **P11** (`reportes` n7) | `liquidacion.servicio`: `resumen_consumo_rango`, `liquidacion_del_periodo` (sin que `reportes` importe `liquidacion.modelos`, pues ambos son nivel 7 — ver D2) | Futuro |
+| **Escucha eventos y lee datos de** | **P3, P4, P5, P6, P7, P9** (niveles 3–6) | Escucha sus eventos en `manejadores.py` (`ENVIO_CONFIRMADO`, `ENTREGA_MARCADA`, `NOVEDAD_RESUELTA`, `COMIDA_REGISTRADA`, `COMIDA_MODIFICADA`, `AJUSTE_REGISTRADO`, `PERIODO_APROBADO`) y consulta sus servicios públicos (puertos de P9 conectados por defecto a `cierre.servicio`) | **Integrado en `main`** |
+| **Expone a** | **P11** (`reportes` n8, ADR 015) | `liquidacion.servicio`: `valores_servidos_para_reporte`, `liquidaciones_de_periodos_para_reporte` conectados por `reportes/adaptadores.py` (`AdaptadorLiquidacion`) | **Integrado en `main`** |
 
 ---
 

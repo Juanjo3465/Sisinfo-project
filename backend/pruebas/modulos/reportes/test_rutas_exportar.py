@@ -80,8 +80,10 @@ def test_t3b_toda_lista_de_api_16_tiene_su_exportar_montada(rutas_get):
     for lista in LISTAS_API_16:
         assert _propia(rutas_get, f"{lista}/exportar") is not None, lista
     assert _propia(rutas_get, "/programacion/exportar") is not None
-    for ruta in DE_P10:  # no son de P11
-        assert _propia(rutas_get, ruta) is None, ruta
+    # P10 monta sus propias exportaciones de liquidación sin sombreado.
+    for ruta in DE_P10:
+        assert _propia(rutas_get, ruta) is not None, ruta
+        assert _primera(rutas_get, ruta) == _propia(rutas_get, ruta), ruta
 
 
 def test_d7_las_exportar_no_sombreadas_llegan_a_su_ruta(rutas_get):

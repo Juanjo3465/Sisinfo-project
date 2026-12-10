@@ -212,6 +212,12 @@ def consulta_cama(seccion_id: int, codigo: str) -> Select[tuple[Cama]]:
     return select(Cama).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo)
 
 
+def especialidades_por_ids(db: Session, ids: list[int]) -> list[Especialidad]:
+    if not ids:
+        return []
+    return list(db.scalars(select(Especialidad).where(Especialidad.id.in_(ids))))
+
+
 def consulta_especialidad(nombre_normalizado: str) -> Select[tuple[Especialidad]]:
     return select(Especialidad).where(Especialidad.nombre_normalizado == nombre_normalizado)
 
@@ -813,3 +819,34 @@ def seccion_por_codigo(db: Session, codigo: str) -> int | None:
 
 def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
     return db.scalar(select(Cama.id).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo))
+
+
+def dietas_para_liquidacion(
+    db: Session, envio_id: int | None, dieta_ids: list[int]
+) -> list[DietaProgramada]:
+    """Dietas de un envío y/o por id, sin bloquear (lectura para P10)."""
+    condiciones = []
+    if envio_id is not None:
+        condiciones.append(DietaProgramada.envio_id == envio_id)
+    if dieta_ids:
+        condiciones.append(DietaProgramada.id.in_(dieta_ids))
+    if not condiciones:
+        return []
+    return list(
+        db.scalars(select(DietaProgramada).where(or_(*condiciones)).order_by(DietaProgramada.id))
+    )
+
+
+def observaciones_para_liquidacion(
+    db: Session, envio_id: int | None, observacion_ids: list[int]
+) -> list[ObservacionDieta]:
+    condiciones = []
+    if envio_id is not None:
+        condiciones.append(ObservacionDieta.envio_id == envio_id)
+    if observacion_ids:
+        condiciones.append(ObservacionDieta.id.in_(observacion_ids))
+    if not condiciones:
+        return []
+    return list(
+        db.scalars(select(ObservacionDieta).where(or_(*condiciones)).order_by(ObservacionDieta.id))
+    )

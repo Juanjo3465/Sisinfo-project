@@ -21,6 +21,7 @@ from sgda.modulos.cargas import servicio as cargas_servicio
 from sgda.modulos.cierre import servicio as cierre_servicio
 from sgda.modulos.consumos_medicos import servicio as medicos_servicio
 from sgda.modulos.envios import servicio as envios_servicio
+from sgda.modulos.liquidacion import servicio as liquidacion_servicio
 from sgda.modulos.parametros import servicio as parametros_servicio
 from sgda.modulos.peticiones import servicio as peticiones_servicio
 from sgda.modulos.programacion import servicio as programacion_servicio
@@ -31,10 +32,12 @@ from sgda.modulos.reportes.puertos import (
     ContratoPresupuesto,
     EnvioReporte,
     FilaDespacho,
+    LiquidacionPeriodo,
     PaginaExportable,
     PeriodoReporte,
     PeticionReporte,
     ResumenComidasMedicos,
+    ValorServido,
     VigenciaPresupuestal,
 )
 
@@ -167,6 +170,22 @@ class AdaptadorCierre:
         return PaginaExportable(elementos=elementos, total=total)
 
 
+class AdaptadorLiquidacion:
+    def valores_servidos(self, db: Session, desde: date, hasta: date) -> list[ValorServido]:
+        return [
+            ValorServido(**f)
+            for f in liquidacion_servicio.valores_servidos_para_reporte(db, desde, hasta)
+        ]
+
+    def liquidaciones_de_periodos(
+        self, db: Session, desde: date, hasta: date
+    ) -> list[LiquidacionPeriodo]:
+        return [
+            LiquidacionPeriodo(**f)
+            for f in liquidacion_servicio.liquidaciones_de_periodos_para_reporte(db, desde, hasta)
+        ]
+
+
 _ADAPTADORES: dict[str, object] = {
     "parametros": AdaptadorParametros(),
     "programacion": AdaptadorProgramacion(),
@@ -174,6 +193,7 @@ _ADAPTADORES: dict[str, object] = {
     "envios": AdaptadorEnvios(),
     "medicos": AdaptadorMedicos(),
     "cierre": AdaptadorCierre(),
+    "liquidacion": AdaptadorLiquidacion(),
 }
 
 
@@ -186,6 +206,7 @@ def conectar() -> None:
 __all__ = [
     "AdaptadorCierre",
     "AdaptadorEnvios",
+    "AdaptadorLiquidacion",
     "AdaptadorMedicos",
     "AdaptadorParametros",
     "AdaptadorPeticiones",

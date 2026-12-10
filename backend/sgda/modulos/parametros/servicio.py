@@ -139,8 +139,8 @@ def bloquear_periodo(db: Session, periodo_id: int, *, compartido: bool = False) 
 
 
 def obtener_periodo(db: Session, periodo_id: int) -> Periodo | None:
-    """Periodo por id, o `None` si no existe. Getter público para `cierre` (P9),
-    que no puede importar `parametros.modelos` directamente [LT 5.3]."""
+    """Periodo por id, o `None` si no existe. Getter público para `cierre` (P9) y
+    `liquidacion` (P10), que no importan `parametros.modelos` directamente [LT 5.3]."""
     return db.get(Periodo, periodo_id)
 
 
