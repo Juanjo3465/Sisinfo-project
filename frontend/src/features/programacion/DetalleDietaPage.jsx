@@ -45,7 +45,9 @@ function DialogoCancelar({ abierto, alConfirmar, alCancelar }) {
         etiqueta="Motivo"
         valor={motivo}
         alCambiar={setMotivo}
-        mensajeError={(motivo || intentado) && !valido ? 'Escribe al menos 3 caracteres.' : undefined}
+        mensajeError={
+          (motivo || intentado) && !valido ? 'Escribe al menos 3 caracteres.' : undefined
+        }
         ayuda="Por ejemplo: paciente en ayuno para cirugía."
       />
     </DialogoConfirmacion>
@@ -136,19 +138,20 @@ function Contenido({ consulta, rolBase, puedeCancelar, alCancelar }) {
         <Seccion titulo="Peticiones extra">
           <Tabla
             columnas={[
-              { clave: 'tipo', titulo: 'Tipo' },
-              { clave: 'detalle', titulo: 'Detalle' },
+              { clave: 'producto', titulo: 'Producto' },
+              { clave: 'franja', titulo: 'Franja' },
               { clave: 'estado', titulo: 'Estado' },
             ]}
             filas={dieta.peticiones.map((p, indice) => ({
               id: p.id ?? indice,
-              tipo: p.tipo ?? 'Petición',
-              detalle: p.detalle ?? p.observacion ?? p.dieta ?? '—',
+              producto:
+                (p.producto ?? '—') + (p.cantidad && p.cantidad > 1 ? ` ×${p.cantidad}` : ''),
+              franja: p.franja ?? '—',
               estado: p.estado ?? '—',
             }))}
             mapearAMovil={(p) => ({
-              titulo: p.tipo,
-              detalle: p.detalle,
+              titulo: p.producto,
+              detalle: p.franja,
               valor: p.estado,
             })}
           />

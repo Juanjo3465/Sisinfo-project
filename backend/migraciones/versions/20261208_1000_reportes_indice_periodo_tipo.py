@@ -4,7 +4,7 @@ Sirve a la búsqueda de fotos de un periodo y al bloqueo `FOR UPDATE` con el que
 guardan, para que quede una sola `vigente = True` por `(periodo_id, tipo)`.
 
 Revision ID: d8e1a3c5b7f9
-Revises: a7b1c2d3e4f5
+Revises: 132f1cbdf436
 Create Date: 2026-12-08 10:00:00.000000
 """
 
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "d8e1a3c5b7f9"
-down_revision: str | None = "a7b1c2d3e4f5"
+down_revision: str | None = "132f1cbdf436"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

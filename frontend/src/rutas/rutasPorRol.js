@@ -1,6 +1,19 @@
 export const RUTAS_POR_ROL = {
   nutricion: [
     {
+      ruta: '/nutricion/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/nutricion/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/nutricion/novedades',
+    },
+    {
       ruta: '/nutricion/programacion',
       titulo: 'Programación de hoy',
       paquete: 'P3',
@@ -25,6 +38,22 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de peticiones extra',
       paquete: 'P4',
       horario: 'NoAplica',
+    },
+    {
+      ruta: '/nutricion/peticiones/nueva',
+      titulo: 'Nueva petición extra',
+      paquete: 'P4',
+      horario: 'Visible',
+      rutaMenu: '/nutricion/peticiones',
+      permiso: 'peticiones.registrar',
+    },
+    {
+      ruta: '/nutricion/peticiones/:id',
+      titulo: 'Detalle de la petición',
+      paquete: 'P4',
+      horario: 'Oculto',
+      rutaMenu: '/nutricion/peticiones',
+      permiso: 'peticiones.consultar',
     },
     {
       ruta: '/nutricion/historiales/versiones',
@@ -97,6 +126,19 @@ export const RUTAS_POR_ROL = {
     },
   ],
   enfermeria: [
+    {
+      ruta: '/enfermeria/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/enfermeria/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/enfermeria/novedades',
+    },
     { ruta: '/enfermeria/dietas', titulo: 'Dietas del piso', paquete: 'P3', horario: 'Oculto' },
     {
       ruta: '/enfermeria/peticiones',
@@ -117,6 +159,22 @@ export const RUTAS_POR_ROL = {
       horario: 'NoAplica',
     },
     {
+      ruta: '/enfermeria/peticiones/nueva',
+      titulo: 'Nueva petición extra',
+      paquete: 'P4',
+      horario: 'Visible',
+      rutaMenu: '/enfermeria/peticiones',
+      permiso: 'peticiones.registrar',
+    },
+    {
+      ruta: '/enfermeria/peticiones/:id',
+      titulo: 'Detalle de la petición',
+      paquete: 'P4',
+      horario: 'Oculto',
+      rutaMenu: '/enfermeria/peticiones',
+      permiso: 'peticiones.consultar',
+    },
+    {
       ruta: '/enfermeria/dietas/:id',
       titulo: 'Detalle de la dieta',
       paquete: 'P3',
@@ -134,6 +192,19 @@ export const RUTAS_POR_ROL = {
     },
   ],
   contratista: [
+    {
+      ruta: '/contratista/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/contratista/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/contratista/novedades',
+    },
     { ruta: '/contratista/despacho', titulo: 'Por despachar', paquete: 'P5', horario: 'Visible' },
     {
       ruta: '/contratista/historial',
@@ -147,9 +218,89 @@ export const RUTAS_POR_ROL = {
       paquete: 'P5',
       horario: 'NoAplica',
     },
+    {
+      ruta: '/contratista/envios/:id',
+      titulo: 'Detalle del envío',
+      paquete: 'P5',
+      horario: 'NoAplica',
+      rutaMenu: '/contratista/historial',
+      permiso: 'envios.consultar',
+    },
+    {
+      ruta: '/contratista/peticiones/:id',
+      titulo: 'Detalle de la petición',
+      paquete: 'P4',
+      horario: 'Oculto',
+      rutaMenu: '/contratista/despacho',
+      permiso: 'peticiones.consultar',
+    },
   ],
   hoteleria: [
+    {
+      ruta: '/hoteleria/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/hoteleria/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/novedades',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id',
+      titulo: 'Detalle del periodo',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/aprobar',
+      titulo: 'Aprobación del cierre',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+      permiso: 'periodos.aprobar',
+    },
+    {
+      ruta: '/hoteleria/ajustes/nuevo',
+      titulo: 'Nuevo ajuste',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/ajustes',
+      permiso: 'ajustes.registrar',
+    },
+    {
+      ruta: '/hoteleria/ajustes/:id',
+      titulo: 'Detalle del ajuste',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/ajustes',
+    },
     { ruta: '/hoteleria/periodo', titulo: 'Periodo actual', paquete: 'P9', horario: 'NoAplica' },
+    {
+      ruta: '/hoteleria/periodo/datos',
+      titulo: 'Datos del periodo',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodo',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/datos',
+      titulo: 'Datos del periodo',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
+    {
+      ruta: '/hoteleria/periodos/:id/registros/:fuente/:registroId',
+      titulo: 'Trazabilidad del registro',
+      paquete: 'P8',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/periodos',
+    },
     {
       ruta: '/hoteleria/medicos/comidas',
       titulo: 'Comidas de médicos',
@@ -241,10 +392,26 @@ export const RUTAS_POR_ROL = {
       horario: 'NoAplica',
     },
     {
+      ruta: '/hoteleria/peticiones/:id',
+      titulo: 'Detalle de la petición',
+      paquete: 'P4',
+      horario: 'Oculto',
+      rutaMenu: '/hoteleria/historiales/peticiones',
+      permiso: 'peticiones.consultar',
+    },
+    {
       ruta: '/hoteleria/historiales/envios',
       titulo: 'Historial de envíos',
       paquete: 'P5',
       horario: 'NoAplica',
+    },
+    {
+      ruta: '/hoteleria/envios/:id',
+      titulo: 'Detalle del envío',
+      paquete: 'P5',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/envios',
+      permiso: 'envios.consultar',
     },
     {
       ruta: '/hoteleria/historiales/cargas',
@@ -268,6 +435,19 @@ export const RUTAS_POR_ROL = {
     },
   ],
   docencia: [
+    {
+      ruta: '/docencia/novedades',
+      titulo: 'Novedades',
+      paquete: 'P9',
+      horario: 'NoAplica',
+    },
+    {
+      ruta: '/docencia/novedades/:id',
+      titulo: 'Detalle de la novedad',
+      paquete: 'P9',
+      horario: 'NoAplica',
+      rutaMenu: '/docencia/novedades',
+    },
     {
       ruta: '/docencia/convenios',
       titulo: 'Convenios del mes',

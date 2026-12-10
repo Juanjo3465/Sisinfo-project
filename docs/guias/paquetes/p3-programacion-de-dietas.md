@@ -281,6 +281,19 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 
 ---
 
+**Lecturas añadidas para P5 (T2–T5, sin cambio de comportamiento):**
+
+| Función | Para qué |
+|---|---|
+| `elementos_de_seccion_para_envio(db, fecha, franja_id, seccion_id)` | Dietas de una sección y sus observaciones, sin bloquear (P5, confirmar y contingencia) |
+| `elementos_por_ids_para_envio(db, dieta_ids, observacion_ids)` | Dietas y observaciones por id, sin bloquear (P5, envío individual y marcas) |
+| `bloquear_version_para_envio(db, version_id)` | Bloquea la versión en el orden `periodo → versión → elementos` [LT 7.4] |
+| `elementos_de_envio(db, envio_id)` | Ids de las dietas y observaciones de un envío (detalle de P5) |
+| `secciones_que_coinciden(db, texto)` | Filtro `q` de la lista de envíos |
+| `hay_dieta_enviada(db, fecha, franja_id, paciente_id)` | Contingencia PC-02 con paciente |
+| `servicio_de_seccion(db, seccion_id)`, `nombre_de_servicio(db, servicio_id)`, `resumen_de_seccion(db, seccion_id)` | Nombres para respuestas de P5 |
+| `secciones_con_dietas_de_franja(db, fecha, franja_id)` | Tarea `revisar_limites_envio` y semillas de P5 |
+
 ## 7. Inconsistencias conocidas en los documentos y cómo resolverlas
 
 | # | Qué no cuadra | Resolución |

@@ -8,6 +8,7 @@ import {
   Tabla,
   useEstadoDeConsulta,
 } from '../../components/ui/index.js';
+import { fechaEnRango } from '../../fechas.js';
 import { formatearFechaLarga, formatearHora } from '../../formato.js';
 import { guardarFiltrosVista, leerPreferencias } from '../../preferencias.js';
 import {
@@ -53,11 +54,13 @@ export function ConsultaComidasMedicos({
   rutaMedicoBase = '/hoteleria/medicos',
   mostrarAccionNueva = true,
   tituloSeccion = 'Comidas registradas',
+  rango,
 }) {
   const navegar = useNavigate();
   const [searchParams] = useSearchParams();
   const qDesdeUrl = (searchParams.get('documento') ?? searchParams.get('q') ?? '').trim();
-  const rangoFijo = desdeInicial !== undefined || hastaInicial !== undefined;
+  // `rango` (P8, «Datos del periodo»): las fechas empiezan y se quedan en el periodo.
+  const rangoFijo = rango !== undefined || desdeInicial !== undefined || hastaInicial !== undefined;
   const prefsIniciales = leerPreferencias();
   const filtrosGuardados = clavePreferencias
     ? (prefsIniciales.filtrosPorVista?.[clavePreferencias] ?? {})
@@ -65,9 +68,11 @@ export function ConsultaComidasMedicos({
   const tamanoPagina = prefsIniciales.tamanoPagina || 50;
 
   const [desde, setDesde] = useState(
-    desdeInicial ?? filtrosGuardados.desde ?? haceDiasBogotaIso(14)
+    rango?.desde ?? desdeInicial ?? filtrosGuardados.desde ?? haceDiasBogotaIso(14)
   );
-  const [hasta, setHasta] = useState(hastaInicial ?? filtrosGuardados.hasta ?? hoyBogotaIso());
+  const [hasta, setHasta] = useState(
+    rango?.hasta ?? hastaInicial ?? filtrosGuardados.hasta ?? hoyBogotaIso()
+  );
   const [franjaId, setFranjaId] = useState(filtrosGuardados.franjaId ?? '');
   const [estadoConvenio, setEstadoConvenio] = useState(filtrosGuardados.estadoConvenio ?? '');
   const [menuDeConvenio, setMenuDeConvenio] = useState(filtrosGuardados.menuDeConvenio ?? '');
@@ -246,8 +251,10 @@ export function ConsultaComidasMedicos({
             etiqueta="Desde"
             tipo="date"
             valor={desde}
+            min={rango?.desde}
+            max={rango?.hasta}
             alCambiar={(v) => {
-              setDesde(v);
+              setDesde(fechaEnRango(v, rango, 'desde'));
               setPagina(1);
             }}
           />
@@ -255,8 +262,10 @@ export function ConsultaComidasMedicos({
             etiqueta="Hasta"
             tipo="date"
             valor={hasta}
+            min={rango?.desde}
+            max={rango?.hasta}
             alCambiar={(v) => {
-              setHasta(v);
+              setHasta(fechaEnRango(v, rango, 'hasta'));
               setPagina(1);
             }}
           />

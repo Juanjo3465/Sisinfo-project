@@ -8,11 +8,7 @@ import { servidor } from '../../../pruebas/servidor.js';
 import { renderizarConRouter } from '../../../pruebas/renderizarConRouter.jsx';
 import { USUARIOS_SEMILLA } from '../../../pruebas/manejadores.js';
 import { RutasSgda } from '../../../rutas/RutasSgda.jsx';
-import {
-  IngresoPage,
-  RecuperarContrasenaPage,
-  RestablecerContrasenaPage,
-} from '../index.js';
+import { IngresoPage, RecuperarContrasenaPage, RestablecerContrasenaPage } from '../index.js';
 
 function RutaActual() {
   const loc = useLocation();
@@ -54,7 +50,12 @@ describe('P1 T8 · Ingreso, Recuperación, Restablecimiento y Mi cuenta', () => 
     servidor.use(
       http.post('/api/v1/auth/login', () =>
         HttpResponse.json(
-          { error: { codigo: 'credenciales_invalidas', mensaje: 'Usuario o contraseña incorrectos.' } },
+          {
+            error: {
+              codigo: 'credenciales_invalidas',
+              mensaje: 'Usuario o contraseña incorrectos.',
+            },
+          },
           { status: 401 }
         )
       )
@@ -139,7 +140,8 @@ describe('P1 T8 · Ingreso, Recuperación, Restablecimiento y Mi cuenta', () => 
           {
             error: {
               codigo: 'contrasena_reutilizada',
-              mensaje: 'La contraseña nueva no puede ser igual a ninguna de las últimas 5 contraseñas.',
+              mensaje:
+                'La contraseña nueva no puede ser igual a ninguna de las últimas 5 contraseñas.',
             },
           },
           { status: 409 }
@@ -150,9 +152,7 @@ describe('P1 T8 · Ingreso, Recuperación, Restablecimiento y Mi cuenta', () => 
     await user.type(screen.getByLabelText('Nueva contraseña'), 'ClaveSegura123');
     await user.type(screen.getByLabelText('Confirmar contraseña'), 'ClaveSegura123');
     await user.click(screen.getByRole('button', { name: 'Guardar contraseña' }));
-    expect(
-      await screen.findByText(/La contraseña nueva no puede ser igual/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(/La contraseña nueva no puede ser igual/)).toBeInTheDocument();
 
     servidor.use(
       http.post('/api/v1/auth/restablecer-contrasena', () =>

@@ -279,7 +279,7 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
 | Método | Ruta | Roles | Qué hace | Vista |
 |---|---|---|---|---|
 | GET | `/panel` | Todos | Resumen del inicio según el rol del usuario | Inicio de cada rol |
-| GET | `/notificaciones?desde=` | Todos salvo `admin_ti` | Avisos nuevos para el usuario desde la marca anterior | Avisos (campana), Por despachar |
+| GET | `/notificaciones?desde=&antes=&limite=` | Todos salvo `admin_ti` | Avisos nuevos para el usuario desde la marca anterior, con cursor para paginar hacia atrás | Avisos (campana), Por despachar |
 
 ### Reglas
 
@@ -299,6 +299,8 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
   - El frontend los consulta cada 20 a 30 segundos (en Por despachar, y en el resto de pantallas para la campana) y al volver a la pestaña.
   - `desde` es la `marca` de la respuesta anterior; la respuesta trae solo lo nuevo y una `marca` nueva. Si no se envía `desde`, devuelve los avisos de las últimas **24 horas**.
   - Responde con `ETag` y `Cache-Control: no-cache`: si nada cambió, 304 sin cuerpo.
+  - **Cursor (paginar hacia atrás):** la respuesta ordena los avisos del más reciente al más antiguo y devuelve a lo sumo `limite` (por defecto **50**, tope **200**; fuera de rango se acota). Si hay más, trae `siguiente` con el instante del último aviso; para la página anterior se repite la consulta con `antes=siguiente`. `antes` acota a la actividad **anterior** a ese instante; `siguiente` es `null` cuando no quedan más. El cursor es **por hito** (un aviso por cada hito ocurrido, no por petición): una petición con dos hitos a ambos lados del corte aparece en las dos páginas que le tocan, sin perderse. Es por instante (microsegundos): dos avisos con el mismo instante exacto en el borde de página podrían repetirse o saltarse (en la práctica difieren).
+  - **`incompleto` (H-7):** si algún proveedor de avisos falla, la respuesta llega con los avisos que sí se pudieron armar y `incompleto: true`; el cliente advierte que la lista puede estar incompleta. El `ETag` incluye ese estado, así que el cambio completo ↔ incompleto no queda oculto por un 304.
 
 ### Ejemplo: `GET /panel`
 
@@ -336,7 +338,9 @@ Las edades de prioridad (menos de 18 y 60 o más) son fijas y no se configuran.
     { "tipo": "version_publicada", "id": 77, "texto": "Almuerzo v4 publicada a las 12:41 · secciones DOCE NORTE y DOCE SUR (piso 12) · 4 cambios", "en": "2026-11-08T17:41:00Z" },
     { "tipo": "peticion_registrada", "id": 431, "texto": "Gelatina sin azúcar ×1 · cama 122701 · entre almuerzo y onces (14:30)", "en": "2026-11-08T17:22:00Z" },
     { "tipo": "novedad", "id": 88, "texto": "Cambio de dieta ya enviada · cama 412 · almuerzo", "en": "2026-11-08T17:25:00Z" }
-  ]
+  ],
+  "siguiente": null,
+  "incompleto": false
 }
 ```
 
@@ -571,7 +575,7 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
 | PATCH | `/peticiones-extra/{id}` | `enfermeria`, `nutricion` | Modifica la cantidad o la hora de entrega, hasta `editable_hasta` | Editar petición |
 | POST | `/peticiones-extra/{id}/cancelar` | `enfermeria`, `nutricion` | Cancela la petición; queda en el historial con quién y cuándo | Diálogo Cancelar petición |
 | GET | `/peticiones-extra` | `enfermeria`, `nutricion`, `hoteleria`, `contratista` | Lista. Filtros: `desde`, `hasta`, `franja_id`, `servicio_id`, `seccion_id`, `estado`, `es_dieta`, `entrega_tipo`, `q` (cama, paciente, historia clínica o producto), `pagina`, `tamano` | Peticiones extra, Historial de peticiones, Datos del periodo · Peticiones |
-| GET | `/peticiones-extra/{id}` | `enfermeria`, `nutricion`, `contratista`, `hoteleria` | Detalle con su seguimiento (registrada, modificada, vista por la cocina, enviada, cancelada o marcada) | Detalle de la petición |
+| GET | `/peticiones-extra/{id}` | `enfermeria`, `nutricion`, `contratista`, `hoteleria` | Detalle con su seguimiento (registrada, modificada, vista por la cocina, enviada, cancelada o marcada) y las banderas `puede_editar` / `puede_cancelar` que el servidor calcula | Detalle de la petición |
 | POST | `/peticiones-extra/{id}/vista` | `contratista` | Marca que la cocina vio la petición (`vista_por_cocina_en`) | Avisos, Por despachar |
 
 ### Reglas
@@ -594,6 +598,8 @@ La programación va por **fecha y franja normal**. Las cargas de Dinámica en `l
   - Un solo cambio de dieta por paciente y franja (409 `cambio_dieta_repetido`).
   - Si la dieta de la lista ya se envió, `justificacion` es obligatoria (400) y se crea la novedad `cambio_dieta_enviada`.
 - **Modificar y cancelar:** hasta `editable_hasta` (hora de entrega menos la antelación general, que configura el líder de Nutrición). Una petición "Ahora" no se modifica, y ninguna se modifica ni cancela después de su `editable_hasta` o si ya se envió (409 `edicion_vencida` o `ya_enviado`). Cancelar la última petición de una novedad `muchas_peticiones` la cierra sola.
+- **Banderas del detalle (el servidor decide, M-4/F-4):** el detalle devuelve `puede_editar` y `puede_cancelar` (booleanos), que resumen las reglas anteriores calculadas en el servidor (estado, "Ahora", `editable_hasta` y, para cancelar, `es_dieta`). La UI se guía por ellas en vez del reloj del navegador; el `PATCH`/`cancelar` igual revalida y puede responder 409 si el estado cambió entre la carga y la acción. Una **petición de dieta** sale con `puede_cancelar: false` (S-44: la dieta se cambia en la lista o pidiendo otra, no se cancela suelta), aunque `puede_editar` puede ser `true`. El detalle incluye además `ahora_servidor` (instante ISO UTC del servidor, M-8): el formulario de edición lo usa para ofrecer franjas (un adicional solo puede redirigirse a una franja que aún no empezó) sin leer el reloj del navegador.
+- **Identidad del paciente (LT 11.5):** `paciente.nombre`, `paciente.historia_clinica` y `cama.codigo` solo se devuelven a quien tiene permiso de datos de salud (Nutrición, Enfermería y Contratista —este para la entrega—). Hotelería consulta la lista y el detalle, pero recibe esos tres campos en `null` (el `id` del paciente y de la cama siempre viajan). Los avisos del contratista en Inicio nunca traen identidad.
 - **Periodo:** ver 1.10.
 - **Estados:** `registrada` → `enviada` → (`no_entregada`); `registrada` → `no_elaborada`; `registrada` → `cancelada`. `motivo_cancelacion`: `usuario`, `cambio_de_dieta` o `novedad`.
 - Eventos `peticion_registrada`, `peticion_modificada`, `peticion_cancelada`.
@@ -638,16 +644,24 @@ Respuesta 201:
 {
   "error": {
     "codigo": "requiere_confirmacion",
-    "mensaje": "Pedir Líquida para el almuerzo reemplaza la dieta Diabética y cancela lo siguiente.",
+    "mensaje": "Pedir Líquida clara para almuerzo reemplaza la dieta de la lista y cancela lo siguiente.",
     "campos": {},
     "efectos": {
-      "dieta_reemplazada": { "id": 5821, "dieta": "Diabética" },
+      "dietas_reemplazadas": [
+        { "id": 5821, "dieta": "Diabética II o hipocalórica", "registro": 1 },
+        { "id": 5822, "dieta": "Hiposódica", "registro": 2 }
+      ],
       "observaciones_canceladas": [{ "id": 3310, "producto": "Caldo de verduras" }],
-      "peticiones_canceladas": [{ "id": 430, "producto": "Jugo de mora" }]
+      "peticiones_canceladas": [{ "id": 430, "producto": "Jugo de mora" }],
+      "dieta_ya_enviada": false
     }
   }
 }
 ```
+
+- `dietas_reemplazadas` es una lista: un paciente puede tener varios registros en la lista de la franja (S-30) y se reemplazan todos. **Implementado** (P4, guía §7.6).
+- `dieta_ya_enviada` es `true` si alguna dieta de la lista está `enviada` o `no_entregada` (`no_elaborada` no cuenta). Entonces, al confirmar, `justificacion` es obligatoria (400 si falta) y el evento lleva `cambio_dieta_enviada: true`.
+- Con `confirmar: true` el servidor vuelve a bloquear y validar todo: si la dieta se envió entre el 409 y la confirmación, responde 400 por la justificación; si otra persona registró antes el cambio de dieta, 409 `cambio_dieta_repetido`.
 
 ---
 
@@ -671,6 +685,7 @@ Respuesta 201:
   - **Tardío:** si se confirma después del **fin de la franja** de sus elementos, el envío queda `tardio`. Se acepta hasta el **inicio de la siguiente franja normal** (para la última del día, la primera del día siguiente; para peticiones de una franja intermedia, la franja normal que la sigue). Después, 409 `envio_vencido` ("Los envíos del almuerzo se recibían hasta el inicio de las onces, 15:00; la novedad ya quedó para hotelería").
   - Periodo: ver 1.10. Evento `envio_confirmado`.
 - **Marcar:** cuerpo `{"marca": "no_elaborada" | "no_entregada", "clase": "dieta" | "observacion" | "peticion", "id", "justificacion"}`.
+  - Responde **200** con `{clase, id, estado, marcada_por, marcada_en}`: cambia el estado de un elemento y no crea un recurso nuevo, por eso no es 201.
   - `no_elaborada`: solo elementos sin enviar. No se liquida nunca.
   - `no_entregada`: solo elementos enviados. Se liquida o no según cómo se resuelva su novedad.
   - Cualquier usuario del contratista. `justificacion` obligatoria.
@@ -825,7 +840,7 @@ Lo que no se subió a tiempo entra por las mismas cargas, mientras el periodo es
 | Paso | Endpoint | Quién | Regla |
 |---|---|---|---|
 | 1. Ver qué falta | `GET /periodos/{id}`, `GET /novedades?periodo_id=` | `hoteleria`; Nutrición y Docencia ven las novedades que les llegan | El detalle muestra las fuentes y las novedades abiertas; cada novedad dice qué dato la cerraría |
-| 2. Subir | `POST /cargas` con fechas del periodo | Cualquier usuario del rol de la fuente: Nutrición (listas y censo), Docencia (Excel de convenios), contratista (contingencia de envíos PC-02), hotelería (biométrico y contingencias PC-01 y PC-03). Enfermería no sube archivos: sus peticiones que faltaron se corrigen con un ajuste | El servidor busca el periodo de cada fila: si está `en_revision`, la carga queda `tardia = true` y `periodo_id` de ese periodo. En el Excel de convenios, que no tiene fecha de servicio, la carga es tardía si una vigencia que cambia toca un periodo en revisión; nunca cambia comidas de un periodo aprobado. Una carga no puede mezclar fechas de un periodo abierto y de uno en revisión (400: "Sube por separado lo del 31 oct y lo del 1 nov") |
+| 2. Subir | `POST /cargas` con fechas del periodo | Cualquier usuario del rol de la fuente: Nutrición (listas y censo), Docencia (Excel de convenios), contratista (contingencia de envíos PC-02), hotelería (biométrico y contingencias PC-01 y PC-03). Enfermería no sube archivos: sus peticiones que faltaron se corrigen con un ajuste | El servidor busca el periodo de cada fila: si está `en_revision`, la carga queda `tardia = true` y `periodo_id` de ese periodo. En el Excel de convenios, que no tiene fecha de servicio, la carga es tardía si una vigencia que cambia toca un periodo en revisión; nunca cambia comidas de un periodo aprobado. Una carga no puede mezclar fechas de un periodo abierto y de uno en revisión (400: "Sube por separado lo del 31 oct y lo del 1 nov"). En los formatos de contingencia (PC-01, PC-02, PC-03), que traen la fecha en cada fila, las filas de otro periodo no rechazan la carga: quedan con la observación `fuera_del_periodo` y ese mismo mensaje, y el resto sigue ([DT P8-D1](../decisiones-tecnicas.md)) |
 | 3. Revisar | `GET /cargas/{id}/observaciones` | El rol de la fuente | Observaciones propias de los datos tardíos: `fuera_del_periodo` (fecha de un periodo aprobado o de otro), `seccion_ya_enviada` (lista o PC-01 sobre una sección con envíos de esa fecha y franja), `ya_registrado` (envío, comida o marcación que ya existe). Esas filas no se pueden corregir para que entren: se aceptan con nota (quedan fuera) y, si hace falta, el líder hace un ajuste |
 | 4. Incluir | Listas y censo: `POST /versiones-programacion/{id}/publicar`. Demás: `POST /cargas/{id}/aplicar` | El rol de la fuente | La versión tardía nace `definitiva`, sin corte (no aplica `corte_pasado`) y solo con las secciones permitidas. Las contingencias crean registros con `origen = contingencia`; los envíos quedan `tardio` |
 | 5. Revisar el periodo | Automático: evento `datos_tardios_incluidos` → trabajo `revisar_periodo` | Sistema | Sobre las fechas de la carga: crea las novedades que aparezcan, cierra solas las abiertas que ya no aplican (estado `cerrada`, `cerrada_por_carga_id`, observación "Resuelta por la carga tardía …") y no toca las ya resueltas; si la carga las contradice, crea una novedad nueva para el líder. Mientras corre, `aprobar` responde 409 `tarea_en_curso` |

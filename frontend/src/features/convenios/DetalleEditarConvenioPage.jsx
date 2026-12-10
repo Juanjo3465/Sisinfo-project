@@ -222,11 +222,7 @@ export function DetalleEditarConvenioPage({
     }
   };
 
-  const titulo = esNuevo
-    ? 'Nuevo convenio'
-    : editando
-      ? 'Editar convenio'
-      : 'Detalle del convenio';
+  const titulo = esNuevo ? 'Nuevo convenio' : editando ? 'Editar convenio' : 'Detalle del convenio';
 
   const columnasCambios = [
     {
@@ -355,7 +351,9 @@ export function DetalleEditarConvenioPage({
             </div>
 
             <div>
-              <h3 className="texto-etiqueta">Fechas especiales (almuerzo en fin de semana/festivo)</h3>
+              <h3 className="texto-etiqueta">
+                Fechas especiales (almuerzo en fin de semana/festivo)
+              </h3>
               <div className={estilos.filaAgregarFecha}>
                 <CampoTexto
                   etiqueta="Agregar fecha especial"
@@ -365,11 +363,7 @@ export function DetalleEditarConvenioPage({
                   opcional
                   nombre="nueva_fecha_especial"
                 />
-                <Boton
-                  tipo="Secundario"
-                  texto="Agregar fecha"
-                  alHacerClic={agregarFechaEspecial}
-                />
+                <Boton tipo="Secundario" texto="Agregar fecha" alHacerClic={agregarFechaEspecial} />
               </div>
               {form.fechas_especiales.length > 0 ? (
                 <div className={estilos.listaFechas}>

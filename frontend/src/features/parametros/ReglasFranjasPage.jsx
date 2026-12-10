@@ -17,12 +17,7 @@ import {
   useNotificaciones,
 } from '../../components/ui/index.js';
 import { formatearFechaLarga } from '../../formato.js';
-import {
-  generarClaveIdempotencia,
-  useFranjas,
-  useRegistrarRegla,
-  useReglasFranja,
-} from './api.js';
+import { generarClaveIdempotencia, useFranjas, useRegistrarRegla, useReglasFranja } from './api.js';
 import estilos from './Parametros.module.css';
 
 function hoyBogota() {

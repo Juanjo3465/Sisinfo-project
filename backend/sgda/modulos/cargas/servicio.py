@@ -751,8 +751,49 @@ def filas_de_carga_por_medico_fecha(
     ]
 
 
+def cargas_de_origen(
+    db: Session, carga_ids: Iterable[int] = (), fila_carga_id: int | None = None
+) -> list[dict[str, Any]]:
+    """Cargas de origen de un registro (Trazabilidad, P8): las de su versión y la de su
+    fila, con el número de fila. Solo lectura."""
+    fila = repositorio.fila_por_id(db, fila_carga_id) if fila_carga_id is not None else None
+    ids = list(dict.fromkeys([*carga_ids, *([fila.carga_id] if fila is not None else [])]))
+    cargas = [c for c in (repositorio.obtener(db, i) for i in ids) if c is not None]
+    if not cargas:
+        return []
+    numero = {fila.carga_id: fila.numero_fila} if fila is not None else {}
+    return [
+        {**item.model_dump(mode="json"), "numero_fila": numero.get(item.id)}
+        for item in _items(db, cargas)
+    ]
+
+
+def cargas_del_periodo(db: Session, periodo_id: int) -> list[dict[str, Any]]:
+    """Cargas de un periodo, lo más reciente primero (P9: «Detalle del periodo», fuentes
+    con su última carga y cargas tardías). Solo lectura; usa el índice de `periodo_id`."""
+    consulta = repositorio.consulta_cargas(
+        alcance=None,
+        tipo=None,
+        estado=None,
+        periodo_id=periodo_id,
+        fecha_servicio=None,
+        franja_id=None,
+        tardia=None,
+        desde_utc=None,
+        hasta_utc=None,
+        carga_ids_por_q=None,
+        cargada_por_ids=None,
+    )
+    cargas = list(db.scalars(consulta))
+    if not cargas:
+        return []
+    return [item.model_dump(mode="json") for item in _items(db, cargas)]
+
+
 __all__ = [
     "TRABAJO_APLICAR",
+    "cargas_del_periodo",
+    "cargas_de_origen",
     "filas_de_carga_por_medico_fecha",
     "hay_cargas_aplicando",
     "listar_filas_validas",

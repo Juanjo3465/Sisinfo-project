@@ -314,7 +314,11 @@ export function DetalleEditarUsuarioPage({
             </Aviso>
           ) : null}
 
-          <Seccion titulo={esNuevo ? 'Creación de usuario' : esAdmin ? 'Editar usuario' : 'Datos del usuario'}>
+          <Seccion
+            titulo={
+              esNuevo ? 'Creación de usuario' : esAdmin ? 'Editar usuario' : 'Datos del usuario'
+            }
+          >
             <form onSubmit={manejarGuardar} className={estilos.formulario} noValidate>
               <div className={estilos.rejillaFormulario}>
                 <CampoTexto
@@ -508,7 +512,9 @@ export function DetalleEditarUsuarioPage({
             </Seccion>
           ) : null}
 
-          {!esNuevo && Array.isArray(detalle?.ultimos_cambios) && detalle.ultimos_cambios.length > 0 ? (
+          {!esNuevo &&
+          Array.isArray(detalle?.ultimos_cambios) &&
+          detalle.ultimos_cambios.length > 0 ? (
             <Seccion titulo="Últimos cambios">
               <ParesClaveValor
                 pares={detalle.ultimos_cambios.map((c) => ({

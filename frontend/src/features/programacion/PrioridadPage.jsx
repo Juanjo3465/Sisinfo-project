@@ -76,11 +76,7 @@ function Criterios({ criterios, motivo, ocupado, alMover, alAlternar, alEditar }
                       if (ok) setEditando(null);
                     }}
                   />
-                  <Boton
-                    tipo="Secundario"
-                    texto="Cancelar"
-                    alHacerClic={() => setEditando(null)}
-                  />
+                  <Boton tipo="Secundario" texto="Cancelar" alHacerClic={() => setEditando(null)} />
                 </div>
               </div>
             ) : null}

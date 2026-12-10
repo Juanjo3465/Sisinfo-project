@@ -57,6 +57,9 @@ class PeticionExtra(Base):
     registrada_por: Mapped[int] = fk("usuario.id")
     registrada_en: Mapped[datetime] = mapped_column(InstanteUTC)
     vista_por_cocina_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
+    # D7: último cambio por PATCH (hito «modificada» del seguimiento y avisos).
+    modificada_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
+    modificada_por: Mapped[int | None] = fk("usuario.id")
     cancelada_por: Mapped[int | None] = fk("usuario.id")
     cancelada_en: Mapped[datetime | None] = mapped_column(InstanteUTC)
     motivo_cancelacion: Mapped[str | None] = mapped_column(String(30))

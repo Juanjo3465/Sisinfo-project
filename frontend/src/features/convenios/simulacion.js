@@ -176,9 +176,7 @@ export function crearManejadoresConvenios() {
           documento: cuerpo.documento,
           nombre_completo: String(cuerpo.nombre_completo ?? '').toUpperCase(),
         },
-        servicio_medico: cuerpo.servicio_medico
-          ? { id: 99, nombre: cuerpo.servicio_medico }
-          : null,
+        servicio_medico: cuerpo.servicio_medico ? { id: 99, nombre: cuerpo.servicio_medico } : null,
         cupos: (cuerpo.cupos ?? []).map((cp) => ({
           franja_id: cp.franja_id,
           franja_nombre:
@@ -265,9 +263,7 @@ export function crearManejadoresConvenios() {
       const url = new URL(request.url);
       const anio = Number(url.searchParams.get('anio') ?? 2026);
       const incluir = url.searchParams.get('incluir_inactivos') === 'true';
-      const lista = festivos.filter(
-        (f) => f.fecha.startsWith(`${anio}-`) && (incluir || f.activo)
-      );
+      const lista = festivos.filter((f) => f.fecha.startsWith(`${anio}-`) && (incluir || f.activo));
       return HttpResponse.json({ anio, elementos: lista });
     }),
     http.post('/api/v1/festivos', async ({ request }) => {

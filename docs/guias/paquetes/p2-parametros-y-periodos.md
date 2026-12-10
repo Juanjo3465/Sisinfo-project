@@ -275,7 +275,8 @@ Por eso **T1 a T6** (backend y semillas del contrato) se entregan primero para d
 | `parametros.servicio` | `periodo_de_fecha`, `validar_fecha_no_en_periodo_aprobado`, `exigir_periodo_abierto` | Validación síncrona en toda escritura de P3–P9 (con `FOR SHARE` donde exige periodo `abierto`) y gancho de B2 |
 | `parametros.servicio` | `cambiar_estado_periodo` | Transiciones de estado desde `cierre` (P9) |
 | `parametros.servicio` | `obtener_franjas_del_dia`, `obtener_corte_franja`, `obtener_franjas_por_ids`, `obtener_franjas_activas_en_rango` | Programación (P3), peticiones (P4), envíos (P5), convenios mensuales/históricos (P6) y cabecera de F1 |
-| `parametros.servicio` | `obtener_item`, `obtener_costo_vigente`, `obtener_impuesto_vigente` | Consulta de ítem vigente (`categoria`, `cantidad_maxima`, `sin_servicio`, `franjas_normales`) en P4, selección de dieta de mayor costo (P3, S-31) y liquidación (P10) |
+| `parametros.servicio` | `obtener_item`, `obtener_costo_vigente`, `obtener_impuesto_vigente` | Consulta de ítem vigente (`categoria`, `cantidad_maxima`, `sin_servicio`; **sin** las franjas del ítem) en P4, selección de dieta de mayor costo (P3, S-31) y liquidación (P10) |
+| `parametros.servicio` | `franjas_de_item`, `obtener_items_por_ids`, `obtener_menu_dieta` | Franjas normales (`menu_franja`) de un ítem —vacío para adicionales y «Nada vía oral»—, nombres de ítems en lote y detalle del catálogo, en P4 (registro y respuestas de peticiones) |
 | `frontend/src/features/parametros/` | `api.js` (hooks de franjas/catálogo/periodos) y `NuevoPeriodoDialogo` | Selectores de dietas/franjas en P3–P7 y gestión de periodos en P9/P10 |
 
 ---

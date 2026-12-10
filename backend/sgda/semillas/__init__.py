@@ -117,6 +117,8 @@ _TODOS = (
     "programacion",
     "convenios",
     "consumos_medicos",
+    "peticiones",
+    "cierre",
     "reportes",
 )
 
@@ -165,12 +167,15 @@ def _registrar_en_bitacora(ctx: Contexto, grupos: list[str]) -> None:
 
 # Registro de los grupos de B1 (al importarse el paquete).
 from sgda.semillas import acceso as _acceso  # noqa: E402,F401
+from sgda.semillas import cierre as _cierre  # noqa: E402,F401
 
 # Grupos de contrato (P2), convenios/festivos (P6) y consumos médicos (P7).
 from sgda.semillas import consumos_medicos as _consumos_medicos  # noqa: E402,F401
 from sgda.semillas import convenios as _convenios  # noqa: E402,F401
 from sgda.semillas import core as _core  # noqa: E402,F401
+from sgda.semillas import envios as _envios  # noqa: E402,F401
 from sgda.semillas import parametros as _parametros  # noqa: E402,F401
+from sgda.semillas import peticiones as _peticiones  # noqa: E402,F401
 from sgda.semillas import programacion as _programacion  # noqa: E402,F401
 
 # Fotos de reportes (P11).

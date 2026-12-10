@@ -1,7 +1,7 @@
 export { ArchivosCargadosPage } from './ArchivosCargadosPage.jsx';
 export { CargarArchivosPage } from './CargarArchivosPage.jsx';
 export { CargarBiometricoPage } from './CargarBiometricoPage.jsx';
-export { CargarContingenciaPage } from './CargarContingenciaPage.jsx';
+export { CargaConResultado } from './CargaConResultado.jsx';
 export { FormularioCarga } from './FormularioCarga.jsx';
 export { HistorialCargasPage } from './HistorialCargasPage.jsx';
 export { PanelRevisarCarga } from './PanelRevisarCarga.jsx';
@@ -19,4 +19,10 @@ export {
   useObservacionesCarga,
   useSubirCarga,
 } from './api.js';
-export { ESTADOS_CARGA, TIPOS_CARGA, TIPOS_OBSERVACION } from './tipos.js';
+export {
+  ESTADOS_CARGA,
+  SUBTIPOS_CONTINGENCIA,
+  TIPOS_CARGA,
+  TIPOS_OBSERVACION,
+  etiquetaTipoCarga,
+} from './tipos.js';

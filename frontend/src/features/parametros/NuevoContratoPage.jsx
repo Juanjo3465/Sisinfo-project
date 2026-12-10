@@ -196,9 +196,7 @@ export function NuevoContratoPage({ sesion, rolBase, menu, alSalir, tema, alCamb
                     <Boton
                       tipo="Secundario"
                       texto="Quitar"
-                      alHacerClic={() =>
-                        setVigencias((prev) => prev.filter((_, idx) => idx !== i))
-                      }
+                      alHacerClic={() => setVigencias((prev) => prev.filter((_, idx) => idx !== i))}
                     />
                   ) : null}
                 </div>

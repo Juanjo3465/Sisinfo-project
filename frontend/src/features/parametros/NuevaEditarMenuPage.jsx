@@ -43,7 +43,7 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
   const menuConsulta = useMenuDieta(id, !esNuevo);
   const franjasConsulta = useFranjas();
   const mutCrear = useCrearMenuDieta();
-  const itemActual = esNuevo ? null : menuConsulta.data ?? null;
+  const itemActual = esNuevo ? null : (menuConsulta.data ?? null);
   const mutEditar = useEditarMenuDieta(id);
 
   const claveRef = useRef(generarClaveIdempotencia());
@@ -289,9 +289,7 @@ export function NuevaEditarMenuPage({ sesion, rolBase, menu, alSalir, tema, alCa
 
             {!f.sin_servicio && !esAdicional ? (
               <Seccion
-                titulo={
-                  esNuevo ? 'Franjas en que se sirve y su costo' : 'Franjas en que se sirve'
-                }
+                titulo={esNuevo ? 'Franjas en que se sirve y su costo' : 'Franjas en que se sirve'}
               >
                 {esNuevo
                   ? franjasCompatibles.map((fr) => (

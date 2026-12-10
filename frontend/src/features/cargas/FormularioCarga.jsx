@@ -49,6 +49,7 @@ function FormularioCargaInterno({
   franjas = [],
   subtipos = SUBTIPOS_CONTINGENCIA,
   deducirMes = null,
+  alCambiarCampo,
   alTerminar,
   alCancelar,
 }) {
@@ -95,6 +96,7 @@ function FormularioCargaInterno({
   const cambiar = (campo) => (valor) => {
     setValores((previo) => ({ ...previo, [campo]: valor }));
     setErroresCampos((previo) => ({ ...previo, [campo]: undefined }));
+    alCambiarCampo?.(campo, valor);
   };
 
   const reiniciar = () => {

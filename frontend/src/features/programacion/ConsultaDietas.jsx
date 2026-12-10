@@ -10,10 +10,11 @@ import { useDietas, useFranjasPacientes, useServicios } from './api.js';
 import { TablaDietas } from './TablaDietas.jsx';
 import { ESTADOS_DIETA, opcionesPisos, opcionesSecciones, rutaDetalleDe } from './textos.js';
 import estilos from './Programacion.module.css';
+import { fechaEnRango } from '../../fechas.js';
 
 const TAMANO = 25;
 
-function Resultados({ consulta, pagina, alCambiarPagina, rolBase }) {
+function Resultados({ consulta, pagina, alCambiarPagina, rolBase, rutaDetalle }) {
   const estado = useEstadoDeConsulta(consulta, {
     tituloVacio: 'Sin dietas',
     detalleVacio: 'No hay dietas con estos filtros.',
@@ -32,15 +33,19 @@ function Resultados({ consulta, pagina, alCambiarPagina, rolBase }) {
         tamano: TAMANO,
       }}
       alCambiarPagina={alCambiarPagina}
-      rutaDetalle={rutaDetalleDe(rolBase)}
+      rutaDetalle={rutaDetalle ?? rutaDetalleDe(rolBase)}
     />
   );
 }
 
-export function ConsultaDietas({ rolBase, filtrosFijos = {} }) {
+function fueraDelRango(fecha, rango) {
+  return Boolean(rango && fecha && (fecha < rango.desde || fecha > rango.hasta));
+}
+
+export function ConsultaDietas({ rolBase, filtrosFijos = {}, rango, rutaDetalle }) {
   const [filtros, setFiltros] = useState({
-    desde: '',
-    hasta: '',
+    desde: rango?.desde ?? '',
+    hasta: rango?.hasta ?? '',
     franja_id: '',
     servicio_id: '',
     seccion_id: '',
@@ -52,7 +57,10 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {} }) {
   const franjas = useFranjasPacientes();
   const servicios = useServicios();
   const cambiar = (cambios) => setFiltros({ ...filtros, ...cambios, pagina: 1 });
-  const rangoInvalido = Boolean(filtros.desde && filtros.hasta && filtros.desde > filtros.hasta);
+  const rangoInvertido = Boolean(filtros.desde && filtros.hasta && filtros.desde > filtros.hasta);
+  const fueraDelPeriodo =
+    fueraDelRango(filtros.desde, rango) || fueraDelRango(filtros.hasta, rango);
+  const rangoInvalido = rangoInvertido || fueraDelPeriodo;
   const consulta = useDietas(
     {
       desde: filtros.desde,
@@ -83,22 +91,35 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {} }) {
           etiqueta="Desde"
           tipo="date"
           valor={filtros.desde}
-          alCambiar={(desde) => cambiar({ desde })}
+          min={rango?.desde}
+          max={rango?.hasta}
+          alCambiar={(desde) => cambiar({ desde: fechaEnRango(desde, rango, 'desde') })}
           mostrarAyuda={false}
         />
         <CampoTexto
           etiqueta="Hasta"
           tipo="date"
           valor={filtros.hasta}
-          alCambiar={(hasta) => cambiar({ hasta })}
-          mensajeError={rangoInvalido ? 'La fecha final es anterior a la inicial.' : undefined}
+          min={rango?.desde}
+          max={rango?.hasta}
+          alCambiar={(hasta) => cambiar({ hasta: fechaEnRango(hasta, rango, 'hasta') })}
+          mensajeError={
+            rangoInvertido
+              ? 'La fecha final es anterior a la inicial.'
+              : fueraDelPeriodo
+                ? 'Las fechas deben estar dentro del periodo.'
+                : undefined
+          }
         />
         {'franja_id' in filtrosFijos ? null : (
           <Selector
             etiqueta="Franja"
             valor={filtros.franja_id}
             placeholder="Todas"
-            opciones={(franjas.data ?? []).map((f) => ({ valor: String(f.id), etiqueta: f.nombre }))}
+            opciones={(franjas.data ?? []).map((f) => ({
+              valor: String(f.id),
+              etiqueta: f.nombre,
+            }))}
             alCambiar={(franja_id) => cambiar({ franja_id })}
             mostrarAyuda={false}
           />
@@ -149,6 +170,7 @@ export function ConsultaDietas({ rolBase, filtrosFijos = {} }) {
         pagina={filtros.pagina}
         alCambiarPagina={(pagina) => setFiltros({ ...filtros, pagina })}
         rolBase={rolBase}
+        rutaDetalle={rutaDetalle}
       />
     </>
   );

@@ -33,9 +33,16 @@ def ejecutar_en_paralelo[T](
     def _correr(tarea: Callable[[threading.Barrier], T]) -> T:
         return tarea(barrera)
 
-    with ThreadPoolExecutor(max_workers=len(tareas)) as pool:
+    # Sin `with`: al salir, el gestor de contexto llama `shutdown(wait=True)` y, si un
+    # hilo quedó colgado (p. ej. en un bloqueo real), esperaría sin límite —anulando el
+    # `timeout_s`— hasta `innodb_lock_wait_timeout` o para siempre (M-c). Cerramos a mano
+    # con `wait=False, cancel_futures=True` para que un timeout falle a los `timeout_s`.
+    pool = ThreadPoolExecutor(max_workers=len(tareas))
+    try:
         futuros = [pool.submit(_correr, tarea) for tarea in tareas]
         return [futuro.result(timeout=timeout_s) for futuro in futuros]
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def dos_peticiones_a_la_vez[T](

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
@@ -796,6 +796,29 @@ def pacientes_que_coinciden(
     return repositorio.pacientes_en_ultimo_censo(
         db, repositorio.ultimos_censos(db), texto, servicio_id, seccion_id, limite
     )
+
+
+def resumen_pacientes(db: Session, paciente_ids: Iterable[int]) -> dict[int, dict[str, Any]]:
+    """`{paciente_id: {"nombre", "historia_clinica"}}` en una consulta (sin N+1). Para que
+    P4/P5 muestren nombre e historia en listas y detalle sin leer `paciente` fila a fila."""
+    pacientes = repositorio.por_ids(db, Paciente, {p for p in paciente_ids if p is not None})
+    return {
+        p.id: {"nombre": p.nombre, "historia_clinica": p.historia_clinica}
+        for p in pacientes.values()
+    }
+
+
+def codigos_de_camas(db: Session, cama_ids: Iterable[int]) -> dict[int, str]:
+    """`{cama_id: codigo}` en una consulta (sin N+1), para el código de cama en lote."""
+    camas = repositorio.por_ids(db, Cama, {c for c in cama_ids if c is not None})
+    return {c.id: c.codigo for c in camas.values()}
+
+
+def claves_de_dietas(db: Session, dieta_ids: Iterable[int]) -> dict[int, tuple[int, date, int]]:
+    """`{dieta_id: (paciente_id, fecha, franja_id)}` en una consulta: la clave de franja (D2)
+    que el enriquecedor de peticiones de P4 necesita a partir de los `dieta_ids`."""
+    dietas = repositorio.por_ids(db, DietaProgramada, {d for d in dieta_ids if d is not None})
+    return {d.id: (d.paciente_id, d.fecha, d.franja_id) for d in dietas.values()}
 
 
 def _registrar_gancho(nombre: str, funcion: Callable[..., Any]) -> None:
@@ -1833,6 +1856,33 @@ def obtener_dieta(db: Session, usuario: UsuarioActual, dieta_id: int) -> dict:
     return salida
 
 
+def trazabilidad_dieta(db: Session, dieta_id: int) -> dict | None:
+    dieta = db.get(DietaProgramada, dieta_id)
+    if dieta is None:
+        return None
+    version = db.get(VersionProgramacion, dieta.version_id)
+    return {
+        "fila_carga_id": dieta.fila_carga_id,
+        "carga_ids": repositorio.cargas_de_version(db, dieta.version_id),
+        "version": {
+            "id": version.id,
+            "numero": version.numero,
+            "estado": version.estado,
+            "tardia": version.tardia,
+            "publicada_por": version.publicada_por,
+            "publicada_en": _iso(version.publicada_en),
+        },
+        "marca": {
+            "estado": dieta.estado,
+            "por": dieta.marcada_por,
+            "en": _iso(dieta.marcada_en),
+            "justificacion": dieta.justificacion,
+        }
+        if dieta.marcada_en is not None
+        else None,
+    }
+
+
 def cancelar_dieta(
     db: Session,
     usuario: UsuarioActual,
@@ -2216,6 +2266,28 @@ def _ubicacion_para_contingencia(
         )
 
 
+def paciente_por_historia(db: Session, historia: str) -> int | None:
+    texto = " ".join(str(historia).split())
+    return repositorio.paciente_por_historia(db, texto) if texto else None
+
+
+def seccion_por_codigo(db: Session, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.seccion_por_codigo(db, texto) if texto else None
+
+
+def cama_de_seccion(db: Session, seccion_id: int, codigo: str) -> int | None:
+    texto = " ".join(str(codigo).split()).upper()
+    return repositorio.cama_de_seccion(db, seccion_id, texto) if texto else None
+
+
+def seccion_para_contingencia(db: Session, paciente_id: int, seccion_id: int | None) -> int | None:
+    try:
+        return _ubicacion_para_contingencia(db, paciente_id, seccion_id, None)[1]
+    except NoEncontrado:
+        return None
+
+
 def crear_dieta_contingencia(
     db: Session,
     *,
@@ -2322,3 +2394,357 @@ def resumen_nutricion(
             "tono": "neutro",
         },
     ]
+
+
+# --- Lectura para envíos (P5, T2a): sin bloquear; P5 bloquea en su orden fijo -----------
+
+
+def _dieta_para_envio(
+    dieta: DietaProgramada,
+    sin_servicio: set[int],
+    secciones: dict,
+    servicios: dict[int, str],
+) -> dict:
+    seccion = secciones.get(dieta.seccion_id)
+    return {
+        "id": dieta.id,
+        "version_id": dieta.version_id,
+        "fecha": dieta.fecha,
+        "franja_id": dieta.franja_id,
+        "paciente_id": dieta.paciente_id,
+        "registro": dieta.registro,
+        "servicio": {"id": dieta.servicio_id, "nombre": servicios.get(dieta.servicio_id)},
+        "seccion": {
+            "id": dieta.seccion_id,
+            "codigo": seccion.codigo if seccion else None,
+            "nombre": seccion.nombre if seccion else None,
+        },
+        "estado": dieta.estado,
+        "envio_id": dieta.envio_id,
+        "marcada_por": dieta.marcada_por,
+        "marcada_en": dieta.marcada_en,
+        # «Nada vía oral» (S-33): nunca entra en un envío ni se marca.
+        "sin_servicio": dieta.menu_dieta_id in sin_servicio,
+    }
+
+
+def _observacion_para_envio(observacion: ObservacionDieta) -> dict:
+    return {
+        "id": observacion.id,
+        "dieta_id": observacion.dieta_programada_id,
+        "estado": observacion.estado,
+        "envio_id": observacion.envio_id,
+        "marcada_por": observacion.marcada_por,
+        "marcada_en": observacion.marcada_en,
+    }
+
+
+def _elementos_para_envio(
+    db: Session, dietas: list[DietaProgramada], observaciones: list[ObservacionDieta]
+) -> dict:
+    menus = {d.menu_dieta_id for d in dietas if d.menu_dieta_id is not None}
+    sin_servicio = {
+        menu_id
+        for menu_id, item in parametros.obtener_items_por_ids(db, menus).items()
+        if item["sin_servicio"]
+    }
+    secciones = repositorio.secciones_por_id(db, {d.seccion_id for d in dietas})
+    servicios = {s.id: s.nombre for s in repositorio.listar_servicios(db)}
+    return {
+        "dietas": [_dieta_para_envio(d, sin_servicio, secciones, servicios) for d in dietas],
+        "observaciones": [_observacion_para_envio(o) for o in observaciones],
+    }
+
+
+def elementos_de_seccion_para_envio(
+    db: Session, fecha: date, franja_id: int, seccion_id: int
+) -> dict:
+    """Dietas de una sección en una franja y sus observaciones, sin bloquear (P5, T2a)."""
+    dietas = repositorio.dietas_de_seccion(db, fecha, franja_id, seccion_id)
+    observaciones = repositorio.observaciones_de_dietas(db, [d.id for d in dietas])
+    return _elementos_para_envio(db, dietas, observaciones)
+
+
+def elementos_por_ids_para_envio(
+    db: Session, dieta_ids: list[int], observacion_ids: list[int]
+) -> dict:
+    """Dietas y observaciones pedidas por id, sin bloquear (P5, envío individual).
+
+    Una observación trae también su dieta, para que P5 vea su fecha, franja y sección."""
+    observaciones = repositorio.observaciones_por_ids(db, observacion_ids)
+    dietas = repositorio.dietas_por_ids(db, dieta_ids)
+    faltan = {o.dieta_programada_id for o in observaciones} - {d.id for d in dietas}
+    dietas = [*dietas, *repositorio.dietas_por_ids(db, list(faltan))]
+    return _elementos_para_envio(db, dietas, observaciones)
+
+
+def bloquear_version_para_envio(db: Session, version_id: int) -> None:
+    """Bloquea la versión antes de leer sus elementos (nivel `version` de ORDEN_BLOQUEO)."""
+    repositorio.bloquear_version(db, version_id)
+
+
+def nombre_de_servicio(db: Session, servicio_id: int) -> str | None:
+    """Nombre de un servicio (piso) para respuestas de otros módulos (P5)."""
+    return next((s.nombre for s in repositorio.listar_servicios(db) if s.id == servicio_id), None)
+
+
+def resumen_de_seccion(db: Session, seccion_id: int) -> dict | None:
+    """`{id, codigo, nombre}` de una sección para respuestas de otros módulos (P5)."""
+    seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
+    if seccion is None:
+        return None
+    return {"id": seccion.id, "codigo": seccion.codigo, "nombre": seccion.nombre}
+
+
+def elementos_de_envio(db: Session, envio_id: int) -> dict:
+    """Ids de las dietas y observaciones de un envío, para su detalle (P5, T3a)."""
+    return {
+        "dietas": [d.id for d in repositorio.dietas_de_envio(db, envio_id)],
+        "observaciones": [o.id for o in repositorio.observaciones_de_envio(db, envio_id)],
+    }
+
+
+def secciones_que_coinciden(db: Session, texto: str) -> list[int]:
+    return repositorio.secciones_que_coinciden(db, texto)
+
+
+def hay_dieta_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
+    """¿Ya se envió una dieta de ese paciente en la franja? (contingencia PC-02, P5)."""
+    return repositorio.hay_dieta_enviada(db, fecha, franja_id, paciente_id)
+
+
+def servicio_de_seccion(db: Session, seccion_id: int) -> int | None:
+    seccion = repositorio.secciones_por_id(db, {seccion_id}).get(seccion_id)
+    return seccion.servicio_id if seccion else None
+
+
+def secciones_con_dietas_de_franja(db: Session, fecha: date, franja_id: int) -> list[int]:
+    """Secciones con dietas programadas en una franja (la tarea de límites de P5 las revisa)."""
+    return repositorio.secciones_con_dietas_de_franja(db, fecha, franja_id)
+
+
+def datos_para_novedad(
+    db: Session, *, dieta_ids: Iterable[int] = (), observacion_ids: Iterable[int] = ()
+) -> dict[str, dict[int, dict[str, Any]]]:
+    """Contrato con P9 (novedades `no_elaborada` y `no_entregada`, ajustes): ubicación,
+    menú y cantidad de dietas y observaciones, sin datos de salud. Una observación toma
+    paciente, fecha, franja y sección de su dieta. Solo lectura."""
+    observaciones = repositorio.por_ids(db, ObservacionDieta, set(observacion_ids))
+    ids = set(dieta_ids) | {o.dieta_programada_id for o in observaciones.values()}
+    dietas = repositorio.por_ids(db, DietaProgramada, ids)
+
+    def base(d: DietaProgramada) -> dict[str, Any]:
+        return {
+            "paciente_id": d.paciente_id,
+            "fecha": d.fecha,
+            "franja_id": d.franja_id,
+            "servicio_id": d.servicio_id,
+            "seccion_id": d.seccion_id,
+        }
+
+    return {
+        "dietas": {
+            d.id: {**base(d), "menu_dieta_id": d.menu_dieta_id, "cantidad": 1, "estado": d.estado}
+            for d in dietas.values()
+            if d.id in set(dieta_ids)
+        },
+        "observaciones": {
+            o.id: {
+                **base(dietas[o.dieta_programada_id]),
+                "menu_dieta_id": o.menu_dieta_id,
+                "cantidad": o.cantidad,
+                "estado": o.estado,
+                "dieta_id": o.dieta_programada_id,
+            }
+            for o in observaciones.values()
+            if o.dieta_programada_id in dietas
+        },
+    }
+
+
+# --- Ajustes de P9 (cierre) sobre dietas y observaciones [API 12], [MD 12] ---------------
+
+_TABLA_AJUSTE = {"dieta": "dieta_programada", "observacion": "observacion_dieta"}
+ESTADO_CANCELADA = "cancelada"
+
+
+def _cobro_dieta(d: DietaProgramada) -> dict:
+    return {
+        "menu_dieta_id": d.menu_dieta_id,
+        "franja_id": d.franja_id,
+        "fecha": d.fecha,
+        "cantidad": 1,
+    }
+
+
+def _cobro_observacion(o: ObservacionDieta, dieta: DietaProgramada) -> dict:
+    return {
+        "menu_dieta_id": o.menu_dieta_id,
+        "franja_id": None,
+        "fecha": dieta.fecha,
+        "cantidad": o.cantidad,
+    }
+
+
+def _exigir_datos(datos: dict | None, campos: tuple[str, ...]) -> dict:
+    datos = datos or {}
+    faltan = [c for c in campos if datos.get(c) is None]
+    if faltan:
+        raise DatosInvalidos({"registros": f"Faltan datos del registro: {', '.join(faltan)}."})
+    return datos
+
+
+def aplicar_ajuste_programacion(
+    db: Session,
+    *,
+    clase: str,
+    accion: str,
+    usuario_id: int,
+    registro_id: int | None = None,
+    datos: dict | None = None,
+) -> dict:
+    """Contrato con P9 (`POST /ajustes`): aplica un ajuste del líder de hotelería sobre una
+    dieta u observación en la transacción del llamador. Sin `DELETE` [LT 9.1]: «anular»
+    deja el registro `cancelada` y fuera de la liquidación. Devuelve la tabla, el id,
+    `antes`/`despues` y lo que se cobraba antes y después (para el valor del ajuste)."""
+    from sgda.core.concurrencia import bloquear
+
+    autor = SimpleNamespace(id=usuario_id)
+    if clase not in _TABLA_AJUSTE:
+        raise DatosInvalidos({"clase": "Clase de registro desconocida para programación."})
+    if accion == "anadir":
+        if clase == "dieta":
+            d = _exigir_datos(datos, ("paciente_id", "fecha", "franja_id", "menu_dieta_id"))
+            fecha = date.fromisoformat(str(d["fecha"]))
+            nuevo_id = crear_dieta_contingencia(
+                db,
+                fecha=fecha,
+                franja_id=int(d["franja_id"]),
+                paciente_id=int(d["paciente_id"]),
+                menu_dieta_id=int(d["menu_dieta_id"]),
+                usuario_id=usuario_id,
+                seccion_id=d.get("seccion_id"),
+                cama_id=d.get("cama_id"),
+            )
+            dieta = db.get(DietaProgramada, nuevo_id)
+            return {
+                "tabla": "dieta_programada",
+                "registro_id": nuevo_id,
+                "antes": None,
+                "despues": {"menu_dieta_id": dieta.menu_dieta_id, "estado": dieta.estado},
+                "cobro_antes": None,
+                "cobro_despues": _cobro_dieta(dieta),
+            }
+        d = _exigir_datos(datos, ("dieta_id", "menu_dieta_id", "cantidad"))
+        dieta = bloquear(db, DietaProgramada, int(d["dieta_id"]))
+        parametros.validar_fecha_no_en_periodo_aprobado(db, dieta.fecha)
+        observacion = ObservacionDieta(
+            dieta_programada_id=dieta.id,
+            menu_dieta_id=int(d["menu_dieta_id"]),
+            cantidad=int(d["cantidad"]),
+            texto_origen="Añadida por ajuste",
+            estado="programada",
+        )
+        db.add(observacion)
+        db.flush()
+        auditoria.registrar(
+            db,
+            autor,
+            "ajustar",
+            tabla="observacion_dieta",
+            registro_id=observacion.id,
+            despues={"accion": "anadir"},
+        )
+        return {
+            "tabla": "observacion_dieta",
+            "registro_id": observacion.id,
+            "antes": None,
+            "despues": {
+                "menu_dieta_id": observacion.menu_dieta_id,
+                "cantidad": observacion.cantidad,
+            },
+            "cobro_antes": None,
+            "cobro_despues": _cobro_observacion(observacion, dieta),
+        }
+    if registro_id is None:
+        raise DatosInvalidos({"registros": "Indica el id del registro."})
+    if accion not in ("anular", "modificar"):
+        raise DatosInvalidos({"accion": "La acción debe ser anadir, anular o modificar."})
+    if clase == "dieta":
+        registro = bloquear(db, DietaProgramada, registro_id)
+        fecha = registro.fecha
+        cobro = _cobro_dieta
+        antes = {"menu_dieta_id": registro.menu_dieta_id, "estado": registro.estado}
+    else:
+        registro = bloquear(db, ObservacionDieta, registro_id)
+        dieta = db.get(DietaProgramada, registro.dieta_programada_id)
+        fecha = dieta.fecha
+        cobro = lambda o: _cobro_observacion(o, dieta)  # noqa: E731
+        antes = {
+            "menu_dieta_id": registro.menu_dieta_id,
+            "cantidad": registro.cantidad,
+            "estado": registro.estado,
+        }
+    parametros.validar_fecha_no_en_periodo_aprobado(db, fecha)
+    cobro_antes = None if registro.estado == ESTADO_CANCELADA else cobro(registro)
+    if accion == "anular":
+        if registro.estado == ESTADO_CANCELADA:
+            raise Conflicto("El registro ya está anulado.", Codigos.YA_EXISTE)
+        registro.estado = ESTADO_CANCELADA
+        despues = {"estado": ESTADO_CANCELADA}
+        cobro_despues = None
+    else:
+        d = datos or {}
+        if d.get("menu_dieta_id") is not None:
+            registro.menu_dieta_id = int(d["menu_dieta_id"])
+        if clase == "observacion" and d.get("cantidad") is not None:
+            registro.cantidad = int(d["cantidad"])
+        despues = {"menu_dieta_id": registro.menu_dieta_id}
+        if clase == "observacion":
+            despues["cantidad"] = registro.cantidad
+        cobro_despues = None if registro.estado == ESTADO_CANCELADA else cobro(registro)
+    db.flush()
+    auditoria.registrar(
+        db,
+        autor,
+        "ajustar",
+        tabla=_TABLA_AJUSTE[clase],
+        registro_id=registro.id,
+        antes=antes,
+        despues=despues,
+    )
+    return {
+        "tabla": _TABLA_AJUSTE[clase],
+        "registro_id": registro.id,
+        "antes": antes,
+        "despues": despues,
+        "cobro_antes": cobro_antes,
+        "cobro_despues": cobro_despues,
+    }
+
+
+def cobro_de_programacion(db: Session, clase: str, registro_id: int) -> dict | None:
+    """Lo que se cobra hoy de una dieta u observación (previsualizar un ajuste, P9)."""
+    if clase == "dieta":
+        d = db.get(DietaProgramada, registro_id)
+        if d is None:
+            raise NoEncontrado("La dieta no existe.")
+        return None if d.estado == ESTADO_CANCELADA else _cobro_dieta(d)
+    o = db.get(ObservacionDieta, registro_id)
+    if o is None:
+        raise NoEncontrado("La observación no existe.")
+    dieta = db.get(DietaProgramada, o.dieta_programada_id)
+    return None if o.estado == ESTADO_CANCELADA else _cobro_observacion(o, dieta)
+
+
+def liberar_envio(db: Session, envio_id: int) -> dict:
+    """P5 anula un envío por ajuste (P9): sus dietas y observaciones vuelven a pendientes
+    (`programada`, sin envío). No toca las marcadas ni las canceladas."""
+    dietas = repositorio.dietas_de_envio(db, envio_id)
+    observaciones = repositorio.observaciones_de_envio(db, envio_id)
+    for elemento in (*dietas, *observaciones):
+        if elemento.estado == "enviada":
+            elemento.estado = "programada"
+        elemento.envio_id = None
+    db.flush()
+    return {"dietas": [d.id for d in dietas], "observaciones": [o.id for o in observaciones]}
