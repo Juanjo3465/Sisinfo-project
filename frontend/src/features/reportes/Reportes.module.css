@@ -1,0 +1,135 @@
+/* Estilos del módulo Reportes (P11). Exclusivamente tokens del sistema de diseño. */
+
+.filtros {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--espacio-12);
+  align-items: end;
+  margin-bottom: var(--espacio-16);
+}
+
+@media (max-width: 1024px) {
+  .filtros {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .filtros {
+    grid-template-columns: 1fr;
+  }
+}
+
+.barraAcciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-12);
+  justify-content: flex-end;
+  margin-bottom: var(--espacio-16);
+}
+
+.exportar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--espacio-8);
+  align-items: flex-end;
+}
+
+.formato {
+  min-width: 10rem;
+}
+
+.estadoExportar {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--texto-tinta-2);
+  min-height: 1lh;
+}
+
+.pestanas {
+  display: flex;
+  gap: var(--espacio-4);
+  border-bottom: var(--borde-1) solid var(--borde-linea);
+  margin-bottom: var(--espacio-16);
+  overflow-x: auto;
+}
+
+.pestana {
+  background: none;
+  border: none;
+  border-bottom: var(--borde-2) solid transparent;
+  padding: var(--espacio-8) var(--espacio-16);
+  color: inherit;
+  cursor: pointer;
+  min-height: 2.75rem;
+}
+
+.pestanaActiva {
+  border-bottom-color: currentColor;
+}
+
+.pestana:focus-visible {
+  outline: var(--borde-2) solid var(--borde-foco);
+  outline-offset: var(--borde-2);
+}
+
+.contenidoPestana {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.cabeceraReporte {
+  margin: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--espacio-16);
+}
+
+.indicadores {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--espacio-12);
+}
+
+.dosColumnas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--espacio-16);
+}
+
+@media (max-width: 767px) {
+  .indicadores,
+  .dosColumnas {
+    grid-template-columns: 1fr;
+  }
+}
+
+.bloque {
+  margin: 0;
+}
+
+.listaErrores {
+  margin: var(--espacio-8) 0 0;
+  padding-left: var(--espacio-16);
+}
+
+.enlace {
+  color: inherit;
+  text-decoration: underline;
+  min-height: 2.75rem;
+  display: inline-flex;
+  align-items: center;
+}
+
+.oculto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}

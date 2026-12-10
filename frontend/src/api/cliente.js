@@ -144,3 +144,45 @@ export async function apiDescargar(ruta, nombrePorDefecto = 'archivo') {
   URL.revokeObjectURL(url);
   return nombre;
 }
+
+/**
+ * `GET …/exportar` [API 1.8]: maneja 200 (descarga directa) y 202 (trabajo asíncrono).
+ */
+export async function apiExportar(ruta, nombrePorDefecto = 'exportacion') {
+  const respuesta = await ejecutarFetch(`${BASE}${ruta}`, {
+    method: 'GET',
+    credentials: 'same-origin',
+  });
+
+  if (respuesta.status === 401) {
+    const datos401 = await respuesta.json().catch(() => null);
+    if (ruta !== '/auth/login') {
+      emitirNoAutorizado();
+    }
+    throw new ErrorApi(
+      401,
+      datos401 ?? { error: { codigo: 'no_autenticado', mensaje: 'Sesión expirada' } }
+    );
+  }
+  if (!respuesta.ok) {
+    const datos = await respuesta.json().catch(() => null);
+    throw new ErrorApi(respuesta.status, datos);
+  }
+  if (respuesta.status === 202) {
+    const cuerpo = await respuesta.json();
+    return { tipo: 'trabajo', trabajoId: cuerpo?.trabajo?.id };
+  }
+
+  const disposicion = respuesta.headers.get('Content-Disposition') ?? '';
+  const nombre = extraerNombreDescarga(disposicion, nombrePorDefecto);
+  const blob = await respuesta.blob();
+  const url = URL.createObjectURL(blob);
+  const enlace = document.createElement('a');
+  enlace.href = url;
+  enlace.download = nombre;
+  document.body.appendChild(enlace);
+  enlace.click();
+  enlace.remove();
+  URL.revokeObjectURL(url);
+  return { tipo: 'descargado', nombre };
+}

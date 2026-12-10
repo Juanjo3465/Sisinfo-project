@@ -119,6 +119,7 @@ _TODOS = (
     "consumos_medicos",
     "peticiones",
     "cierre",
+    "reportes",
 )
 
 
@@ -176,3 +177,6 @@ from sgda.semillas import envios as _envios  # noqa: E402,F401
 from sgda.semillas import parametros as _parametros  # noqa: E402,F401
 from sgda.semillas import peticiones as _peticiones  # noqa: E402,F401
 from sgda.semillas import programacion as _programacion  # noqa: E402,F401
+
+# Fotos de reportes (P11).
+from sgda.semillas import reportes as _reportes  # noqa: E402,F401

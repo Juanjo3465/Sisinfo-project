@@ -50,6 +50,11 @@ import {
   ContingenciaEnviosPage,
   PorDespacharPage,
 } from '../features/envios/index.js';
+import {
+  DetalleReportePage,
+  HistorialReportesPage,
+  ReportesPage,
+} from '../features/reportes/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -124,4 +129,8 @@ export const VISTAS_POR_RUTA = {
   '/contratista/novedades/:id': DetalleResolverNovedadPage,
   '/docencia/novedades': BandejaNovedadesPage,
   '/docencia/novedades/:id': DetalleResolverNovedadPage,
+  // P11 · reportes
+  '/hoteleria/reportes': ReportesPage,
+  '/hoteleria/reportes/:id': DetalleReportePage,
+  '/hoteleria/historiales/reportes': HistorialReportesPage,
 };

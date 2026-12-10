@@ -46,7 +46,8 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/hoteleria/archivos/biometrico` y `/hoteleria/archivos/contingencia` (B2 · requieren `cargas.biometrico` y `cargas.contingencia_hoteleria`)
 - `/hoteleria/cargas/:id` (B2 · revisar carga)
 - `/hoteleria/periodos` (P10)
-- `/hoteleria/reportes` (P11)
+- `/hoteleria/reportes` (P11 · requiere `reportes.consultar`)
+- `/hoteleria/reportes/:id` (P11 · detalle de un reporte guardado, desde el historial; `reportes.consultar`)
 - `/hoteleria/parametros` (P2)
 - `/hoteleria/historiales/dietas` (P3)
 - `/hoteleria/historiales/peticiones` (P4)
@@ -54,7 +55,7 @@ Cada paquete dueño reemplaza la `PaginaProvisional` correspondiente por su vist
 - `/hoteleria/historiales/envios` (P5)
 - `/hoteleria/historiales/cargas` (B2)
 - `/hoteleria/historiales/ajustes` (P9)
-- `/hoteleria/historiales/reportes` (P11)
+- `/hoteleria/historiales/reportes` (P11 · requiere `reportes.consultar`)
 
 ## Docencia (`/docencia/*`)
 

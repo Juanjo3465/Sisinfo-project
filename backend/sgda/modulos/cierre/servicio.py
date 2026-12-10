@@ -802,6 +802,19 @@ def resumen_novedades_periodo(db: Session, periodo_id: int) -> dict:
     return {"abiertas": total, "por_tipo": por_tipo}
 
 
+def novedades_por_tipo_en_rango(db: Session, desde, hasta) -> dict[str, int]:
+    """Conteo de novedades (todos los estados) por tipo en `[desde, hasta]` según
+    `fecha_servicio` (solo lectura, P11)."""
+    from sqlalchemy import func, select
+
+    filas = db.execute(
+        select(Novedad.tipo, func.count(Novedad.id))
+        .where(Novedad.fecha_servicio.between(desde, hasta))
+        .group_by(Novedad.tipo)
+    ).all()
+    return {tipo: int(total) for tipo, total in filas}
+
+
 # --- Manejadores de eventos operativos (T2) [API 17], [LT 6] --------------------
 # Idempotentes: un evento puede llegar dos veces; nunca duplican la novedad gracias
 # a `(periodo_id, clave)`. El `periodo_id` se resuelve por la fecha de servicio.
@@ -851,6 +864,7 @@ __all__ = [
     "cruzar_periodo",
     "listar_ajustes",
     "listar_novedades",
+    "novedades_por_tipo_en_rango",
     "obtener_ajuste",
     "obtener_ajuste_para_liquidacion",
     "obtener_novedad",

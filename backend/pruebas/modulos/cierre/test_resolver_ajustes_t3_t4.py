@@ -258,7 +258,7 @@ def test_aprobar_exitoso_y_luego_periodo_aprobado(cliente, app_cierre, sesion_de
             "concepto": "otro",
             "valor": "100",
         },
-        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "otra-clave-aprobado-01"},
+        headers={"X-CSRF-Token": csrf, "Idempotency-Key": "clave-aprobado-00001"},
     )
     assert r.status_code == 409
     assert r.json()["error"]["codigo"] == "periodo_aprobado"

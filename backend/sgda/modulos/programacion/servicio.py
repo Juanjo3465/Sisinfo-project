@@ -2748,3 +2748,96 @@ def liberar_envio(db: Session, envio_id: int) -> dict:
         elemento.envio_id = None
     db.flush()
     return {"dietas": [d.id for d in dietas], "observaciones": [o.id for o in observaciones]}
+
+
+# --- Lecturas de solo lectura para P11 (`reportes`) ---------------------------------------
+
+
+def camas_ocupadas_por_dia(db: Session, desde: date, hasta: date) -> dict[date, int]:
+    """Camas ocupadas según `registro_censo` por día en `[desde, hasta]` (P11)."""
+    from sqlalchemy import func, select
+
+    from sgda.modulos.programacion.modelos import RegistroCenso
+
+    filas = db.execute(
+        select(RegistroCenso.fecha, func.count(func.distinct(RegistroCenso.cama_id)))
+        .where(RegistroCenso.fecha.between(desde, hasta), RegistroCenso.cama_id.is_not(None))
+        .group_by(RegistroCenso.fecha)
+    ).all()
+    return {fecha: int(total) for fecha, total in filas}
+
+
+def dietas_por_especialidad(db: Session, desde: date, hasta: date) -> list[dict]:
+    """Conteo de dietas activas por especialidad en `[desde, hasta]` (P11)."""
+    from sqlalchemy import func, select
+
+    from sgda.modulos.programacion.modelos import DietaProgramada, Especialidad
+
+    filas = db.execute(
+        select(Especialidad.nombre, func.count(DietaProgramada.id))
+        .join(Especialidad, Especialidad.id == DietaProgramada.especialidad_id)
+        .where(
+            DietaProgramada.fecha.between(desde, hasta),
+            DietaProgramada.estado != "cancelada",
+        )
+        .group_by(Especialidad.nombre)
+        .order_by(Especialidad.nombre.asc())
+    ).all()
+    return [{"especialidad": nombre, "cantidad": int(cantidad)} for nombre, cantidad in filas]
+
+
+def filas_para_despacho_pdf(
+    db: Session,
+    fecha: date,
+    franja_id: int,
+    servicio_id: int | None = None,
+    seccion_id: int | None = None,
+) -> list[dict]:
+    """Filas de la guía PDF «Descargar lista» ordenadas por servicio, sección y
+    `prioridad_orden` (P11, CL-08). Sin nombre ni historia clínica del paciente."""
+    from sqlalchemy import select
+
+    from sgda.modulos.programacion.modelos import Cama, DietaProgramada, Seccion, Servicio
+
+    consulta = (
+        select(
+            Servicio.nombre,
+            Seccion.nombre,
+            DietaProgramada.prioridad_orden,
+            Cama.codigo,
+            DietaProgramada.dieta_texto,
+            DietaProgramada.observaciones,
+            DietaProgramada.restricciones,
+        )
+        .join(Servicio, Servicio.id == DietaProgramada.servicio_id)
+        .join(Seccion, Seccion.id == DietaProgramada.seccion_id)
+        .outerjoin(Cama, Cama.id == DietaProgramada.cama_id)
+        .where(
+            DietaProgramada.fecha == fecha,
+            DietaProgramada.franja_id == franja_id,
+            DietaProgramada.estado != "cancelada",
+        )
+        .order_by(
+            Servicio.nombre.asc(),
+            Seccion.nombre.asc(),
+            DietaProgramada.prioridad_orden.asc(),
+            Cama.codigo.asc(),
+            DietaProgramada.id.asc(),
+        )
+    )
+    if servicio_id is not None:
+        consulta = consulta.where(DietaProgramada.servicio_id == servicio_id)
+    if seccion_id is not None:
+        consulta = consulta.where(DietaProgramada.seccion_id == seccion_id)
+    return [
+        {
+            "servicio": serv,
+            "seccion": secc,
+            "prioridad_orden": int(prio) if prio is not None else 999,
+            "cama": cama or "",
+            "dieta": dieta_txt or "",
+            "observaciones": obs,
+            "restricciones": rest,
+        }
+        for serv, secc, prio, cama, dieta_txt, obs, rest in db.execute(consulta).all()
+    ]
