@@ -32,6 +32,7 @@ import {
   DetalleEditarComidaMedicoPage,
   RegistrarComidaMedicoPage,
 } from '../features/consumos_medicos/index.js';
+import { Campana } from '../features/inicio/index.js';
 import { obtenerMenuRol } from './menus.js';
 import { PaginaComponentes } from './PaginaComponentes.jsx';
 import { PaginaProvisional } from './PaginaProvisional.jsx';
@@ -473,7 +474,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
             element={
               <ConPermiso
                 codigo="comidas_medicos.registrar"
-                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
               >
                 <RegistrarComidaMedicoPage
                   sesion={sesionTexto}
@@ -491,7 +492,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
             element={
               <ConPermiso
                 codigo="comidas_medicos.registrar"
-                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
               >
                 <DetalleEditarComidaMedicoPage
                   sesion={sesionTexto}
@@ -509,7 +510,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
             element={
               <ConPermiso
                 codigo="comidas_medicos.registrar"
-                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
               >
                 <ComidasDelMedicoPage
                   sesion={sesionTexto}
@@ -527,7 +528,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
             element={
               <ConPermiso
                 codigo="convenios.cargar"
-                respaldo={<SinPermiso rutaInicio={rutaInicio} />}
+                alternativa={<SinPermiso rutaInicio={rutaInicio} />}
               >
                 <ComidasDelMedicoPage
                   sesion={sesionTexto}
@@ -548,6 +549,7 @@ export function RutasSgda({ tema: temaProp, alCambiarTema: alCambiarTemaProp } =
                 sesion: sesionTexto,
                 rolBase,
                 menu,
+                slotCampana: <Campana rolBase={rolBase} />,
                 rutaActual: r.rutaMenu ?? r.ruta,
                 titulo: r.titulo,
                 horario: r.horario,

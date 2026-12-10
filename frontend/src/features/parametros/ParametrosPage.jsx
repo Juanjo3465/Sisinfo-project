@@ -6,6 +6,7 @@ import { useSesion } from '../../api/sesion.jsx';
 import { Pantalla } from '../../components/layout/index.js';
 import { Boton, Chip, GrupoChipsFiltro } from '../../components/ui/index.js';
 import { formatearFechaLarga } from '../../formato.js';
+import { Campana } from '../inicio/index.js';
 import { useContrato } from './api.js';
 import { DietasMenusTab } from './DietasMenusTab.jsx';
 import { FranjasTab } from './FranjasTab.jsx';
@@ -56,6 +57,7 @@ export function ParametrosPage({
       sesion={sesion}
       rolBase={rolBase}
       menu={menu}
+      slotCampana={<Campana rolBase={rolBase} />}
       rutaActual={rutaActual}
       horario="NoAplica"
       titulo="Parámetros del contrato"

@@ -14,7 +14,8 @@ Al importarse (lo hacen `main.py` y `trabajador.py`) suscribe:
   `envio_id` (confirmación) o `dieta_id` / `observacion_id` / `peticion_id` (marca de entrega, que
   es el payload real de P5). También se aceptan las formas en plural `<clase>_ids`.
 
-Los eventos de P9 (`NOVEDAD_RESUELTA`, `AJUSTE_REGISTRADO`) se suscriben cuando P9 llegue a `main`.
+- `NOVEDAD_RESUELTA` y `AJUSTE_REGISTRADO` (P9): reflejan resoluciones de novedades y
+  ajustes sobre registros de pacientes y médicos (CL-04, CL-05).
 """
 
 from __future__ import annotations

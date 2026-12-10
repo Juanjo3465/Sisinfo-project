@@ -3,6 +3,7 @@
 // pacientes (POST /franjas/{id}/reglas) y parámetros de peticiones extra
 // (PATCH /configuracion/{clave} de B1).
 import { useRef, useState } from 'react';
+import { Link } from 'react-router';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../api/cliente.js';
 import { useSesion } from '../../api/sesion.jsx';
@@ -17,6 +18,7 @@ import {
   useNotificaciones,
 } from '../../components/ui/index.js';
 import { formatearFechaLarga } from '../../formato.js';
+import { Campana } from '../inicio/index.js';
 import { generarClaveIdempotencia, useFranjas, useRegistrarRegla, useReglasFranja } from './api.js';
 import estilos from './Parametros.module.css';
 
@@ -34,6 +36,7 @@ export function ReglasFranjasPage({ sesion, rolBase, menu, alSalir, tema, alCamb
       sesion={sesion}
       rolBase={rolBase}
       menu={menu}
+      slotCampana={<Campana rolBase={rolBase} />}
       rutaActual="/nutricion/configuracion"
       horario="NoAplica"
       titulo="Configuración"
@@ -42,6 +45,10 @@ export function ReglasFranjasPage({ sesion, rolBase, menu, alSalir, tema, alCamb
       tema={tema}
       alCambiarTema={alCambiarTema}
     >
+      <div className={estilos.accionesFila}>
+        <Link to="/nutricion/configuracion/equivalencias">Equivalencias de dietas</Link>
+        <Link to="/nutricion/configuracion/prioridad">Prioridad de dietas</Link>
+      </div>
       <ReglasFranjas puedeEditar={puedeEditarReglas} />
       <PeticionesExtraConfig puedeEditar={puedeEditarConfig} />
     </Pantalla>
