@@ -120,6 +120,18 @@ def test_totales_rechaza_float_en_las_lineas_y_en_los_ajustes():
         dominio.calcular_totales([], valor_ajustes=100.0)
 
 
+def test_totales_desde_sumas_hace_el_mismo_redondeo_unico():
+    lineas = [dominio.calcular_linea(1, D("11899.44333"), D("8.00")) for _ in range(100)]
+    de_lineas = dominio.calcular_totales(lineas, D("500000"))
+    de_sumas = dominio.totales_desde_sumas(D("1189944.33300"), D("95195.54700"), D("500000"), 100)
+    assert de_sumas == de_lineas
+
+
+def test_totales_desde_sumas_rechaza_float():
+    with pytest.raises(TypeError):
+        dominio.totales_desde_sumas(1.5, D("0"), D("0"), 1)
+
+
 # --- Ajustes de solo valor (S-26, CL-03) -----------------------------------------------
 
 
@@ -275,10 +287,11 @@ def test_cl09_agrupacion_invalida_es_filtro_no_permitido(agrupar_por):
 
 
 def test_cl09_rango_de_366_dias_es_valido_y_367_no():
+    # Se cuentan «desde» y «hasta»: del 1 de enero de 2026 al 1 de enero de 2027 son 366 días.
     desde = date(2026, 1, 1)
-    assert dominio.validar_rango(desde, date(2027, 1, 2)) == 366
+    assert dominio.validar_rango(desde, date(2027, 1, 1)) == 366
     with pytest.raises(RangoInvalido) as error:
-        dominio.validar_rango(desde, date(2027, 1, 3))
+        dominio.validar_rango(desde, date(2027, 1, 2))
     assert error.value.http == 400
     assert error.value.codigo == Codigos.RANGO_INVALIDO
 
@@ -289,7 +302,7 @@ def test_cl09_desde_posterior_a_hasta_es_rango_invalido():
 
 
 def test_cl09_un_solo_dia_es_valido():
-    assert dominio.validar_rango(date(2026, 11, 1), date(2026, 11, 1)) == 0
+    assert dominio.validar_rango(date(2026, 11, 1), date(2026, 11, 1)) == 1
 
 
 def test_el_rango_se_valida_antes_que_la_agrupacion():

@@ -65,6 +65,17 @@ _TABLA_CRITERIO = "criterio_prioridad"
 _TABLA_SECCION = "seccion"
 
 
+def obtener_especialidades_por_ids(db: Session, especialidad_ids) -> dict[int, dict]:
+    """Resuelve especialidades en lote por id (público para P10: nombres en liquidación)."""
+    ids_unicos = list({int(i) for i in especialidad_ids})
+    if not ids_unicos:
+        return {}
+    return {
+        e.id: {"id": e.id, "nombre": e.nombre}
+        for e in repositorio.especialidades_por_ids(db, ids_unicos)
+    }
+
+
 def listar_servicios(db: Session) -> RespuestaServicios:
     criterios = repositorio.criterios_por_id(db)
 

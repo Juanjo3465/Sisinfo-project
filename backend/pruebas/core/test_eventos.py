@@ -158,3 +158,24 @@ def test_reintento_por_deadlock_no_duplica_el_evento(entorno):
         cuerpo(db)
     assert intentos["n"] == 2  # corrió dos veces
     assert _contar(entorno, Evento.AJUSTE_REGISTRADO) == 1  # la primera se revirtió
+
+
+# --- hay_pendientes [guía P10 D1] -------------------------------------------------
+
+
+def test_hay_pendientes_distingue_por_nombre_y_estado(entorno):
+    @caso_de_uso
+    def cuerpo(db):
+        eventos.publicar(db, Evento.AJUSTE_REGISTRADO, {"periodo_id": 7})
+
+    with entorno() as db:
+        cuerpo(db)
+    with entorno() as db:
+        assert eventos.hay_pendientes(db, [Evento.AJUSTE_REGISTRADO]) is True
+        assert eventos.hay_pendientes(db, [Evento.CARGA_APLICADA]) is False
+        assert eventos.hay_pendientes(db, []) is False
+
+    eventos.procesar_pendientes("trabajador-pruebas", ahora=ahora_utc())
+    with entorno() as db:
+        # Ya `terminado`: no cuenta como pendiente.
+        assert eventos.hay_pendientes(db, [Evento.AJUSTE_REGISTRADO]) is False

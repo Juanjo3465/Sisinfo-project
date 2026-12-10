@@ -212,6 +212,12 @@ def consulta_cama(seccion_id: int, codigo: str) -> Select[tuple[Cama]]:
     return select(Cama).where(Cama.seccion_id == seccion_id, Cama.codigo == codigo)
 
 
+def especialidades_por_ids(db: Session, ids: list[int]) -> list[Especialidad]:
+    if not ids:
+        return []
+    return list(db.scalars(select(Especialidad).where(Especialidad.id.in_(ids))))
+
+
 def consulta_especialidad(nombre_normalizado: str) -> Select[tuple[Especialidad]]:
     return select(Especialidad).where(Especialidad.nombre_normalizado == nombre_normalizado)
 

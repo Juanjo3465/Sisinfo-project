@@ -131,6 +131,11 @@ def periodo_de_fecha(db: Session, fecha: date) -> Periodo | None:
     return repositorio.periodo_de_fecha(db, fecha)
 
 
+def obtener_periodo(db: Session, periodo_id: int) -> Periodo | None:
+    """Periodo por id, o `None` si no existe. Público para P9 y P10."""
+    return repositorio.obtener_periodo(db, periodo_id)
+
+
 def estado_periodo_de_fecha(db: Session, fecha: date) -> str | None:
     """Estado del periodo de `fecha` (`abierto`/`cerrando`/`en_revision`/`aprobado`)
     o `None` si la fecha no cae en ningún periodo."""
