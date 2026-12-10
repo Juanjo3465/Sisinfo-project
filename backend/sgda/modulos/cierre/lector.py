@@ -355,7 +355,12 @@ class LectorContingencia:
         )
         if franja is not None:
             vinculos["franja_id"] = franja["id"]
-        observaciones.extend(self._periodo(db, carga, fecha))
+        fuera = self._periodo(db, carga, fecha)
+        if fuera:
+            # La fila queda fuera del periodo y no se puede corregir para que entre [API 12.1]:
+            # se acepta con nota. Validar el resto (médico, menú, convenio…) solo sumaría
+            # errores bloqueantes que impedirían aplicar las demás filas de la carga.
+            return Revision(fuera, vinculos, {})
         if franja is None:
             return Revision(observaciones, vinculos, {})
         extra: dict[str, Any] = {}
