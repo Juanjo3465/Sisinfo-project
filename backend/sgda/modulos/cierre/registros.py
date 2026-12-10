@@ -6,7 +6,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
 from sgda.core.db import cerrar_lectura, sesion_bd
@@ -349,11 +349,39 @@ def origen_comidas(db: Session, usuario: UsuarioActual, registro_id: int) -> Ori
     )
 
 
-def novedades_de(db: Session, fuente: str, registro_id: int) -> list[dict]:
+# Novedades que no tienen columna propia del registro [API 12]:
+# - `envio_sin_confirmar` nace por (fecha, franja, sección) desde `LIMITE_ENVIO_PASADO` de P5;
+#   un envío muestra las de su misma fecha, franja y sección.
+# - `diferencia_biometrico` va atada a la comida (`comida_medico_id`); una marcación muestra
+#   las de la comida que tiene enlazada.
+TIPO_ENVIO_SIN_CONFIRMAR = "envio_sin_confirmar"
+
+
+def _condicion_novedades(fuente: str, registro_id: int, origen: Origen) -> Any | None:
     columna = COLUMNA_NOVEDAD.get(fuente)
-    if columna is None:
+    if columna is not None:
+        return columna == registro_id
+    if fuente == "envios":
+        registro = origen.registro
+        if registro.get("seccion_id") is None:
+            return None
+        return and_(
+            Novedad.tipo == TIPO_ENVIO_SIN_CONFIRMAR,
+            Novedad.fecha_servicio == origen.fecha,
+            Novedad.franja_id == registro.get("franja_id"),
+            Novedad.seccion_id == registro["seccion_id"],
+        )
+    if fuente == "marcaciones":
+        comida_id = origen.extra.get("comida_medico_id")
+        return Novedad.comida_medico_id == comida_id if comida_id is not None else None
+    return None
+
+
+def novedades_de(db: Session, fuente: str, registro_id: int, origen: Origen) -> list[dict]:
+    condicion = _condicion_novedades(fuente, registro_id, origen)
+    if condicion is None:
         return []
-    novedades = db.scalars(select(Novedad).where(columna == registro_id).order_by(Novedad.id))
+    novedades = db.scalars(select(Novedad).where(condicion).order_by(Novedad.id))
     return [
         {
             "id": n.id,
@@ -416,7 +444,7 @@ def trazabilidad(
     if not periodo.desde <= origen.fecha <= periodo.hasta:
         raise NoEncontrado("El registro no pertenece a este periodo.")
 
-    novedades = novedades_de(db, fuente, registro_id)
+    novedades = novedades_de(db, fuente, registro_id, origen)
     ajustes = ajustes_de(db, fuente, registro_id)
     usuario_ids = {
         i

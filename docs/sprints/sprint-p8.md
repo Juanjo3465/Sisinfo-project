@@ -52,6 +52,14 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | La Trazabilidad enlaza al detalle real: `/hoteleria/peticiones/:id`, `/hoteleria/envios/:id` y «Ver detalle del envío» | Implementado |
 | La prueba «muestra el periodo de hoy…» espera hasta 5 s la primera carga (fallaba de forma intermitente con la suite completa) | Implementado |
 
+## Novedades en la trazabilidad (`p8/novedades-trazabilidad`)
+
+| Cambio | Estado |
+|---|---|
+| Un envío muestra sus `envio_sin_confirmar`: `novedad` no tiene `envio_id`, así que se buscan por fecha, franja y sección (las claves de `LIMITE_ENVIO_PASADO` de P5). La consulta usa el índice `fecha_estado` | Implementado |
+| Una marcación muestra las novedades de la comida que tiene enlazada (`diferencia_biometrico` va atada a `comida_medico_id`) | Implementado |
+| Depende de que P9 guarde `franja_id` y `seccion_id` al crear `envio_sin_confirmar` desde `LIMITE_ENVIO_PASADO` | Pendiente (al integrar P9) |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |
