@@ -120,6 +120,40 @@ def agrupar(db: Session, cond: list[ColumnElement[bool]], dimensiones: tuple[str
     return list(db.execute(consulta).all())
 
 
+def lineas_agrupadas(db: Session, cond: list[ColumnElement[bool]]) -> list:
+    """Una fila por `(concepto, producto, franja, valor unitario, % impuesto)` con las sumas de
+    `cantidad`, `valor` e impuesto: las líneas de la factura. Agrupar por precio unitario hace
+    que `valor == valor_unitario × cantidad` exacto en cada línea."""
+    claves = (
+        SP.concepto,
+        SP.menu_dieta_id,
+        SP.franja_id,
+        SP.valor_unitario,
+        SP.impuesto_porcentaje,
+    )
+    consulta = (
+        select(
+            *claves,
+            func.sum(SP.cantidad),
+            func.sum(SP.valor),
+            func.sum(SP.valor_impuesto),
+        )
+        .where(*cond)
+        .group_by(*claves)
+        .order_by(*claves)
+    )
+    return list(db.execute(consulta).all())
+
+
+def cantidades_por_dia(db: Session, cond: list[ColumnElement[bool]]) -> list:
+    """`(concepto, producto, franja, fecha, cantidad)`: la base de la matriz días × comida."""
+    claves = (SP.concepto, SP.menu_dieta_id, SP.franja_id, SP.fecha)
+    consulta = (
+        select(*claves, func.sum(SP.cantidad)).where(*cond).group_by(*claves).order_by(*claves)
+    )
+    return list(db.execute(consulta).all())
+
+
 def consulta_detalle(cond: list[ColumnElement[bool]]) -> Select[tuple[ServicioPrestado]]:
     """Detalle de lo servido, del más reciente al más antiguo (orden estable por `id`)."""
     return select(SP).where(*cond).order_by(SP.fecha.desc(), SP.id.desc())
@@ -287,9 +321,11 @@ __all__ = [
     "DIMENSIONES_CON_ID",
     "SIN_DATO",
     "agrupar",
+    "cantidades_por_dia",
     "condiciones",
     "consulta_detalle",
     "guardar_foto",
+    "lineas_agrupadas",
     "obtener_foto",
     "obtener_por_clave",
     "resumen_de_foto",

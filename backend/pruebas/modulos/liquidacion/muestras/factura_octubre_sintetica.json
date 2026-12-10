@@ -1,0 +1,14 @@
+{
+  "_nota": "Datos SINTÉTICOS para la prueba de aceptación RNF-08 [guía P10 D4]. Los precios unitarios salen de MD 2.10 (dieta blanda por franja) y del ejemplo de 5 decimales del modelo de datos; las cantidades están inventadas. No hay nombres de pacientes ni ningún dato personal.",
+  "periodo": {"desde": "2026-10-01", "hasta": "2026-10-31"},
+  "lineas": [
+    {"concepto": "dieta", "producto_id": 1, "producto": "DIETA BLANDA", "franja_id": 1, "franja": "Desayuno", "valor_unitario": "11899.44", "cantidad": 1873, "impuesto": "0"},
+    {"concepto": "dieta", "producto_id": 1, "producto": "DIETA BLANDA", "franja_id": 2, "franja": "Nueves", "valor_unitario": "5778.58", "cantidad": 1520, "impuesto": "0"},
+    {"concepto": "dieta", "producto_id": 1, "producto": "DIETA BLANDA", "franja_id": 3, "franja": "Almuerzo", "valor_unitario": "19716.45", "cantidad": 1902, "impuesto": "0"},
+    {"concepto": "dieta", "producto_id": 1, "producto": "DIETA BLANDA", "franja_id": 4, "franja": "Comida", "valor_unitario": "18308.53", "cantidad": 1788, "impuesto": "0"},
+    {"concepto": "menu_medico", "producto_id": 2, "producto": "MENÚ DE RESIDENTES", "franja_id": 1, "franja": "Desayuno", "valor_unitario": "11899.44333", "cantidad": 100, "impuesto": "8"},
+    {"concepto": "menu_medico", "producto_id": 2, "producto": "MENÚ DE RESIDENTES", "franja_id": 3, "franja": "Almuerzo", "valor_unitario": "12492.55159", "cantidad": 640, "impuesto": "8"},
+    {"concepto": "adicional", "producto_id": 3, "producto": "ADICIONAL", "franja_id": 3, "franja": "Almuerzo", "valor_unitario": "7350.12345", "cantidad": 211, "impuesto": "0"}
+  ],
+  "ajustes": ["-150000.50000", "33333.33000"]
+}

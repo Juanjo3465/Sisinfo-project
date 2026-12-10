@@ -21,6 +21,7 @@ from sgda.core.db import sesion_bd
 from sgda.core.errores import registrar_manejadores_error
 from sgda.core.seguridad import UsuarioActual, usuario_actual
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico
+from sgda.modulos.liquidacion import dominio
 from sgda.modulos.liquidacion.api import router
 from sgda.modulos.liquidacion.modelos import ServicioPrestado
 from sgda.modulos.parametros.modelos import Costo, Impuesto, Periodo
@@ -78,9 +79,19 @@ def crear_servicio(
     origen: str = "sistema",
     liquidable: bool = True,
     estado: str = "vigente",
+    valor_unitario: str | None = None,
+    menu_dieta_id: int = 1,
 ) -> int:
-    """Una fila de `servicio_prestado`; `valor` es el valor de la línea (cantidad × unitario)."""
+    """Una fila de `servicio_prestado`. Con `valor_unitario`, el valor y el impuesto salen de
+    `dominio.calcular_linea` (5 decimales); si no, `valor` es el de la línea ya hecha."""
     n = next(_contador)
+    if valor_unitario is not None:
+        unitario = Decimal(valor_unitario)
+        valor_linea, valor_imp = dominio.calcular_linea(cantidad, unitario, Decimal(impuesto))
+    else:
+        valor_linea = Decimal(valor)
+        unitario = valor_linea / cantidad
+        valor_imp = valor_linea * Decimal(impuesto) / 100
     db.execute(text("SET FOREIGN_KEY_CHECKS=0"))
     fila = ServicioPrestado(
         periodo_id=periodo_id,
@@ -90,15 +101,15 @@ def crear_servicio(
         servicio_id=servicio_id,
         concepto=concepto,
         subcategoria=subcategoria,
-        menu_dieta_id=1,
+        menu_dieta_id=menu_dieta_id,
         solicitante=solicitante,
         origen=origen,
         cantidad=cantidad,
         costo_id=1,
-        valor_unitario=Decimal(valor) / cantidad,
-        valor=Decimal(valor),
+        valor_unitario=unitario,
+        valor=valor_linea,
         impuesto_porcentaje=Decimal(impuesto),
-        valor_impuesto=Decimal(valor) * Decimal(impuesto) / 100,
+        valor_impuesto=valor_imp,
         liquidable=liquidable,
         motivo_no_liquidable=None if liquidable else "no_entregada",
         tardio=False,

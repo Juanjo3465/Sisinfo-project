@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from sgda.core.paginacion import (
     TAMANO_MAXIMO,
@@ -52,3 +52,23 @@ class FiltrosServiciosPrestados(RangoFechasAgrupado):
     @property
     def desplazamiento(self) -> int:
         return (self.pagina - 1) * self.tamano
+
+
+PlantillaLiteral = Literal["factura", "matriz"]
+FormatoLiteral = Literal["xlsx"]
+
+
+class FiltrosExportacionPeriodo(BaseModel):
+    """`GET /periodos/{id}/liquidacion/exportar`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    formato: FormatoLiteral = "xlsx"
+    plantilla: PlantillaLiteral = "factura"
+
+
+class FiltrosExportacionRango(RangoFechasAgrupado):
+    """`GET /liquidacion/exportar`: el rango de la consulta, hasta 366 días."""
+
+    formato: FormatoLiteral = "xlsx"
+    plantilla: PlantillaLiteral = "factura"
