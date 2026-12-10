@@ -73,7 +73,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | **Usa (motor de cargas)** | **B2** (`cargas` n2, `archivos` n1) | `cargas.servicio.registrar_lector` (`tipo = "contingencia"`), `FormularioCarga` / `PanelRevisarCarga` | **Implementado en `main`** |
 | **Usa (periodos)** | **P2** (`parametros` n2) | `periodo_de_fecha`, obtención de rango `[desde, hasta]` del periodo | **Implementado en `main`** |
 | **Usa (dueños de registros)** | **P3** (`programacion`), **P7** (`consumos_medicos`) | `crear_dieta_contingencia` (P3), `crear_comida_contingencia` (P7), más consultas de pestañas y trazabilidad | **Implementados en `main`** |
-| **Usa (dueños pendientes)** | **P4** (`peticiones`), **P5** (`envios`) | `crear_peticion_contingencia` (P4), `crear_envio_contingencia` (P5), más consultas de pestañas y trazabilidad (usar puertos en `cierre/puertos.py` si aún no están en `main`) | En curso / por integrar |
+| **Usa (dueños de registros)** | **P4** (`peticiones`), **P5** (`envios`) | `crear_envio_contingencia` y `envio_registrado` (P5); `listar`, `detalle` y `trazabilidad_peticion` (P4); `listar` y `detalle` (P5). Ningún formato PC usa `crear_peticion_contingencia` de P4: Enfermería no sube archivos y sus peticiones que faltaron se corrigen con un ajuste [API 12.1] | **Implementados en `main`** (desde el 9 dic 2026; ya no hacen falta puertos provisionales) |
 | **Convive con** | **P9** (`cierre` n6) | Comparte `cierre/api.py` (montando `registros.router`) y consulta novedades/ajustes de P9 en la trazabilidad | En paralelo |
 
 ---
@@ -87,7 +87,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
    - `pc01` (dietas) y `pc03` (comidas de médicos): solo **`cargas.contingencia_hoteleria`** (`hoteleria`).
    - En `/hoteleria/archivos/contingencia` **no se muestra `pc02`** (es del contratista).
 4. **Reglas de datos tardíos en `en_revision` [API 12.1]:**
-   - Una carga no puede mezclar fechas de un periodo `abierto` y uno `en_revision` (`400`: «Sube por separado lo del … y lo del …»).
+   - Una carga no puede mezclar fechas de un periodo `abierto` y uno `en_revision`: en las contingencias, las filas de otro periodo quedan con la observación `fuera_del_periodo` y el mensaje «Sube por separado lo del … y lo del …» [DT P8-D1].
    - Fecha en periodo `aprobado` → observación `fuera_del_periodo` (no corregible; se acepta con nota y queda fuera).
    - `pc01` sobre una sección que ya tiene envíos para esa fecha y franja → observación `seccion_ya_enviada` (queda fuera).
    - `pc02` o `pc03` sobre un elemento/comida que ya existe → observación `ya_registrado` (queda fuera).
@@ -102,7 +102,7 @@ Orden de autoridad: respuestas del cliente y supuestos (DT, SUP) → MD → API 
 | # | Escenario límite | Comportamiento esperado | Código / Regla |
 |---|---|---|---|
 | CL-01 | **Subtipo desconocido o rol equivocado (`hoteleria` sube `pc02` o `contratista` sube `pc01`/`pc03`)** | Subtipo fuera de `{'pc01','pc02','pc03'}` → `400 datos_invalidos`; rol sin el permiso del subtipo → `403 Codigos.SIN_PERMISO` | [API 5] |
-| CL-02 | **Carga `pc01`, `pc02` o `pc03` mezclando fechas de dos periodos (uno `abierto` y otro `en_revision`)** | Carga `rechazada` (o `400`) con mensaje claro indicando separar las fechas por periodo | [API 12.1] |
+| CL-02 | **Carga `pc01`, `pc02` o `pc03` mezclando fechas de dos periodos (uno `abierto` y otro `en_revision`)** | Las filas de otro periodo quedan con la observación `fuera_del_periodo` («Sube por separado lo del … y lo del …»); el resto de la carga sigue | [API 12.1], [DT P8-D1] |
 | CL-03 | **Filas con `fuera_del_periodo`, `seccion_ya_enviada` o `ya_registrado` en carga tardía** | Se marcan como observaciones no bloqueantes solo aceptables con nota (nunca se aplican al registro destino); las demás filas válidas de la misma carga sí se aplican al invocar `/aplicar` | [API 12.1], [MD 2.9] |
 | CL-04 | **`pc02` aplicado en periodo `en_revision` que cubre una novedad `envio_sin_confirmar`** | `envios.servicio.crear_envio_contingencia` crea el envío con `origen='contingencia'`, `tardio=True`, `fila_carga_id`; al terminar `/aplicar`, B2 publica `CARGA_APLICADA` y `DATOS_TARDIOS_INCLUIDOS` → P9 `revisar_periodo` cierra la novedad | [MD 2.9], [API 12.1] |
 | CL-05 | **`GET /periodos/{id}/registros?fuente=` con fuente desconocida o periodo inexistente** | Periodo inexistente → `404`; `fuente` fuera de `{'programacion','peticiones','envios','marcaciones','comidas'}` → `400 Codigos.FILTRO_NO_PERMITIDO` | [API 12] |
