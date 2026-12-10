@@ -60,6 +60,15 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | Una marcación muestra las novedades de la comida que tiene enlazada (`diferencia_biometrico` va atada a `comida_medico_id`) | Implementado |
 | Depende de que P9 guarde `franja_id` y `seccion_id` al crear `envio_sin_confirmar` desde `LIMITE_ENVIO_PASADO` | Pendiente (al integrar P9) |
 
+## Pendientes menores (`p8/pendientes-menores`)
+
+| Cambio | Estado |
+|---|---|
+| El lector ya no arma un `UsuarioActual` falso (rol `hoteleria`, sin permisos) para P7: pasa solo el `id` de quien subió la carga (`SimpleNamespace`, igual que P5). La bitácora guarda el usuario real sin un rol inventado | Implementado |
+| `cargas.servicio.cargas_de_origen` lee la fila con `repositorio.fila_por_id`, no con `db.get` desde el servicio [LT 5] | Implementado |
+| Trazabilidad: «Origen» distingue Contingencia, Carga de archivo y Sistema. Antes una dieta de una lista de Dinámica salía como «Sistema» | Implementado |
+| `PC-03` consulta las comidas del día una vez por fila (`comidas_del_periodo_para_cruce`). Aceptable para los tamaños del MVP; si los formatos reales son grandes, conviene que P7 exponga una consulta puntual | Pendiente (deuda conocida) |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |

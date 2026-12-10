@@ -63,7 +63,6 @@ from sgda.modulos.cargas.dominio import (
     ResultadoFila,
     TransicionInvalida,
 )
-from sgda.modulos.cargas.modelos import FilaCarga
 
 
 class LectorNoRegistrado(ErrorDominio):
@@ -755,7 +754,9 @@ def filas_de_carga_por_medico_fecha(
 def cargas_de_origen(
     db: Session, carga_ids: Iterable[int] = (), fila_carga_id: int | None = None
 ) -> list[dict[str, Any]]:
-    fila = db.get(FilaCarga, fila_carga_id) if fila_carga_id is not None else None
+    """Cargas de origen de un registro (Trazabilidad, P8): las de su versión y la de su
+    fila, con el número de fila. Solo lectura."""
+    fila = repositorio.fila_por_id(db, fila_carga_id) if fila_carga_id is not None else None
     ids = list(dict.fromkeys([*carga_ids, *([fila.carga_id] if fila is not None else [])]))
     cargas = [c for c in (repositorio.obtener(db, i) for i in ids) if c is not None]
     if not cargas:
