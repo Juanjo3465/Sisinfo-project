@@ -2288,10 +2288,6 @@ def seccion_para_contingencia(db: Session, paciente_id: int, seccion_id: int | N
         return None
 
 
-def seccion_con_envios(db: Session, fecha: date, franja_id: int, seccion_id: int) -> bool:
-    return repositorio.seccion_con_envios(db, fecha, franja_id, seccion_id)
-
-
 def crear_dieta_contingencia(
     db: Session,
     *,

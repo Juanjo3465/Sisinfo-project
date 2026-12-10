@@ -27,9 +27,9 @@ from sgda.modulos.cargas.servicio import (
     ResultadoAplicacion,
     ResultadoFila,
 )
-from sgda.modulos.cierre import contingencia_envios
 from sgda.modulos.consumos_medicos import servicio as consumos
 from sgda.modulos.convenios import servicio as convenios
+from sgda.modulos.envios import servicio as envios
 from sgda.modulos.parametros import servicio as parametros
 from sgda.modulos.programacion import servicio as programacion
 
@@ -459,7 +459,9 @@ class LectorContingencia:
             )
             return
         vinculos["seccion_id"] = seccion_final
-        if programacion.seccion_con_envios(db, fecha, franja["id"], seccion_final):
+        if envios.envio_registrado(
+            db, fecha=fecha, franja_id=franja["id"], seccion_id=seccion_final, paciente_id=None
+        ):
             observaciones.append(
                 ObservacionDetectada(
                     tipo="seccion_ya_enviada",
@@ -504,16 +506,7 @@ class LectorContingencia:
                 )
             else:
                 vinculos["paciente_id"] = paciente_id
-        puerto = contingencia_envios.envios()
-        if puerto is None:
-            observaciones.append(
-                _error(
-                    "seccion",
-                    "El registro de envíos aún no está disponible; súbelo cuando lo esté.",
-                )
-            )
-            return
-        if seccion_id is not None and puerto.envio_registrado(
+        if seccion_id is not None and envios.envio_registrado(
             db, fecha=fecha, franja_id=franja["id"], seccion_id=seccion_id, paciente_id=paciente_id
         ):
             observaciones.append(
@@ -616,21 +609,28 @@ class LectorContingencia:
     ) -> ResultadoAplicacion:
         aplicadas = 0
         omitidas = 0
+        # Solo conteos por motivo (código de error del módulo dueño), nunca datos de la fila
+        # [LT 11.5]: así quien aplica sabe por qué una fila no entró (p. ej. el periodo se
+        # aprobó entre la validación y la aplicación) sin que el error se pierda.
+        motivos: dict[str, int] = {}
         for fila in filas:
             datos = {**fila.datos, **fila.correcciones}
+            motivo = None
             try:
                 with db.begin_nested():
                     hecha = self._aplicar_fila(db, carga, fila, datos)
-            except ErrorDominio:
-                hecha = False
+            except ErrorDominio as error:
+                hecha, motivo = False, str(error.codigo)
             if hecha:
                 aplicadas += 1
             else:
                 omitidas += 1
+                clave = f"omitidas_{motivo or 'con_observacion'}"
+                motivos[clave] = motivos.get(clave, 0) + 1
         return ResultadoAplicacion(
             filas_aplicadas=aplicadas,
             filas_omitidas=omitidas,
-            detalle={carga.subtipo or "contingencia": aplicadas},
+            detalle={carga.subtipo or "contingencia": aplicadas, **motivos},
         )
 
     def _aplicar_fila(
@@ -659,15 +659,12 @@ class LectorContingencia:
             )
             return True
         if carga.subtipo == "pc02":
-            puerto = contingencia_envios.envios()
-            if puerto is None:
-                return False
             enviado_en = (
                 datetime.combine(v["fecha"], revision.extra["hora"], tzinfo=ZONA_LOCAL)
                 .astimezone(UTC)
                 .replace(tzinfo=None)
             )
-            puerto.crear_envio_contingencia(
+            envios.crear_envio_contingencia(
                 db,
                 fecha=v["fecha"],
                 franja_id=v["franja_id"],

@@ -16,17 +16,32 @@ Construir el lector de formatos de contingencia (`PC-01`, `PC-02`, `PC-03`) regi
 ## Ajustes de integración detectados
 
 - **Periodos mezclados (CL-02):** una carga no se puede rechazar entera desde `validar`; las filas de otro periodo, de uno `cerrando` o `aprobado`, o sin periodo, quedan con la observación `fuera_del_periodo` («Sube por separado…»). **Implementado**.
-- **`PC-02` sin P5:** `envios.servicio` aún no existe; el lector lo usa a través de `cierre/contingencia_envios.py` y se activa solo cuando P5 exponga `envio_registrado` y `crear_envio_contingencia`. Mientras tanto las filas de `PC-02` quedan con error «El registro de envíos aún no está disponible». **Implementado**.
+- **`PC-02` sin P5:** mientras P5 no estaba en `main`, el lector usaba el puerto `cierre/contingencia_envios.py`. **Superado** por la integración con P4 y P5 (ver abajo).
 - **`cierre/api.py` mínimo:** P9 tiene su propio `cierre/api.py` y su `cierre/puertos.py`; P8 deja un `api.py` que solo agrega las rutas de `cierre/registros.py` con `router.routes.extend(...)` (con `include_router` las rutas no entran en las revisiones de `test_main.py`). Al juntar con P9 se conserva el `api.py` de P9 con esas dos líneas. **Implementado**.
 - **Periodo por id:** `main` no tiene una consulta pública de un periodo por id; `cierre/registros.py` lo busca con `parametros.servicio.listar_periodos`. **Implementado**.
 - **Origen de un registro (B2):** se agregó `cargas.servicio.cargas_de_origen` (solo lectura, líneas nuevas) para que la Trazabilidad muestre la carga, el archivo y la fila de origen (autorizado). **Implementado**.
 - **Trazabilidad de una dieta (P3):** se agregó `programacion.servicio.trazabilidad_dieta` (fila de carga, cargas de la versión, versión y marca). **Implementado**.
 - **Marcaciones (P7):** P7 no tiene detalle de una marcación; se ubica con `comidas_del_periodo_para_cruce` y `listar_marcaciones`. **Implementado**.
-- **Peticiones y envíos:** P4 (en su rama) y P5 aún no están en `main`; sus pestañas usan `GET /periodos/{id}/registros` y muestran «aún no disponible» mientras el módulo no exista. Se activan solas cuando P4 exponga `listar`/`detalle` y P5 `listar`/`detalle` en su `servicio.py`. **Implementado**.
+- **Peticiones y envíos:** mientras P4 y P5 no estaban en `main`, el backend los descubría por `importlib` y devolvía `disponible = false`. **Superado** por la integración con P4 y P5 (ver abajo); las pestañas del frontend se cambian en `p8/pestanas-p4-p5`.
 - **`ConsultaDietas` (P3):** acepta `rango` (fechas limitadas al periodo) y `rutaDetalle` (enlace a la Trazabilidad). **Implementado**.
 - **Cargar formato de contingencia:** la ruta `/hoteleria/archivos/contingencia` monta `CargarContingenciaHoteleriaPage` (P8) sobre `FormularioCarga` y `PanelRevisarCarga` de B2; a `FormularioCarga` se le agregó la prop opcional `alCambiarCampo` para calcular el subtítulo del periodo desde la fecha de servicio y avisar la carga tardía (`en_revision`) antes de subir (autorizado). **Implementado**.
 - **Rutas del frontend:** solo líneas de P8 en `src/rutas/rutasPorRol.js` y `src/rutas/vistas.js` (autorizado). **Implementado**.
 - **Índice de `features/cierre`:** P8 crea `features/cierre/index.js` con sus tres pantallas; P9 tiene el suyo en su rama. Al juntar se conservan las exportaciones de ambos. **Pendiente (al integrar P9)**.
+
+## Integración con P4 y P5 (`p8/integracion-p4-p5`)
+
+Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se quitan los puertos provisionales.
+
+| Cambio | Estado |
+|---|---|
+| El lector llama directo a `envios.servicio` (`envio_registrado`, `crear_envio_contingencia`); se borra `cierre/contingencia_envios.py` | Implementado |
+| `seccion_ya_enviada` (`PC-01`) mira el registro de envíos de P5 (`envio_registrado` sin paciente), no solo las dietas con `envio_id`: también cuenta una sección enviada solo con peticiones. Se quita `programacion.servicio.seccion_con_envios`, que quedó sin uso | Implementado |
+| `aplicar` informa en `detalle` cuántas filas se omitieron y por qué (`omitidas_<código>` u `omitidas_con_observacion`), solo con conteos [LT 11.5] | Implementado |
+| `cierre/registros.py` importa directo `peticiones.servicio` y `envios.servicio`; se quita la bandera `disponible` | Implementado |
+| **Error corregido:** `peticiones.listar`/`detalle` son `@caso_de_uso` y chocaban con la lectura previa del periodo («A transaction is already begun»), lo que daba un 500. Ahora se llama a `cerrar_lectura(db)` antes [LT 7.2] | Implementado |
+| Nuevo `peticiones.servicio.trazabilidad_peticion` (P4, solo lectura): fila de carga y envío de origen de una petición, que `GET /peticiones-extra/{id}` no expone | Implementado |
+| Pruebas con P4 y P5 reales en lugar de dobles: envío de contingencia (`origen`, `tardio`, `fila_carga_id`, dieta marcada), `ya_registrado` real, motivo de filas omitidas, pestañas y trazabilidad de peticiones y envíos | Implementado |
+| CL-02 (mezcla de periodos): sigue con observación `fuera_del_periodo` por fila; se aparta del `400` de [API 12.1] | Pendiente (decisión de quien supervisa) |
 
 ## Entregables por tarea
 
@@ -38,7 +53,6 @@ Construir el lector de formatos de contingencia (`PC-01`, `PC-02`, `PC-03`) regi
 
 ## Pendiente fuera de P8
 
-- **P5:** exponer en `envios/servicio.py` `envio_registrado`, `crear_envio_contingencia`, `listar` y `detalle`.
 - **P9:** agregar las rutas de `cierre/registros.py` a su `cierre/api.py` y juntar `features/cierre/index.js`; enlazar Datos del periodo desde `DetallePeriodoPage`.
 - **`npm run format:check`:** en `main` ya hay archivos de otros paquetes sin el formato de Prettier; los de P8 y P3 quedan formateados.
 

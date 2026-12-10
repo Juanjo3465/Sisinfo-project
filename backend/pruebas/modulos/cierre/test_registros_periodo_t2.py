@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -10,6 +9,7 @@ from sqlalchemy import select
 
 from pruebas.modulos.cierre.test_lector_contingencia_t1 import _medico, _menu_medicos, _periodo
 from pruebas.modulos.programacion.test_consultas_t5 import publicada
+from pruebas.modulos.programacion.test_servicios_dietas_t6 import _envio
 from pruebas.modulos.programacion.test_versiones_t4 import FECHA, _carga, base
 from sgda import main
 from sgda.core.db import sesion_bd
@@ -19,6 +19,7 @@ from sgda.modulos.cargas.modelos import FilaCarga
 from sgda.modulos.cierre import api, registros
 from sgda.modulos.cierre.modelos import Ajuste, AjusteDetalle, Novedad
 from sgda.modulos.consumos_medicos.modelos import ComidaMedico, Marcacion
+from sgda.modulos.peticiones.modelos import PeticionExtra
 from sgda.modulos.programacion.modelos import DietaProgramada
 
 assert base
@@ -28,6 +29,7 @@ HOTELERIA = frozenset(
     {
         "dietas.consultar",
         "peticiones.consultar",
+        "envios.consultar",
         "cargas.consultar_todas",
         "comidas_medicos.registrar",
     }
@@ -164,6 +166,7 @@ def datos(fabrica_sesion_pruebas, publicada):
             "otro_periodo": otro_id,
             "ana": ana.id,
             "carga": carga.id,
+            "fila": fila.id,
             "marcacion": marcacion.id,
             "libre": libre.id,
             "comida": comida.id,
@@ -190,28 +193,21 @@ def cliente(fabrica_sesion_pruebas, datos):
     return cliente
 
 
-@pytest.fixture
-def sin_modulos_futuros(monkeypatch):
-    monkeypatch.setattr(registros, "peticiones", lambda: None)
-    monkeypatch.setattr(registros, "envios", lambda: None)
-
-
 def _url(datos, periodo: str = "periodo") -> str:
     return f"/periodos/{datos[periodo]}/registros"
 
 
-def test_programacion_del_periodo_sin_textos_clinicos(cliente, datos, sin_modulos_futuros):
+def test_programacion_del_periodo_sin_textos_clinicos(cliente, datos):
     r = cliente.get(_url(datos), params={"fuente": "programacion"})
     assert r.status_code == 200, r.text
     cuerpo = r.json()
     assert cuerpo["fuente"] == "programacion"
-    assert cuerpo["disponible"] is True
     assert cuerpo["periodo"]["desde"] == "2026-12-01"
     assert cuerpo["total"] == 3
     assert not _claves(cuerpo) & CLINICOS
 
 
-def test_filtros_del_dueno_y_rango_dentro_del_periodo(cliente, datos, sin_modulos_futuros):
+def test_filtros_del_dueno_y_rango_dentro_del_periodo(cliente, datos):
     r = cliente.get(
         _url(datos),
         params={"fuente": "programacion", "desde": "2026-12-21", "hasta": "2026-12-31"},
@@ -224,7 +220,7 @@ def test_filtros_del_dueno_y_rango_dentro_del_periodo(cliente, datos, sin_modulo
     assert r.json()["error"]["codigo"] == "rango_invalido"
 
 
-def test_comidas_y_marcaciones_del_periodo(cliente, datos, sin_modulos_futuros):
+def test_comidas_y_marcaciones_del_periodo(cliente, datos):
     comidas = cliente.get(_url(datos), params={"fuente": "comidas"}).json()
     assert [c["id"] for c in comidas["elementos"]] == [datos["comida"]]
     marcaciones = cliente.get(_url(datos), params={"fuente": "marcaciones"}).json()
@@ -239,52 +235,75 @@ def test_comidas_y_marcaciones_del_periodo(cliente, datos, sin_modulos_futuros):
     assert otro["total"] == 0
 
 
-def test_peticiones_y_envios_sin_modulo_devuelven_lista_vacia(cliente, datos, sin_modulos_futuros):
-    for fuente in ("peticiones", "envios"):
-        cuerpo = cliente.get(_url(datos), params={"fuente": fuente}).json()
-        assert cuerpo["disponible"] is False
-        assert cuerpo["elementos"] == []
-        assert cuerpo["total"] == 0
+def _envio_de_ana(fabrica, datos) -> int:
+    with fabrica() as db:
+        paciente_id = db.get(DietaProgramada, datos["ana"]).paciente_id
+    return _envio(fabrica, {**datos, "ana": paciente_id})
 
 
-def test_peticiones_y_envios_delegan_en_su_modulo(cliente, datos, monkeypatch):
-    recibidos = {}
+def _peticion(fabrica, datos, fecha: date, **extra) -> int:
+    with fabrica() as db, db.begin():
+        dieta = db.get(DietaProgramada, datos["ana"])
+        peticion = PeticionExtra(
+            paciente_id=dieta.paciente_id,
+            servicio_id=dieta.servicio_id,
+            seccion_id=dieta.seccion_id,
+            cama_id=dieta.cama_id,
+            menu_dieta_id=datos["PALETA DE AGUA"],
+            es_dieta=False,
+            cantidad=1,
+            fecha=fecha,
+            entrega_tipo="franja",
+            hora_entrega=datetime.combine(fecha, datetime.min.time()).replace(hour=17),
+            franja_id=datos["almuerzo"],
+            registrada_por=datos["usuario"],
+            registrada_en=AHORA,
+            **{"estado": "registrada", **extra},
+        )
+        db.add(peticion)
+        db.flush()
+        return peticion.id
 
-    def listar(db, usuario, filtros):
-        recibidos["filtros"] = filtros
-        return {
-            "elementos": [{"id": 7, "fecha": "2026-12-20", "observaciones": "x"}],
-            "total": 1,
-            "pagina": filtros.pagina,
-            "tamano": filtros.tamano,
-        }
 
-    def detalle(db, usuario, registro_id):
-        fecha = "2026-12-20" if registro_id == 7 else "2026-11-15"
-        return {"id": registro_id, "fecha": fecha, "envio_id": 3, "seguimiento": []}
-
-    falso = SimpleNamespace(listar=listar, detalle=detalle)
-    monkeypatch.setattr(registros, "peticiones", lambda: falso)
-    monkeypatch.setattr(registros, "envios", lambda: falso)
-    r = cliente.get(
-        _url(datos), params={"fuente": "peticiones", "es_dieta": "true", "seccion_id": 4}
+def test_peticiones_del_periodo_con_p4_real(cliente, datos, fabrica_sesion_pruebas):
+    """La pestaña de peticiones delega en `peticiones.listar` (P4) acotada al periodo, y la
+    trazabilidad trae la fila de carga y el envío de origen (`trazabilidad_peticion`)."""
+    envio_id = _envio_de_ana(fabrica_sesion_pruebas, datos)
+    peticion_id = _peticion(
+        fabrica_sesion_pruebas,
+        datos,
+        FECHA,
+        estado="enviada",
+        envio_id=envio_id,
+        fila_carga_id=datos["fila"],
     )
-    cuerpo = r.json()
-    assert cuerpo["disponible"] is True
-    assert cuerpo["elementos"] == [{"id": 7, "fecha": "2026-12-20"}]
-    filtros = recibidos["filtros"]
-    assert (filtros.desde, filtros.hasta) == (date(2026, 12, 1), date(2026, 12, 31))
-    assert (filtros.es_dieta, filtros.seccion_id, filtros.modo) == (True, 4, None)
+    noviembre = _peticion(fabrica_sesion_pruebas, datos, date(2026, 11, 15))
+    cuerpo = cliente.get(_url(datos), params={"fuente": "peticiones", "es_dieta": "false"}).json()
+    assert [p["id"] for p in cuerpo["elementos"]] == [peticion_id]
+    assert not _claves(cuerpo) & CLINICOS
+    traza = cliente.get(f"{_url(datos)}/peticiones/{peticion_id}")
+    assert traza.status_code == 200, traza.text
+    traza = traza.json()
+    assert traza["envio"] == {"id": envio_id}
+    assert [c["id"] for c in traza["cargas"]] == [datos["carga"]]
+    assert traza["cargas"][0]["numero_fila"] == 4
+    assert cliente.get(f"{_url(datos)}/peticiones/{noviembre}").status_code == 404
+
+
+def test_envios_del_periodo_con_p5_real(cliente, datos, fabrica_sesion_pruebas):
+    envio_id = _envio_de_ana(fabrica_sesion_pruebas, datos)
+    cuerpo = cliente.get(_url(datos), params={"fuente": "envios", "origen": "sistema"}).json()
+    assert [e["id"] for e in cuerpo["elementos"]] == [envio_id]
     assert (
-        cliente.get(_url(datos), params={"fuente": "envios", "tardio": "true"}).json()["total"] == 1
+        cliente.get(_url(datos), params={"fuente": "envios", "tardio": "true"}).json()["total"] == 0
     )
+    traza = cliente.get(f"{_url(datos)}/envios/{envio_id}").json()
+    assert traza["registro"]["id"] == envio_id
+    assert traza["cargas"] == []
+    assert [u["id"] for u in traza["usuarios"]] == [datos["usuario"]]
 
-    traza = cliente.get(f"{_url(datos)}/peticiones/7").json()
-    assert traza["envio"] == {"id": 3}
-    assert cliente.get(f"{_url(datos)}/peticiones/8").status_code == 404
 
-
-def test_cl05_fuente_o_filtro_fuera_de_la_lista_blanca(cliente, datos, sin_modulos_futuros):
+def test_cl05_fuente_o_filtro_fuera_de_la_lista_blanca(cliente, datos):
     r = cliente.get(_url(datos), params={"fuente": "facturas"})
     assert r.status_code == 400
     assert r.json()["error"]["codigo"] == "filtro_no_permitido"
@@ -316,7 +335,7 @@ def test_solo_hoteleria(cliente, datos):
         registros.exigir_hoteleria(_usuario(datos, rol="contratista"))
 
 
-def test_trazabilidad_de_una_dieta(cliente, datos, sin_modulos_futuros):
+def test_trazabilidad_de_una_dieta(cliente, datos):
     r = cliente.get(f"{_url(datos)}/programacion/{datos['ana']}")
     assert r.status_code == 200, r.text
     traza = r.json()
@@ -333,7 +352,7 @@ def test_trazabilidad_de_una_dieta(cliente, datos, sin_modulos_futuros):
     assert not _claves(traza) & CLINICOS
 
 
-def test_trazabilidad_de_una_comida_y_su_marcacion(cliente, datos, sin_modulos_futuros):
+def test_trazabilidad_de_una_comida_y_su_marcacion(cliente, datos):
     comida = cliente.get(f"{_url(datos)}/comidas/{datos['comida']}").json()
     assert comida["registro"]["origen"] == "contingencia"
     assert comida["marcacion"]["id"] == datos["marcacion"]
@@ -350,7 +369,7 @@ def test_trazabilidad_de_una_comida_y_su_marcacion(cliente, datos, sin_modulos_f
     assert libre["comida_medico_id"] is None
 
 
-def test_cl06_registro_fuera_del_periodo_404(cliente, datos, sin_modulos_futuros):
+def test_cl06_registro_fuera_del_periodo_404(cliente, datos):
     otro = _url(datos, "otro_periodo")
     for fuente, clave in (
         ("programacion", "ana"),

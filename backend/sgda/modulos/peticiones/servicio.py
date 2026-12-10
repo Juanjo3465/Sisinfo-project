@@ -700,3 +700,14 @@ def peticiones_de_envio(db: Session, envio_id: int) -> list[int]:
 def hay_peticion_enviada(db: Session, fecha: date, franja_id: int, paciente_id: int) -> bool:
     """Contrato con P5 (contingencia PC-02): ¿hay una petición del paciente ya enviada?"""
     return repositorio.hay_peticion_enviada(db, fecha, franja_id, paciente_id)
+
+
+def trazabilidad_peticion(db: Session, peticion_id: int) -> dict | None:
+    """Contrato con P8 (Trazabilidad del registro, [API 12]): fila de carga y envío de origen.
+
+    Solo lectura y sin datos del paciente; el detalle (`detalle`) no los expone porque no son
+    parte del contrato de `GET /peticiones-extra/{id}`."""
+    peticion = repositorio.obtener(db, peticion_id)
+    if peticion is None:
+        return None
+    return {"fila_carga_id": peticion.fila_carga_id, "envio_id": peticion.envio_id}
