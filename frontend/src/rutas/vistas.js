@@ -27,6 +27,11 @@ import {
   MedicosConveniosPage,
 } from '../features/convenios/index.js';
 import { ComidasMedicosPage } from '../features/consumos_medicos/index.js';
+import {
+  DetalleReportePage,
+  HistorialReportesPage,
+  ReportesPage,
+} from '../features/reportes/index.js';
 
 export const VISTAS_POR_RUTA = {
   // B2 · archivos y cargas
@@ -62,4 +67,8 @@ export const VISTAS_POR_RUTA = {
   '/hoteleria/medicos/convenios': MedicosConveniosPage,
   // P7 · médicos en hotelería
   '/hoteleria/medicos/comidas': ComidasMedicosPage,
+  // P11 · reportes
+  '/hoteleria/reportes': ReportesPage,
+  '/hoteleria/reportes/:id': DetalleReportePage,
+  '/hoteleria/historiales/reportes': HistorialReportesPage,
 };

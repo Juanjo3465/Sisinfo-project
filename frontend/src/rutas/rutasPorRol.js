@@ -199,7 +199,21 @@ export const RUTAS_POR_ROL = {
       paquete: 'P10',
       horario: 'NoAplica',
     },
-    { ruta: '/hoteleria/reportes', titulo: 'Reportes', paquete: 'P11', horario: 'NoAplica' },
+    {
+      ruta: '/hoteleria/reportes',
+      titulo: 'Reportes',
+      paquete: 'P11',
+      horario: 'NoAplica',
+      permiso: 'reportes.consultar',
+    },
+    {
+      ruta: '/hoteleria/reportes/:id',
+      titulo: 'Detalle del reporte',
+      paquete: 'P11',
+      horario: 'NoAplica',
+      rutaMenu: '/hoteleria/historiales/reportes',
+      permiso: 'reportes.consultar',
+    },
     {
       ruta: '/hoteleria/parametros',
       titulo: 'Parámetros del contrato',
@@ -250,6 +264,7 @@ export const RUTAS_POR_ROL = {
       titulo: 'Historial de reportes',
       paquete: 'P11',
       horario: 'NoAplica',
+      permiso: 'reportes.consultar',
     },
   ],
   docencia: [
