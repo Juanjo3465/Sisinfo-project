@@ -510,6 +510,24 @@ describe('Cargar formato de contingencia (Hotelería)', () => {
     expect(await screen.findByText('Fecha fuera de los periodos')).toBeInTheDocument();
   });
 
+  it('desde Detalle del periodo: muestra el periodo, avisa otra fecha y vuelve a su detalle', async () => {
+    abrir('/hoteleria/archivos/contingencia?periodo=4');
+    expect(await screen.findByText(/Periodo Noviembre 2026/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.getByRole('link', { name: /Volver/ }).getAttribute('href')).toBe(
+        '/hoteleria/periodos/4'
+      )
+    );
+    const fecha = screen.getByLabelText('Fecha de servicio');
+    fireEvent.change(fecha, { target: { value: '2026-12-20' } });
+    expect(
+      await screen.findByText('La fecha no es del periodo Noviembre 2026')
+    ).toBeInTheDocument();
+    fireEvent.change(fecha, { target: { value: '2026-11-20' } });
+    expect(await screen.findByText('Carga tardía')).toBeInTheDocument();
+    expect(screen.queryByText('La fecha no es del periodo Noviembre 2026')).toBeNull();
+  });
+
   it('pasa axe en 390 px', async () => {
     anchoDePantalla(390);
     const { container } = abrir('/hoteleria/archivos/contingencia');

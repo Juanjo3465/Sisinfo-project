@@ -10,6 +10,14 @@ export const SUBTIPOS_CONTINGENCIA = [
   { valor: 'pc03', etiqueta: 'Comidas de médicos' },
 ];
 
+/** «Contingencia · PC-01 Dietas»: el tipo de una carga con su formato, si lo tiene. */
+export function etiquetaTipoCarga(tipo, subtipo) {
+  const base = TIPOS_CARGA[tipo]?.etiqueta ?? tipo;
+  const formato = SUBTIPOS_CONTINGENCIA.find((s) => s.valor === subtipo);
+  if (!formato) return base;
+  return `${base} · ${subtipo.toUpperCase().replace('PC', 'PC-')} ${formato.etiqueta}`;
+}
+
 export const MODOS_CONVENIOS = [
   { valor: 'novedades', etiqueta: 'Solo novedades' },
   { valor: 'reemplazar', etiqueta: 'Reemplazar el mes' },

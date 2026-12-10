@@ -60,6 +60,15 @@ Con P4 (#43) y P5 (#44) ya en `main`, `paquete/p8` trae `main` fusionado y se qu
 | Una marcación muestra las novedades de la comida que tiene enlazada (`diferencia_biometrico` va atada a `comida_medico_id`) | Implementado |
 | Depende de que P9 guarde `franja_id` y `seccion_id` al crear `envio_sin_confirmar` desde `LIMITE_ENVIO_PASADO` | Pendiente (al integrar P9) |
 
+## Archivos cargados de Hotelería (`p8/archivos-hoteleria`)
+
+| Cambio | Estado |
+|---|---|
+| La tabla de cargas (B2, compartida) muestra el formato de la contingencia: «Contingencia · PC-01 Dietas» (`etiquetaTipoCarga`) | Implementado |
+| «Cargar formato de contingencia» acepta `?periodo=<id>`, para llegar desde «Detalle del periodo» (P9) [API 12.1, paso 2]: muestra el periodo, avisa si la fecha es de otro y vuelve a `/hoteleria/periodos/<id>` | Implementado |
+| Se borra `CargarContingenciaPage` de B2: desde P8 la ruta la sirve `CargarContingenciaHoteleriaPage` y ya no tenía uso | Implementado |
+| P9 debe enlazar «Cargar formato de contingencia» de su detalle a `/hoteleria/archivos/contingencia?periodo=<id>` | Pendiente (al integrar P9) |
+
 ## Entregables por tarea
 
 | Tarea | Entregable | Estado |
