@@ -17,13 +17,17 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
-from sgda.core import eventos
+from sgda.core import eventos, trabajos
 from sgda.core.errores import NoEncontrado, SinPermiso
 from sgda.core.paginacion import Pagina, paginar
 from sgda.core.seguridad import PERMISO_NEGADO, UsuarioActual, notificar_evento_seguridad
 from sgda.core.tiempo import ahora_utc
 from sgda.modulos.liquidacion import dominio, puertos, repositorio
-from sgda.modulos.liquidacion.esquemas import FiltrosLiquidacion, FiltrosServiciosPrestados
+from sgda.modulos.liquidacion.esquemas import (
+    FiltrosExportacionRango,
+    FiltrosLiquidacion,
+    FiltrosServiciosPrestados,
+)
 from sgda.modulos.parametros import servicio as parametros_servicio
 from sgda.modulos.programacion import servicio as programacion_servicio
 
@@ -363,6 +367,112 @@ def _en_vivo_a_dict(
         "pendientes": pendientes,
         "resumen": _resumen_a_dict(db, resumen),
     }
+
+
+# --- Exportaciones [API 13] --------------------------------------------------------------
+
+TIPO_TRABAJO_EXPORTAR = "exportar_liquidacion"
+
+
+def datos_exportacion(
+    db: Session, desde: date, hasta: date, *, periodo_id: int | None = None
+) -> dict[str, Any]:
+    """Datos para armar un libro Excel: líneas de la factura, matriz diaria y totales.
+
+    Con `periodo_id` se toma lo del periodo (igual que su foto); sin él, lo del rango. Solo lo
+    liquidable y vigente. Sin datos personales."""
+    cond = (
+        repositorio.condiciones(periodo_id=periodo_id, liquidable=True)
+        if periodo_id is not None
+        else repositorio.condiciones(desde=desde, hasta=hasta, liquidable=True)
+    )
+    subtotal, impuestos, registros = repositorio.sumar(db, cond)
+    ajustes, _ = puertos.ajustes_de_valor(db, desde, hasta)
+    totales = dominio.totales_desde_sumas(subtotal, impuestos, ajustes, registros)
+
+    lineas_bd = repositorio.lineas_agrupadas(db, cond)
+    matriz_bd = repositorio.cantidades_por_dia(db, cond)
+    nombres = _Nombres(db)
+    productos = nombres.resolver(
+        "producto", {int(f[1]) for f in lineas_bd} | {int(f[1]) for f in matriz_bd}
+    )
+    franjas = nombres.resolver(
+        "franja",
+        {int(f[2]) for f in lineas_bd if f[2] is not None}
+        | {int(f[2]) for f in matriz_bd if f[2] is not None},
+    )
+    return {
+        "desde": desde,
+        "hasta": hasta,
+        "total": totales.total,
+        "valor_ajustes": totales.valor_ajustes,
+        "lineas": [
+            {
+                "concepto": f[0],
+                "producto_id": int(f[1]),
+                "producto": productos.get(int(f[1])),
+                "franja": franjas.get(int(f[2])) if f[2] is not None else None,
+                "valor_unitario": Decimal(f[3]),
+                "porcentaje": Decimal(f[4]),
+                "cantidad": int(f[5]),
+                "valor": Decimal(f[6]),
+                "impuesto": Decimal(f[7]),
+            }
+            for f in lineas_bd
+        ],
+        "matriz": [
+            {
+                "concepto": f[0],
+                "producto_id": int(f[1]),
+                "franja_id": int(f[2]) if f[2] is not None else None,
+                "fecha": f[3],
+                "cantidad": int(f[4]),
+            }
+            for f in matriz_bd
+        ],
+        "etiquetas": {"producto": productos, "franja": franjas},
+    }
+
+
+def solicitar_exportacion_periodo(
+    db: Session, usuario: UsuarioActual, periodo_id: int, plantilla: str
+) -> Any:
+    """Encola `exportar_liquidacion` de un periodo. Quien llama ya está en `@caso_de_uso`."""
+    _exigir_hoteleria(usuario)
+    periodo = parametros_servicio.obtener_periodo(db, periodo_id)
+    if periodo is None:
+        raise NoEncontrado()
+    return trabajos.encolar(
+        db,
+        TIPO_TRABAJO_EXPORTAR,
+        {
+            "usuario_solicitante_id": usuario.id,
+            "plantilla": plantilla,
+            "periodo_id": periodo.id,
+            "desde": periodo.desde.isoformat(),
+            "hasta": periodo.hasta.isoformat(),
+        },
+        creado_por=usuario.id,
+    )
+
+
+def solicitar_exportacion_rango(
+    db: Session, usuario: UsuarioActual, filtros: FiltrosExportacionRango
+) -> Any:
+    _exigir_hoteleria(usuario)
+    assert filtros.desde is not None and filtros.hasta is not None
+    dominio.validar_rango(filtros.desde, filtros.hasta)
+    return trabajos.encolar(
+        db,
+        TIPO_TRABAJO_EXPORTAR,
+        {
+            "usuario_solicitante_id": usuario.id,
+            "plantilla": filtros.plantilla,
+            "desde": filtros.desde.isoformat(),
+            "hasta": filtros.hasta.isoformat(),
+        },
+        creado_por=usuario.id,
+    )
 
 
 # --- GET /servicios-prestados -----------------------------------------------------------
