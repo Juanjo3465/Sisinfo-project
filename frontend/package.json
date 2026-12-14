@@ -14,7 +14,7 @@
     "tokens": "node src/tokens/generar-tokens.mjs"
   },
   "dependencies": {
-    "@tanstack/react-query": "^5.90.5",
+    "@tanstack/react-query": "^5.108.7",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router": "^7.9.5"
@@ -23,11 +23,11 @@
     "@eslint/js": "^9.39.1",
     "@testing-library/jest-dom": "^8.0.0",
     "@testing-library/react": "^16.3.0",
-    "@testing-library/user-event": "^14.6.14",
+    "@testing-library/user-event": "^14.6.15",
     "@vitejs/plugin-react": "^6.3.1",
     "axe-core": "^4.14.1",
     "eslint": "^9.39.1",
-    "eslint-config-prettier": "^10.1.8",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-refresh": "^0.5.8",
